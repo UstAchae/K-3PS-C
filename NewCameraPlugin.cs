@@ -16,7 +16,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "1.9.0";
+    public const string PluginVersion = "1.9.1";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -760,6 +760,7 @@ internal static class NewCameraSwitch
         OpticPicture.Release(player);
         RangefinderSight.ClearReading();
         AimArms.Release(player);
+        KnifeSwing.Reset();
         BodyVisibility.Restore();
         HeadwearTilt.Release();
         HideoutGear.Release(player);
@@ -840,6 +841,7 @@ internal static class NewCameraSwitch
                 if (balancedFirst)
                     _poseRotation = VestibularView.Stabilize(player, _posePosition, _poseRotation);
                 AimArms.AlignToCamera(player, _posePosition, _poseRotation);
+                KnifeSwing.Apply(player, _posePosition, _poseRotation);
                 if (AimArms.TrackMountedSight(player))
                 {
                     _poseRotation = CameraDirection.Resolve(head.rotation);

@@ -35,7 +35,31 @@ internal static class LimbIk
     {
         if (hand == null || (moved != null && !hand.IsChildOf(moved)))
             return;
-        Transform? upper = null;
+        if (FindArm(hand, upperarms, out Transform upper, out Transform lower))
+            AddLimb(upper, lower, hand, target(hand.position), turn * hand.rotation, false);
+    }
+
+    // One hand to a pose of its own; bent there with the rest by Reach.
+    internal static void GripHand(Transform hand, List<Transform> upperarms, Vector3 position, Quaternion rotation)
+    {
+        if (FindArm(hand, upperarms, out Transform upper, out Transform lower))
+            AddLimb(upper, lower, hand, position, rotation, false);
+    }
+
+    // The upper arm a hand hangs from and how far the hand can be from its shoulder with the arm straight.
+    internal static bool ArmOf(Transform hand, List<Transform> upperarms, out Transform upper, out float reach)
+    {
+        reach = 0f;
+        if (!FindArm(hand, upperarms, out upper, out Transform lower))
+            return false;
+        reach = Vector3.Distance(upper.position, lower.position) + Vector3.Distance(lower.position, hand.position) - 0.002f;
+        return reach > 0.01f;
+    }
+
+    private static bool FindArm(Transform hand, List<Transform> upperarms, out Transform upper, out Transform lower)
+    {
+        upper = null!;
+        lower = null!;
         foreach (Transform arm in upperarms)
         {
             if (arm != null && hand.IsChildOf(arm))
@@ -45,14 +69,12 @@ internal static class LimbIk
             }
         }
         if (upper == null)
-            return;
+            return false;
 
-        Transform lower = hand;
+        lower = hand;
         while (lower.parent != null && lower.parent != upper)
             lower = lower.parent;
-        if (lower.parent != upper || lower == hand)
-            return;
-        AddLimb(upper, lower, hand, target(hand.position), turn * hand.rotation, false);
+        return lower.parent == upper && lower != hand;
     }
 
     // The feet stay where they are; thigh, calf and foot are found by the rig's bone names.
