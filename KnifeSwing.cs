@@ -38,6 +38,27 @@ internal static class KnifeSwing
         return null;
     }
 
+    // The carry of this frame: about the shoulder, then along the arm (one delegate, no allocation per frame).
+    private static Vector3 _pivot;
+    private static Quaternion _turn = Quaternion.identity;
+    private static Vector3 _shift;
+    private static readonly Func<Vector3, Vector3> Carried = point => _pivot + _turn * (point - _pivot) + _shift;
+
+    // Whether the hand reaches, the arm turned at the shoulder and straightened or bent, with the blade at point.
+    private static bool Reaches(Vector3 shoulder, Vector3 blade, Vector3 palm, float reach, Vector3 point)
+    {
+        Vector3 to = point - shoulder;
+        float length = to.magnitude;
+        if (length < 1e-4f)
+            return false;
+        Vector3 turned = PoseMath.TurnFromTo(blade, to) * palm;
+        Vector3 along = to / length;
+        return (turned + along * (length - blade.magnitude)).magnitude <= reach;
+    }
+
+    // How fully the view keeps its eyes on the point while a swing plays (VestibularView), 0 to 1.
+    internal static float GazeHold => _weight * _weight * (3f - 2f * _weight);
+
     internal static void Reset()
     {
         _weight = 0f;
@@ -69,7 +90,7 @@ internal static class KnifeSwing
         {
             _inSwing = false;
             if (_swingCount++ < 40)
-                NewCameraPlugin.Log?.LogInfo($"Knife swing: head off the view by up to {_swingAngle:F1} deg, reach cut by up to {_swingCut:F3} m, blade moved up to {_swingMoved:F3} m, state {player.MovementContext?.CurrentState?.Name}");
+                NewCameraPlugin.Log?.LogInfo($"Knife swing: head off the view by up to {_swingAngle:F1} deg, blade drawn in along the sight by up to {_swingCut:F3} m (arm too short), blade moved up to {_swingMoved:F3} m, state {player.MovementContext?.CurrentState?.Name}");
         }
         if (_inSwing)
             _swingAngle = Mathf.Max(_swingAngle, Quaternion.Angle(head, view));
@@ -95,26 +116,55 @@ internal static class KnifeSwing
 
         Vector3 shoulder = shoulderBone.position;
         Vector3 from = bladePoint - shoulder;
-        Vector3 to = target - shoulder;
-        if (from.sqrMagnitude < 1e-6f || to.sqrMagnitude < 1e-6f)
+        if (from.sqrMagnitude < 1e-6f)
             return;
+        Vector3 palmFrom = hand.position - shoulder;
+        // Where the arm cannot reach that far (the eye stands higher and further from the shoulder than the game's
+        // camera, and the swings are made for that camera), the blade comes in along the line of sight, not towards
+        // the shoulder: it stays where the game shows it on screen, only nearer. Pulled towards the shoulder it went
+        // down and to the right on screen. The farthest point on the line from the eye that the hand reaches.
+        Vector3 place = target;
+        if (!Reaches(shoulder, from, palmFrom, reach, target))
+        {
+            float near = 0f, far = 1f;
+            bool any = Reaches(shoulder, from, palmFrom, reach, eye);
+            for (int i = 0; i < 14; i++)
+            {
+                float mid = 0.5f * (near + far);
+                if (Reaches(shoulder, from, palmFrom, reach, Vector3.LerpUnclamped(eye, target, mid)))
+                {
+                    near = mid;
+                    any = true;
+                }
+                else
+                    far = mid;
+            }
+            if (any)
+                place = Vector3.LerpUnclamped(eye, target, near);
+        }
+        Vector3 to = place - shoulder;
+        if (to.sqrMagnitude < 1e-6f)
+            return;
+
         float weight = _weight * _weight * (3f - 2f * _weight);
         Quaternion turn = Quaternion.Slerp(Quaternion.identity, PoseMath.TurnFromTo(from, to), weight);
         Vector3 along = (turn * from).normalized;
         float extend = weight * (to.magnitude - from.magnitude);
-        // No further than the hand can reach with the arm straight.
-        Vector3 palm = turn * (hand.position - shoulder);
+        // Still no further than the hand reaches with the arm straight (on the way in and out of a swing, or where no
+        // point on the line was in reach).
+        Vector3 palm = turn * palmFrom;
         float ahead = Vector3.Dot(palm, along);
         float room = ahead * ahead - palm.sqrMagnitude + reach * reach;
-        float wanted = extend;
         extend = room >= 0f ? Mathf.Min(extend, Mathf.Sqrt(room) - ahead) : Mathf.Min(extend, 0f);
         if (_inSwing)
         {
-            _swingCut = Mathf.Max(_swingCut, wanted - extend);
+            _swingCut = Mathf.Max(_swingCut, Vector3.Distance(place, target));
             _swingMoved = Mathf.Max(_swingMoved, Vector3.Distance(target, bladePoint));
         }
-        Vector3 shift = along * extend;
-        Func<Vector3, Vector3> carried = point => shoulder + turn * (point - shoulder) + shift;
+        _pivot = shoulder;
+        _turn = turn;
+        _shift = along * extend;
+        Func<Vector3, Vector3> carried = Carried;
 
         float left = LeftHandWeight != null ? Mathf.Clamp01(LeftHandWeight(player)) : 0f;
         Vector3 rightPosition = carried(hand.position);
