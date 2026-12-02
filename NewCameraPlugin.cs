@@ -16,7 +16,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "1.9.1";
+    public const string PluginVersion = "1.9.2";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -841,7 +841,6 @@ internal static class NewCameraSwitch
                 if (balancedFirst)
                     _poseRotation = VestibularView.Stabilize(player, _posePosition, _poseRotation);
                 AimArms.AlignToCamera(player, _posePosition, _poseRotation);
-                KnifeSwing.Apply(player, _posePosition, _poseRotation);
                 if (AimArms.TrackMountedSight(player))
                 {
                     _poseRotation = CameraDirection.Resolve(head.rotation);
@@ -860,6 +859,9 @@ internal static class NewCameraSwitch
                     PoseFromHead += _poseRotation * shakeMove;
                     _poseRotation *= Quaternion.Euler(shakeTurn);
                 }
+                // The knife from the view as it is drawn: balanced, with the recoil and shake on it (from the head's
+                // own turn it went with the head's sway while walking and jumping, against the view on screen).
+                KnifeSwing.Apply(player, _posePosition, _poseRotation, CameraDirection.Resolve(head.rotation));
                 PoseHead = head;
                 AimArms.LiftHead(head);
                 _poseFrame = Time.frameCount;
