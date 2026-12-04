@@ -273,6 +273,7 @@ internal static class AimArms
     {
         _mounted = player.MovementContext != null && player.MovementContext.IsInMountedState;
         UpdateHandAction(player);
+        HandsOffset.Aligned();
         PlayerBones bones = player.PlayerBones;
         bool aiming = player.HandsController != null && player.HandsController.IsAiming;
         int sightId = 0;
@@ -397,7 +398,7 @@ internal static class AimArms
         // From the hip too the gun flips with a shot, mounted or not (the game's third person leaves that out; its first
         // person has it, about the mount's centre when mounted).
         bool hipRecoil = player.HandsController is Player.FirearmController && RecoilMoves(player.ProceduralWeaponAnimation);
-        if (!aiming && !hipRecoil && !_blendAiming && _offset.sqrMagnitude < 0.00000001f && Settled(_turn) && Settled(turn) && _blend >= 1f)
+        if (!aiming && !hipRecoil && !_blendAiming && _offset.sqrMagnitude < 0.00000001f && Settled(_turn) && Settled(turn) && _blend >= 1f && !HandsOffset.Pending)
         {
             _hasCarry = false;
             Remember(gunPart, cameraPosition, cameraRotation, Vector3.zero, Vector3.zero, Quaternion.identity);
@@ -487,6 +488,16 @@ internal static class AimArms
         _carryTurn = carryTurn;
         _hasCarry = displacement.sqrMagnitude >= 0.00000001f || !Settled(carryTurn);
         Remember(gunPart, cameraPosition, cameraRotation, pivot, displacement, carryTurn);
+        // Another mod's hand offset (HandsOffset), on the gun as placed: after Remember, so the blends into and out
+        // of the aim start from the gun without it (it is put on again every frame).
+        if (bones.Weapon_Root_Anim != null && HandsOffset.Pending)
+        {
+            HandsOffset.Compose(player, bones.Weapon_Root_Anim, ref pivot, ref displacement, ref carryTurn);
+            _carryDisplacement = displacement;
+            _carryPivot = pivot;
+            _carryTurn = carryTurn;
+            _hasCarry = displacement.sqrMagnitude >= 0.00000001f || !Settled(carryTurn);
+        }
         BodySkins.EnsureUpperarms(player);
         for (int i = BodySkins.Upperarms.Count - 1; i >= 0; i--)
         {
