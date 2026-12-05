@@ -117,6 +117,12 @@ internal static partial class NightVisionEyepieces
             _sliceFrame = 0;
             Apply(Cfg.ModOn);
             _heldPhase = _phase;
+            // (Each phase keeps what it has: the user goes from aiming to not and back, 2026-12-05, and one phase begun
+            // anew threw the other's away; neither was finished.)
+            _keptSamples[_phase] = _samples;
+            _keptPlan[_phase] = _plan;
+            _keptAt[_phase] = _sliceAt;
+            _keptDropped[_phase] = _phaseDropped;
             _phase = -1;
         }
         if (phase < 0 || _phaseDone[phase])
@@ -155,6 +161,9 @@ internal static partial class NightVisionEyepieces
     }
 
     private static int _settle, _heldPhase = -1;
+    private static readonly Samples[]?[] _keptSamples = new Samples[]?[3];
+    private static readonly Slice[]?[] _keptPlan = new Slice[]?[3];
+    private static readonly int[] _keptAt = new int[3], _keptDropped = new int[3];
 
     // The phase the player holds now, or -1.
     private static int WantedPhase(out Player? player)
@@ -186,10 +195,17 @@ internal static partial class NightVisionEyepieces
 
     private static void BeginPhase(int phase, Player player)
     {
-        bool resumed = _heldPhase == phase && _plan != null && _sliceAt > 0;
         _phase = phase;
         ProbePhaseNow = phase;
-        if (!resumed)
+        if (_keptPlan[phase] != null)
+        {
+            _samples = _keptSamples[phase];
+            _plan = _keptPlan[phase];
+            _sliceAt = _keptAt[phase];
+            _phaseDropped = _keptDropped[phase];
+            NewCameraPlugin.Log?.LogInfo($"NVG cost: {PhaseNames[phase]} goes on at slice {_sliceAt + 1} of {_plan!.Length}.");
+        }
+        else
         {
             _samples = new Samples[CfgNames.Length];
             for (int i = 0; i < _samples.Length; i++)
