@@ -15,7 +15,9 @@ internal static partial class NightVisionEyepieces
 {
     private const float DefocusAperture = 0.0225f;      // the objective's, 27 mm at f/1.2 (as the tritium's)
     private const float DefocusMostDegrees = 3f;        // what a disc's radius eases toward, nearer and nearer
-    private const int DefocusScale = 4;
+    // An eighth of the frame's size (1.9.23, the user's: "1/8 也做"), a quarter until then; sizes below are in quarter-
+    // size pixels as they were set, scaled by the frame's pixels a radian (scale).
+    private const int DefocusScale = 8;
     private const int DefocusLevels = 4;                // the sizes of what is filled in behind a near thing
 
     private static Shader? _defocusShader;
@@ -54,6 +56,11 @@ internal static partial class NightVisionEyepieces
         int depthWidth = depthTexture != null ? depthTexture.width : frame.width, depthHeight = depthTexture != null ? depthTexture.height : frame.height;
         defocus.SetVector(DepthSizeId, new Vector4(depthWidth, depthHeight, 1f / depthWidth, 1f / depthHeight));
         defocus.SetVector(DepthJitterId, new Vector4(-0.5f * _renderedJitter.x, -0.5f * _renderedJitter.y, 0f, 0f));
+        // pass 9's and 10's tent over the frame's pixels under a small pixel (four of them a quarter-size one), and the
+        // depth's texels that spans
+        float tapSpread = DefocusScale / 4f;
+        defocus.SetFloat(TapSpreadId, tapSpread);
+        defocus.SetFloat(DepthTapsId, Mathf.Min(Mathf.Ceil(8f * tapSpread * depthWidth / frame.width) + 1f, 15f));
         // Only about the eyepieces (1.8.194). Measured by a probe that left parts out in turn (1.8.192, 1.8.193; the probe
         // is in the history at 1.8.195, taken out 1.8.196 at the user's word, to be put back to measure what this saves,
         // which is NOT yet known): on an N-15 the eyepieces 8 ms a frame over the game's own picture, 4.3 of it this
@@ -62,8 +69,9 @@ internal static partial class NightVisionEyepieces
         // eyepiece's glass, at a sixteenth of the frame's size (pass 19), and that spread by RegionReach quarter-size
         // pixels, as far as a band's blur and the wider one after it reach. The heavy passes give back at once elsewhere
         // (InRegion), the last one off the glass itself. Without this frame's glass maps, all over the frame as before.
-        RenderTexture? regionLens = null, region = null;
+        RenderTexture? regionLens = null, region = null, regionWide = null;
         defocus.SetFloat(UseRegionId, 0f);
+        SetCones(view, defocus, pixelsPerRadian);
         if (_eyesFrame == Time.frameCount && _glassMaps[0] != null && _glassMaps[1] != null)
         {
             int regionWidth = Mathf.Max(width / 4, 1), regionHeight = Mathf.Max(height / 4, 1);
@@ -75,6 +83,8 @@ internal static partial class NightVisionEyepieces
             region = MinMax(regionLens, Mathf.Ceil(RegionReach / 4f), true, defocus);
             defocus.SetTexture(RegionLensId, regionLens);
             defocus.SetTexture(RegionId, region);
+            regionWide = MinMax(regionLens, Mathf.Ceil(RegionWideReach / 4f), true, defocus);
+            defocus.SetTexture(RegionWideId, regionWide);
             defocus.SetFloat(UseRegionId, 1f);
         }
         // the frame's width over its height, and how far about a magnified sight's lens its eyepiece's own dark ring
@@ -102,8 +112,19 @@ internal static partial class NightVisionEyepieces
 
         // The frame and how near each part of it is, at a quarter of the size.
         RenderTexture qColor = Temporary(width, height), qRad = Temporary(width, height);
+        // pass 9 takes the frame by bilinear taps, two pixels each
+        FilterMode frameFilter = frame.filterMode;
+        frame.filterMode = FilterMode.Bilinear;
         Graphics.Blit(frame, qColor, defocus, 9);
+        frame.filterMode = frameFilter;
+        // each depth texel's nearest, once, for pass 10
+        RenderTexture nearestZ = RenderTexture.GetTemporary(depthWidth, depthHeight, 0, RenderTextureFormat.RFloat);
+        nearestZ.filterMode = FilterMode.Point;
+        Graphics.Blit(Texture2D.blackTexture, nearestZ, defocus, 20);
+        defocus.SetTexture(NearestZId, nearestZ);
         Graphics.Blit(frame, qRad, defocus, 10);
+        defocus.SetTexture(NearestZId, Texture2D.blackTexture);
+        RenderTexture.ReleaseTemporary(nearestZ);
         // How near, gathered over the frames as the game gathers its picture: the game's camera is jittered by part of a
         // pixel of its render on every frame in a long cycle, and its picture smoothed over them, but not its depth: a
         // thin part (a sight's ring, two or three texels of the depth) covered more texels or fewer as the jitter went,
@@ -203,6 +224,7 @@ internal static partial class NightVisionEyepieces
         if (scopeSoft != null)
             RenderTexture.ReleaseTemporary(scopeSoft);
         defocus.SetFloat(UseRegionId, 0f);
+        defocus.SetFloat(UseConeId, 0f);
         defocus.SetTexture(RegionLensId, Texture2D.blackTexture);
         defocus.SetTexture(RegionId, Texture2D.blackTexture);
         defocus.SetTexture(GlassAId, Texture2D.blackTexture);
@@ -211,6 +233,9 @@ internal static partial class NightVisionEyepieces
             RenderTexture.ReleaseTemporary(regionLens);
         if (region != null)
             RenderTexture.ReleaseTemporary(region);
+        defocus.SetTexture(RegionWideId, Texture2D.blackTexture);
+        if (regionWide != null)
+            RenderTexture.ReleaseTemporary(regionWide);
         for (int level = 0; level < DefocusLevels; level++)
         {
             defocus.SetTexture(FarIds[level], Texture2D.blackTexture);
@@ -220,7 +245,7 @@ internal static partial class NightVisionEyepieces
         if (!_defocusNoted)
         {
             _defocusNoted = true;
-            NewCameraPlugin.Log?.LogInfo($"NVG objective: defocus by bands of nearness (each blurred 0.35 x its radius, shown as against a table), depth jitter-corrected and gathered over frames ({width}x{height} quarter grid, scale {scale:F2}; {(region != null ? "about the eyepieces only" : "all over the frame")}).");
+            NewCameraPlugin.Log?.LogInfo($"NVG objective: defocus by bands of nearness (each blurred 0.35 x its radius, shown as against a table), depth jitter-corrected and gathered over frames ({width}x{height} grid, a 1/{DefocusScale} of the frame, scale {scale:F2}; {(region != null ? "about the eyepieces" : "all over the frame")}, within the tubes' fields {(_device.FieldRect.x <= 0f)}).");
         }
         return true;
     }
@@ -258,6 +283,44 @@ internal static partial class NightVisionEyepieces
         Graphics.Blit(gathered, held);
         RenderTexture.ReleaseTemporary(current);
         return gathered;
+    }
+    // quarter-size pixels about the glass what lies behind a near thing is taken from: the widest fill blur's reach
+    // (24 × 3, halved twice and blurred at a quarter of that) and a little over
+    private const float RegionWideReach = 80f;
+    private static readonly int RegionWideId = Shader.PropertyToID("_RegionWide"), NearestZId = Shader.PropertyToID("_NearestZ"),
+        TapSpreadId = Shader.PropertyToID("_TapSpread"), DepthTapsId = Shader.PropertyToID("_DepthTaps");
+
+    // The tubes' cones about their axes, as the frame (rendered from `view`) has them: where the eyepieces show it
+    // (1.9.21: by the glass alone, the eye at the eyepiece, the region was the whole frame; by the cones 62% of it).
+    // Not for a screen's rectangle (the T-7's): there the region by the glass alone, as before.
+    private static readonly Vector4[] ConeAxes = new Vector4[4];
+    private static readonly int ConeAxisId = Shader.PropertyToID("_ConeAxis"), ConeCosId = Shader.PropertyToID("_ConeCos"),
+        UseConeId = Shader.PropertyToID("_UseCone");
+    private static void SetCones(Camera view, Material defocus, float pixelsPerRadian)
+    {
+        bool cone = _device.FieldRect.x <= 0f && _lensNodes.Length > 0;
+        defocus.SetFloat(UseConeId, cone ? 1f : 0f);
+        if (!cone)
+            return;
+        Matrix4x4 toView = view.worldToCameraMatrix;
+        for (int k = 0; k < ConeAxes.Length; k++)
+        {
+            Transform? node = k < _lensNodes.Length ? _lensNodes[k] : null;
+            if (node == null)
+            {
+                ConeAxes[k] = Vector4.zero;
+                continue;
+            }
+            Vector3 a = toView.MultiplyVector(-node.forward).normalized;
+            ConeAxes[k] = new Vector4(a.x, a.y, -a.z, 1f);
+        }
+        defocus.SetVectorArray(ConeAxisId, ConeAxes);
+        // the field, its fade, and a degree over (the frame taken as unjittered and centred); the passes' reach in
+        // radians from quarter-size pixels as they were set
+        float edge = (_device.FieldDegrees * 0.5f + TubeFieldFade + 1f) * Mathf.Deg2Rad;
+        float perRadian = DefocusPixelsPerRadianSet;
+        defocus.SetVector(ConeCosId, new Vector3(Mathf.Cos(Mathf.Min(edge, Mathf.PI)),
+            Mathf.Cos(Mathf.Min(edge + RegionReach / perRadian, Mathf.PI)), Mathf.Cos(Mathf.Min(edge + RegionWideReach / perRadian, Mathf.PI))));
     }
     private static readonly int DepthTexelId = Shader.PropertyToID("_DepthTexel"), DepthJitterId = Shader.PropertyToID("_DepthJitter"),
         DepthSizeId = Shader.PropertyToID("_DepthSize"), CameraDepthId = Shader.PropertyToID("_CameraDepthTexture");
