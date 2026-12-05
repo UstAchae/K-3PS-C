@@ -48,10 +48,8 @@ internal static class AimPatches
             prefix: Hook(typeof(AimArms), nameof(AimArms.LookPrefix)),
             postfix: Hook(typeof(AimArms), nameof(AimArms.LookPostfix)));
         Patch(harmony, LaserReplay.FindLateUpdate(),
-            prefix: Hook(typeof(LaserReplay), nameof(LaserReplay.LaserLateUpdatePrefix), Priority.First),
+            prefix: Hook(typeof(LaserReplay), nameof(LaserReplay.LaserLateUpdatePrefix)),
             transpiler: Hook(typeof(LaserReplay), nameof(LaserReplay.DrawForReplayCamera)));
-        Patch(harmony, LaserReplay.FindLateUpdate(),
-            prefix: Hook(typeof(LaserReplay), nameof(LaserReplay.LaserMeshesBackPrefix), Priority.Last));
         Patch(harmony, AccessTools.PropertyGetter(typeof(Player), nameof(Player.IsVisible)),
             postfix: Hook(typeof(AimArms), nameof(AimArms.VisiblePostfix)));
         Patch(harmony, AccessTools.Method(typeof(ProceduralWeaponAnimation), nameof(ProceduralWeaponAnimation.SetStrategy), new[] { typeof(EPointOfView) }),
