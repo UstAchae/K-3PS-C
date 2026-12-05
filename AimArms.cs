@@ -338,7 +338,11 @@ internal static class AimArms
                 // The stock at the chest (ChestStance): the gun's own origin there, lower and to the right of the eye. Into it and out of it
                 // the gun goes as the change of what places it has it (the blend below).
                 float chest = gunItself != null ? 1f : 0f;
-                if (gunItself != null)
+                // Another mod's held stance: the gun's own origin where it is at the hip from the game's first-person
+                // camera (HandsOffset.HipPlace), not at the chest.
+                if (held && gunItself != null)
+                    aimPoint = HandsOffset.HipPlace(animation, gunItself);
+                else if (gunItself != null)
                     aimPoint += ChestStance.Offset;
                 Transform? root = bones.Weapon_Root_Anim;
                 SteadyHead(player, cameraPosition, cameraRotation, out Vector3 steadyPosition, out Quaternion steadyRotation);
@@ -499,7 +503,7 @@ internal static class AimArms
         // of the aim start from the gun without it (it is put on again every frame).
         if (bones.Weapon_Root_Anim != null && HandsOffset.Pending)
         {
-            HandsOffset.Compose(player, bones.Weapon_Root_Anim, ref pivot, ref displacement, ref carryTurn);
+            HandsOffset.Compose(player, bones.Weapon_Root_Anim, aiming, ref pivot, ref displacement, ref carryTurn);
             _carryDisplacement = displacement;
             _carryPivot = pivot;
             _carryTurn = carryTurn;
