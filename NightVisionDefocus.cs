@@ -38,7 +38,12 @@ internal static partial class NightVisionEyepieces
         if (_defocus == null)
             return false;
         Material defocus = _defocus;
-        int width = Mathf.Max(frame.width / DefocusScale, 1), height = Mathf.Max(frame.height / DefocusScale, 1);
+        // (TEMPORARY probe, NightVisionCostProbe.cs: ProbeEighth works at an eighth of the size; ProbeDouble does one
+        // group of passes once more and throws it away, for what that group costs; ProbeFourBands four bands in place
+        // of seven.)
+        int defocusScale = ProbeEighth ? 8 : DefocusScale;
+        int width = Mathf.Max(frame.width / defocusScale, 1), height = Mathf.Max(frame.height / defocusScale, 1);
+        NoteDefocusStage(frame, width, height);
         float tanUp = Mathf.Tan(view.fieldOfView * 0.5f * Mathf.Deg2Rad);
         float pixelsPerRadian = height / (2f * tanUp);
         float ahead = Mathf.Clamp(Vector3.Dot(_body!.TransformPoint(_objectiveFront) - _renderedFrom, _renderedForward), 0f, MaxEyeDistance);
@@ -73,6 +78,13 @@ internal static partial class NightVisionEyepieces
             defocus.SetVector(RegionTexelId, new Vector2(1f / regionWidth, 1f / regionHeight));
             Graphics.Blit(Texture2D.blackTexture, regionLens, defocus, 19);
             region = MinMax(regionLens, Mathf.Ceil(RegionReach / 4f), true, defocus);
+            if (ProbeDouble == 1)
+            {
+                RenderTexture again = Temporary(regionWidth, regionHeight);
+                Graphics.Blit(Texture2D.blackTexture, again, defocus, 19);
+                RenderTexture.ReleaseTemporary(MinMax(again, Mathf.Ceil(RegionReach / 4f), true, defocus));
+                RenderTexture.ReleaseTemporary(again);
+            }
             defocus.SetTexture(RegionLensId, regionLens);
             defocus.SetTexture(RegionId, region);
             defocus.SetFloat(UseRegionId, 1f);
@@ -104,6 +116,10 @@ internal static partial class NightVisionEyepieces
         RenderTexture qColor = Temporary(width, height), qRad = Temporary(width, height);
         Graphics.Blit(frame, qColor, defocus, 9);
         Graphics.Blit(frame, qRad, defocus, 10);
+        if (ProbeDouble == 2)
+            ProbeAgain(frame, width, height, defocus, 9);
+        if (ProbeDouble == 3)
+            ProbeAgain(frame, width, height, defocus, 10);
         // How near, gathered over the frames as the game gathers its picture: the game's camera is jittered by part of a
         // pixel of its render on every frame in a long cycle, and its picture smoothed over them, but not its depth: a
         // thin part (a sight's ring, two or three texels of the depth) covered more texels or fewer as the jitter went,
@@ -111,6 +127,14 @@ internal static partial class NightVisionEyepieces
         // frame's is taken each frame, the rest the gathered one held within what this frame has about each pixel (its
         // three by three): what moves is followed at once, only what stands still is gathered.
         qRad = Gathered(qRad, defocus);
+        if (ProbeDouble == 3)
+        {
+            RenderTexture again = Temporary(width, height);
+            defocus.SetTexture(HistoryId, qRad);
+            Graphics.Blit(qRad, again, defocus, 18);
+            defocus.SetTexture(HistoryId, Texture2D.blackTexture);
+            RenderTexture.ReleaseTemporary(again);
+        }
         // What is not near (by the nearness just made, not each pixel's own depth taken at the jittered texel nearest
         // it), for what is filled in behind a near thing: each a Gaussian of the quarter-size one (1.5, 4, 10 and 24
         // quarter-size pixels), not halvings, whose pixels jumped as the gun swayed with the breath.
@@ -122,12 +146,28 @@ internal static partial class NightVisionEyepieces
             _levelFar[level] = BlurWide(farQuarter, DefocusFillSigmas[level] * scale, defocus);
             defocus.SetTexture(FarIds[level], _levelFar[level]);
         }
+        if (ProbeDouble == 4)
+        {
+            RenderTexture again = Temporary(width, height);
+            Graphics.Blit(frame, again, defocus, 3);
+            for (int level = 0; level < DefocusLevels; level++)
+                RenderTexture.ReleaseTemporary(BlurWide(again, DefocusFillSigmas[level] * scale, defocus));
+            RenderTexture.ReleaseTemporary(again);
+        }
         RenderTexture.ReleaseTemporary(farQuarter);
         // How near, as it is (no line drawn at a threshold: such a line moved from frame to frame).
         RenderTexture nearSoft = Threshold(qRad, -1f, defocus);
         // What the near parts close about (5 quarter-size pixels): a sight's window and the gaps between parts.
         RenderTexture grown = MinMax(nearSoft, 5f * scale, true, defocus), closed = MinMax(grown, 5f * scale, false, defocus);
         RenderTexture.ReleaseTemporary(grown);
+        if (ProbeDouble == 5)
+        {
+            RenderTexture t1 = Threshold(qRad, -1f, defocus);
+            RenderTexture t2 = MinMax(t1, 5f * scale, true, defocus);
+            RenderTexture.ReleaseTemporary(MinMax(t2, 5f * scale, false, defocus));
+            RenderTexture.ReleaseTemporary(t1);
+            RenderTexture.ReleaseTemporary(t2);
+        }
 
         defocus.SetTexture(QColorId, qColor);
         defocus.SetTexture(QRadId, qRad);
@@ -145,13 +185,15 @@ internal static partial class NightVisionEyepieces
         RenderTexture thickBlurred = Temporary(width, height), masksBlurred = Temporary(width, height);
         Graphics.Blit(Texture2D.blackTexture, thickBlurred);
         Graphics.Blit(Texture2D.blackTexture, masksBlurred);
-        for (int band = 0; band < DefocusBandMiddles.Length; band++)
+        float[] middles = ProbeFourBands ? FourBandMiddles : DefocusBandMiddles;
+        for (int pass = 0; pass < (ProbeDouble == 6 ? 2 : 1); pass++)
+        for (int band = 0; band < middles.Length; band++)
         {
-            float middle = DefocusBandMiddles[band] * scale;
-            float below = band == 0 ? -1f : DefocusBandMiddles[band - 1] * scale;
-            float above = band == DefocusBandMiddles.Length - 1 ? 1e6f : DefocusBandMiddles[band + 1] * scale;
+            float middle = middles[band] * scale;
+            float below = band == 0 ? -1f : middles[band - 1] * scale;
+            float above = band == middles.Length - 1 ? 1e6f : middles[band + 1] * scale;
             defocus.SetVector(BandHatId, new Vector3(below, middle, above));
-            defocus.SetFloat(EncInId, band == DefocusEncBand ? 1f : 0f);
+            defocus.SetFloat(EncInId, band == (ProbeFourBands ? 2 : DefocusEncBand) ? 1f : 0f);
             RenderTexture layer = Layer(0, width, height, defocus), mask = Layer(2, width, height, defocus);
             // at least a quarter-size pixel: less, a band was shown at a quarter of the size all but unblurred, and moved
             // in its pixels' steps
@@ -168,7 +210,7 @@ internal static partial class NightVisionEyepieces
         RenderTexture anyGrown = MinMax(nearSoft, Mathf.Max(1f, Mathf.Round(scale)), true, defocus);
         RenderTexture seam = Blur(anyGrown, scale, defocus);
         RenderTexture.ReleaseTemporary(anyGrown);
-        RenderTexture.ReleaseTemporary(nearSoft);
+        RenderTexture? nearSoftKept = nearSoft;
 
         made = RenderTexture.GetTemporary(frame.width, frame.height, 0, frame.format);
         defocus.SetTexture(LThickBId, thickBlurred);
@@ -176,16 +218,37 @@ internal static partial class NightVisionEyepieces
         defocus.SetTexture(LThinFId, Texture2D.blackTexture);
         defocus.SetTexture(MaskBId, masksBlurred);
         RenderTexture thickWide = Blur(thickBlurred, DefocusShareSigma * scale, defocus), masksWide = Blur(masksBlurred, DefocusShareSigma * scale, defocus);
+        if (ProbeDouble == 7)
+        {
+            RenderTexture g = MinMax(nearSoftKept!, Mathf.Max(1f, Mathf.Round(scale)), true, defocus);
+            RenderTexture.ReleaseTemporary(Blur(g, scale, defocus));
+            RenderTexture.ReleaseTemporary(g);
+            RenderTexture.ReleaseTemporary(Blur(thickBlurred, DefocusShareSigma * scale, defocus));
+            RenderTexture.ReleaseTemporary(Blur(masksBlurred, DefocusShareSigma * scale, defocus));
+        }
         defocus.SetTexture(LThickWId, thickWide);
         defocus.SetTexture(MaskWId, masksWide);
         defocus.SetTexture(MaskFId, Texture2D.blackTexture);
         defocus.SetTexture(SeamId, seam);
         Graphics.Blit(frame, made, defocus, 5);
+        if (ProbeDouble == 8)
+        {
+            RenderTexture again = RenderTexture.GetTemporary(frame.width, frame.height, 0, frame.format);
+            Graphics.Blit(frame, again, defocus, 5);
+            RenderTexture.ReleaseTemporary(again);
+        }
+        RenderTexture.ReleaseTemporary(nearSoftKept);
         AddTritium(view, made);
         ReleaseMask();
         _blurMask = Temporary(width, height);
         defocus.SetTexture(CoverId, masksBlurred);
         Graphics.Blit(frame, _blurMask, defocus, 6);
+        if (ProbeDouble == 9)
+        {
+            RenderTexture again = Temporary(width, height);
+            Graphics.Blit(frame, again, defocus, 6);
+            RenderTexture.ReleaseTemporary(again);
+        }
         defocus.SetTexture(CoverId, Texture2D.blackTexture);
         foreach (int id in TunerTextureIds)
             defocus.SetTexture(id, Texture2D.blackTexture);
@@ -229,6 +292,7 @@ internal static partial class NightVisionEyepieces
     // Bands of a disc's radius (quarter-size pixels at 1440 lines; the most is 20.2) and how much each is blurred per
     // quarter-size pixel of it: the nearest by 0.35 × 20 = 7, a thing spread by 2.5 by under one.
     private static readonly float[] DefocusBandMiddles = { 1f, 2.5f, 4.5f, 7f, 10.5f, 15f, 20.2f };
+    private static readonly float[] FourBandMiddles = { 1.5f, 4.5f, 10.5f, 20.2f };   // (TEMPORARY probe's)
     private const int DefocusEncBand = 4;   // what the near parts close about goes with the gun's own (10.5)
     private const float DefocusBlurPerRadius = 0.35f;
     private const float DefocusPixelsPerRadianSet = 386f;
@@ -273,6 +337,24 @@ internal static partial class NightVisionEyepieces
         MinMaxModeId = Shader.PropertyToID("_Mode"), SigmaId = Shader.PropertyToID("_Sigma"), WhichId = Shader.PropertyToID("_Which"),
         ThreshId = Shader.PropertyToID("_Thresh"), ScaleId = Shader.PropertyToID("_Scale"), ThinNearId = Shader.PropertyToID("_ThinNear");
     private static readonly int[] TunerTextureIds = { LThickBId, LThinBId, LThinFId, MaskBId, MaskFId, SeamId, QColorId, QRadId, ThickId, ClosedId };
+
+    // (TEMPORARY probe's) one full pass once more, thrown away.
+    private static void ProbeAgain(RenderTexture frame, int width, int height, Material defocus, int pass)
+    {
+        RenderTexture again = Temporary(width, height);
+        Graphics.Blit(frame, again, defocus, pass);
+        RenderTexture.ReleaseTemporary(again);
+    }
+
+    // (TEMPORARY probe's) the size the step works at, once a phase.
+    private static int _defocusStageNoted = -1;
+    private static void NoteDefocusStage(RenderTexture frame, int width, int height)
+    {
+        if (_defocusStageNoted == ProbePhaseNow)
+            return;
+        _defocusStageNoted = ProbePhaseNow;
+        NewCameraPlugin.Log?.LogInfo($"NVG cost: the near blur works on a {frame.width}x{frame.height} frame at {width}x{height}; region from the glass {(_eyesFrame == Time.frameCount && _glassMaps[0] != null && _glassMaps[1] != null)}; a magnified sight's lens {ScopeMasked}; field {Camera.main?.fieldOfView:F1} deg.");
+    }
 
     // 1 where how near (green) is above the threshold.
     private static RenderTexture Threshold(RenderTexture source, float threshold, Material defocus)

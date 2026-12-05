@@ -180,6 +180,12 @@ internal static partial class NightVisionEyepieces
         RenderTexture eased = RenderTexture.GetTemporary(source.width, source.height, 0, source.format);
         _objective.SetTexture(MaskId, _blurMask);
         Graphics.Blit(source, eased, _objective, 7);
+        if (ProbeDouble == 10)
+        {
+            RenderTexture again = RenderTexture.GetTemporary(source.width, source.height, 0, source.format);
+            Graphics.Blit(source, again, _objective, 7);
+            RenderTexture.ReleaseTemporary(again);
+        }
         _objective.SetTexture(MaskId, Texture2D.blackTexture);
         if (made != null)
             RenderTexture.ReleaseTemporary(made);

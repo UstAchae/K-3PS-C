@@ -33,20 +33,32 @@ internal static partial class NightVisionEyepieces
     internal static bool ProbeTiming;
     internal static long ProbeOwnTicks;
 
-    private enum Cfg { Full, NoBlur, NoIr, NoTube, NoEffect, NoDirect, NoEyepieces, ModOff, ModOn }
+    // Round 2 (2026-12-05, the user's "先拆开测，再改"): the near blur alone, from within. Each group of its passes done
+    // once more and thrown away (what that group costs, the picture as it is); the whole step off; two cheaper ways.
+    internal static int ProbeDouble;
+    internal static bool ProbeFourBands, ProbeEighth;
+    internal static int ProbePhaseNow = -1;
+    private enum Cfg { Full, NoBlur, D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, FourBands, Eighth, ModOff, ModOn }
     private static readonly string[] CfgNames =
     {
-        "eyepieces as they are",
-        "- the objective's near blur",
-        "- the IR layer (IR lights, lasers, the night-vision ambient in the lenses)",
-        "- the tube's picture (tube, grain, gain) and any fusion",
-        "- the eyepieces' image effect (lens mask, compose: the frame passed through)",
-        "- the device drawn from each eye (the game draws it)",
-        "- the rest of the eyepieces (lens maps, face light...): the game's own night vision over the whole frame",
-        "THIS MOD SWITCHED OFF: the game's own camera and picture",
+        "near blur as it is",
+        "near blur OFF",
+        "+ again: 1 the region about the glass (pass 19, spread)",
+        "+ again: 2 the frame at a quarter (pass 9, 8x8 taps)",
+        "+ again: 3 how near (pass 10, 7x7 depth texels, and the gathering pass 18)",
+        "+ again: 4 what lies behind, filled in (pass 3 and four wide blurs)",
+        "+ again: 5 threshold and closing (pass 12, two min/max)",
+        "+ again: 6 the seven bands (layers, blurs, adding up)",
+        "+ again: 7 the seam and the two wide blurs",
+        "+ again: 8 the full-size final pass (pass 5)",
+        "+ again: 9 how much is blurred (pass 6)",
+        "+ again: 10 the grain eased (full-size, objective pass 7)",
+        "VARIANT: four bands in place of seven",
+        "VARIANT: at an eighth of the size in place of a quarter",
+        "this mod off",
         "this mod on",
     };
-    private static readonly Cfg[] DownCfgs = { Cfg.Full, Cfg.NoBlur, Cfg.NoIr, Cfg.NoTube, Cfg.NoEffect, Cfg.NoDirect, Cfg.NoEyepieces };
+    private static readonly Cfg[] DownCfgs = { Cfg.Full, Cfg.NoBlur, Cfg.D1, Cfg.D2, Cfg.D3, Cfg.D4, Cfg.D5, Cfg.D6, Cfg.D7, Cfg.D8, Cfg.D9, Cfg.D10, Cfg.FourBands, Cfg.Eighth };
     private static readonly string[] PhaseNames = { "UP (goggle flipped up)", "DOWN (goggle down, not aiming)", "AIM (goggle down, aiming)" };
 
     private const int Rounds = 6;                 // rounds of the down phases; this mod off after every second
@@ -75,7 +87,7 @@ internal static partial class NightVisionEyepieces
     private static Samples[]? _samples;
     private static Slice[]? _plan;
     private static int _phase = -1, _sliceAt, _sliceFrame;
-    private static readonly bool[] _phaseDone = new bool[3];
+    private static readonly bool[] _phaseDone = { true, false, false };   // (round 2: no UP phase)
     private static float _raidSince = -1f;
     private static Player? _probePlayer;
     private static bool _probeAllDone, _modOffNow, _blurKept, _blurHeld, _timingNoted;
@@ -176,6 +188,7 @@ internal static partial class NightVisionEyepieces
     {
         bool resumed = _heldPhase == phase && _plan != null && _sliceAt > 0;
         _phase = phase;
+        ProbePhaseNow = phase;
         if (!resumed)
         {
             _samples = new Samples[CfgNames.Length];
@@ -209,8 +222,6 @@ internal static partial class NightVisionEyepieces
         {
             for (int i = 0; i < DownCfgs.Length; i++)
                 plan.Add(new Slice { Cfg = DownCfgs[r % 2 == 0 ? i : DownCfgs.Length - 1 - i], Warm = SliceWarm, Count = SliceCount, Round = r });
-            if (r % 2 == 1)
-                plan.Add(new Slice { Cfg = Cfg.ModOff, Warm = OffWarm, Count = OffCount, Round = r / 2 });
         }
         return plan.ToArray();
     }
@@ -228,28 +239,21 @@ internal static partial class NightVisionEyepieces
             StancesMode.Refresh();
             HudHiding.Apply();
         }
-        int level = cfg switch
-        {
-            Cfg.NoBlur => 1, Cfg.NoIr => 2, Cfg.NoTube => 3, Cfg.NoEffect => 4, Cfg.NoDirect => 5, Cfg.NoEyepieces => 6,
-            _ => 0,
-        };
-        if (level >= 1 && !_blurHeld)
+        if (cfg == Cfg.NoBlur && !_blurHeld)
         {
             _blurHeld = true;
             _blurKept = NearBlurOn;
         }
         if (_blurHeld)
-            NearBlurOn = level < 1 && _blurKept;
-        if (level == 0 && _blurHeld)
+            NearBlurOn = cfg != Cfg.NoBlur && _blurKept;
+        if (cfg != Cfg.NoBlur && _blurHeld)
         {
             NearBlurOn = _blurKept;
             _blurHeld = false;
         }
-        ProbeNoIr = level >= 2;
-        ProbeNoTube = level >= 3;
-        ProbeNoEffect = level >= 4;
-        ProbeNoDirect = level >= 5;
-        ProbeNoEyepieces = level >= 6;
+        ProbeDouble = cfg >= Cfg.D1 && cfg <= Cfg.D10 ? cfg - Cfg.D1 + 1 : 0;
+        ProbeFourBands = cfg == Cfg.FourBands;
+        ProbeEighth = cfg == Cfg.Eighth;
         if (cfg == Cfg.ModOn)
             ProbeTiming = false;
     }
@@ -290,40 +294,27 @@ internal static partial class NightVisionEyepieces
         _heldPhase = -1;
         var log = NewCameraPlugin.Log;
         log?.LogInfo($"NVG cost: ===== {PhaseNames[phase]} done ({_phaseDropped} slice(s) dropped; the player moved up to {_phaseMoved:F2} m, turned up to {_phaseTurned:F1} deg) =====");
-        float? before = null;
-        Cfg[] order = phase == 0 ? new[] { Cfg.ModOn, Cfg.ModOff } : new[] { Cfg.Full, Cfg.NoBlur, Cfg.NoIr, Cfg.NoTube, Cfg.NoEffect, Cfg.NoDirect, Cfg.NoEyepieces, Cfg.ModOff };
-        foreach (Cfg cfg in order)
+        Samples baseS = _samples![(int)Cfg.Full];
+        float baseMedian = baseS.Count > 0 ? Median(baseS.Frame, 0, baseS.Count) : 0f;
+        float groups = 0f;
+        foreach (Cfg cfg in DownCfgs)
         {
-            Samples s = _samples![(int)cfg];
+            Samples s = _samples[(int)cfg];
             if (s.Count == 0)
                 continue;
             float median = Median(s.Frame, 0, s.Count);
             string rounds = "";
             for (int r = 0; r < s.RoundsDone; r++)
                 rounds += (r > 0 ? " " : "") + s.RoundMedian[r].ToString("F2");
-            string timed = s.Timed > 0
-                ? $"; game timing: main {Median(s.Main, 0, s.Timed):F2}, render {Median(s.Render, 0, s.Timed):F2}, GPU {Median(s.Gpu, 0, s.Timed):F2} ms ({s.Timed} frames)"
-                : "";
-            log?.LogInfo($"NVG cost {phase}: {CfgNames[(int)cfg]}: median {median:F2} ms ({1000f / median:F0} fps), mean {Mean(s.Frame, s.Count):F2}, p10 {Percentile(s.Frame, s.Count, 0.1f):F2}, p90 {Percentile(s.Frame, s.Count, 0.9f):F2}, n {s.Count}; rounds [{rounds}]; this mod's CPU {Median(s.Own, 0, s.Count):F2} ms{timed}");
-            if (before != null && phase != 0 && cfg != Cfg.ModOff)
-                log?.LogInfo($"NVG cost {phase}:     the part taken out here cost {before.Value - median:F2} ms");
-            before = median;
+            string against = cfg == Cfg.Full ? "" : cfg == Cfg.NoBlur || cfg >= Cfg.FourBands
+                ? $"; saves {baseMedian - median:F2} ms" : $"; this group costs {median - baseMedian:F2} ms";
+            if (cfg >= Cfg.D1 && cfg <= Cfg.D10)
+                groups += median - baseMedian;
+            log?.LogInfo($"NVG cost {phase}: {CfgNames[(int)cfg]}: median {median:F2} ms ({1000f / median:F0} fps), mean {Mean(s.Frame, s.Count):F2}, p10 {Percentile(s.Frame, s.Count, 0.1f):F2}, p90 {Percentile(s.Frame, s.Count, 0.9f):F2}, n {s.Count}; rounds [{rounds}]; this mod's CPU {Median(s.Own, 0, s.Count):F2} ms{against}");
         }
-        Samples full = _samples![(int)(phase == 0 ? Cfg.ModOn : Cfg.Full)], vanilla = _samples[(int)Cfg.ModOff];
-        if (full.Count > 0 && vanilla.Count > 0)
-        {
-            float a = Median(full.Frame, 0, full.Count), b = Median(vanilla.Frame, 0, vanilla.Count);
-            log?.LogInfo($"NVG cost {phase}: THIS MOD AGAINST THE GAME'S OWN: {a:F2} against {b:F2} ms, {a - b:F2} ms more ({1000f / a:F0} against {1000f / b:F0} fps)");
-            if (phase != 0)
-            {
-                Samples noEye = _samples[(int)Cfg.NoEyepieces];
-                if (noEye.Count > 0)
-                {
-                    float c = Median(noEye.Frame, 0, noEye.Count);
-                    log?.LogInfo($"NVG cost {phase}:   of which the eyepieces {a - c:F2} ms, and this mod without its eyepieces (camera, body, the rest) {c - b:F2} ms");
-                }
-            }
-        }
+        Samples off = _samples[(int)Cfg.NoBlur];
+        if (off.Count > 0)
+            log?.LogInfo($"NVG cost {phase}: the near blur's groups add up to {groups:F2} ms; the whole step measured off saves {baseMedian - Median(off.Frame, 0, off.Count):F2} ms (the difference: what is in no group, and the noise)");
         if (_phaseDone[0] && _phaseDone[1] && _phaseDone[2])
         {
             _probeAllDone = true;
