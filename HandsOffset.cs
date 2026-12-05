@@ -15,6 +15,13 @@ namespace EFTNewCamera;
 //
 // Use: while Active, call Set every frame with the offset and add nothing to the game's springs; when Active is
 // false (the mod switched off, another camera), add to the springs as usual. Nothing set for two frames: no offset.
+//
+// Two more things a stance mod may ask for, each every frame it wants it (not asked for two frames: off):
+// - SetHeld(true): from the hip, the gun held as this mod's own stock-at-the-chest stance holds it (where its settings
+//   put the stock, the bore along the view, the aim's sway amounts; into it and out of it the same way), without that
+//   stance's cant: the asking mod's own pose (Set) is put on top.
+// - TakeStances(): that mod decides the stances; this mod's own stock-at-the-chest stance is not used (the aim key
+//   works as the game's).
 public static class HandsOffset
 {
     private static int _alignedFrame = -10;
@@ -33,6 +40,21 @@ public static class HandsOffset
         _rotation = rotation;
         _setFrame = Time.frameCount;
     }
+
+    public static void SetHeld(bool held)
+    {
+        _held = held;
+        _heldFrame = Time.frameCount;
+    }
+
+    public static void TakeStances() => _takenFrame = Time.frameCount;
+
+    private static int _heldFrame = -10;
+    private static int _takenFrame = -10;
+    private static bool _held;
+
+    internal static bool StancesTaken => Time.frameCount - _takenFrame <= 2;
+    internal static bool HeldAsked => _held && Time.frameCount - _heldFrame <= 2;
 
     internal static void Aligned() => _alignedFrame = Time.frameCount;
 

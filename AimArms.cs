@@ -134,6 +134,7 @@ internal static class AimArms
     private static int _headSmoothFrame = -1;
     // How the gun was carried this frame (about the pivot), which the optic camera, the lasers and the shot take too.
     private static bool _hasCarry;
+    private static bool _wasHeld;   // the last placement into or out of the aim was another mod's held stance
     private static Vector3 _carryDisplacement;
     private static Vector3 _carryPivot;
     private static Quaternion _carryTurn = Quaternion.identity;
@@ -275,7 +276,11 @@ internal static class AimArms
         UpdateHandAction(player);
         HandsOffset.Aligned();
         PlayerBones bones = player.PlayerBones;
-        bool aiming = player.HandsController != null && player.HandsController.IsAiming;
+        bool gameAiming = player.HandsController != null && player.HandsController.IsAiming;
+        // Another mod's stance held as an aim (HandsOffset.SetHeld): placed as the stock at the chest is, with the aim's
+        // sway amounts, into it and out of it as that stance; its own pose (HandsOffset.Set) on top.
+        bool held = !gameAiming && HandsOffset.HeldAsked && player.HandsController is Player.FirearmController && !_mounted;
+        bool aiming = gameAiming || held;
         int sightId = 0;
         Vector3 target = Vector3.zero;
         Quaternion turn = Quaternion.identity;
@@ -289,7 +294,7 @@ internal static class AimArms
                 : null;
             // The stock at the chest is a stance, as crouching is: the gun is placed by itself, its own origin and its bore along the view,
             // whatever sights it carries; only up at the eye is a sight looked through.
-            Transform? gunItself = aiming && ChestStance.Active && animation != null ? animation.HandsContainer?.Weapon : null;
+            Transform? gunItself = (held || aiming && ChestStance.Active) && animation != null ? animation.HandsContainer?.Weapon : null;
             if (gunItself != null)
                 bone = gunItself;
             Vector3 sightPosition = bone != null ? bone.position : Vector3.zero;
@@ -372,7 +377,7 @@ internal static class AimArms
 
                 // Canted in about the line of sight, through the sight (the carry's pivot), by the same angle whatever sight
                 // the game has turned the gun for.
-                if (chest > 0f)
+                if (chest > 0f && !held)
                     turn = ChestStance.Canted(animation, turn, bodyRotation, chest);
                 Quaternion delay = _lagLook * Quaternion.Inverse(_bodyLook);
                 Vector3 placed = sightPosition + target;
@@ -394,6 +399,7 @@ internal static class AimArms
             _hasMean = false;
             _hasHeadMean = false;
         }
+
 
         // From the hip too the gun flips with a shot, mounted or not (the game's third person leaves that out; its first
         // person has it, about the mount's centre when mounted).
@@ -419,7 +425,7 @@ internal static class AimArms
             // Into or out of the stance at the chest: the gun goes along a straight line as seen, whatever the game's
             // own aim animation does under it (leaving, it starts from the eye, and would carry the gun up first). Where
             // the part was seen as it was last carried.
-            _blendSeen = ChestStance.Weight > 0f && gunPart != null;
+            _blendSeen = (ChestStance.Weight > 0f || held || _wasHeld) && gunPart != null;
             // As it was drawn last frame, against that frame's camera: last frame's carry applied to this frame's bones
             // would put it off by however far the body moved in between, turned by the carry's turn (the stance's cant),
             // and the gun would start the blend with a jump while walking.
@@ -436,6 +442,7 @@ internal static class AimArms
             _viewTurnPart = gunPart;
             _blend = 0f;
             _blendAiming = aiming;
+            _wasHeld = held;
             _blendSightId = sightId;
         }
 

@@ -22,6 +22,8 @@ namespace EFTNewCamera;
 internal static class ChestStance
 {
     internal static bool Enabled = true;
+    // Off while another mod decides the stances (HandsOffset.TakeStances).
+    private static bool On => Enabled && !HandsOffset.StancesTaken;
     internal static KeyCode Key = KeyCode.Mouse1;  // the aim key as bound in the game (it does not report a release)
     internal static float HoldSeconds = 0.25f;
     internal static float Drop = 0.17f, Ahead = 0f, Side = -0.05f;  // the gun's own origin from the eye's line (m)
@@ -99,7 +101,7 @@ internal static class ChestStance
             __result = default;
             return false;
         }
-        if (!Enabled || command != ECommand.ToggleAlternativeShooting || _pending || Active && !_latched)
+        if (!On || command != ECommand.ToggleAlternativeShooting || _pending || Active && !_latched)
             return true;
         if (!_latched && AimType() == EPressType.DoubleClick)
             return true;   // the double click's aim, the game's own
@@ -128,7 +130,7 @@ internal static class ChestStance
     {
         var hands = player.HandsController;
         // Aim key set to a double click: a press of it watched for a hold (the game gives none for it).
-        if (Enabled && !_pending && !Active && Input.GetKeyDown(Key) && hands is Player.FirearmController && AimType() == EPressType.DoubleClick)
+        if (On && !_pending && !Active && Input.GetKeyDown(Key) && hands is Player.FirearmController && AimType() == EPressType.DoubleClick)
         {
             _fromAim = hands.IsAiming;
             _pendingHolds = false;
