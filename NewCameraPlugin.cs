@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "1.9.12";
+    public const string PluginVersion = "1.9.13";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -623,6 +623,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 
     private static void Guarded(Camera.CameraCallback callback, Camera camera, string name)
     {
+        long started = NightVisionEyepieces.ProbeTiming ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         try
         {
             callback(camera);
@@ -632,6 +633,8 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
             if (Reported.Add(name + e.GetType().Name + e.TargetSite))
                 Log?.LogError($"Camera {name} failed (reported once): {e}");
         }
+        if (started != 0)
+            NightVisionEyepieces.ProbeOwnTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
     }
 
     private void OnEnable()
@@ -666,19 +669,27 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 
     private void Update()
     {
+        long started = NightVisionEyepieces.ProbeTiming ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         OpticElevation.UpdateHeld();
         TwoEyes.Update();
         AdjustAimDistance();
         DovetailSlots.Update();
+        if (started != 0)
+            NightVisionEyepieces.ProbeOwnTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
     }
 
     private void LateUpdate()
     {
+        // (TEMPORARY, NightVisionCostProbe.cs: before this mod's own update, whether it is switched on or not.)
+        NightVisionEyepieces.CostProbeTick();
+        long started = NightVisionEyepieces.ProbeTiming ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         StancesMode.LateUpdate();
         NewCameraSwitch.LateUpdate();
         HeadwearTilt.UpdateShown();
         NightVisionEyepieces.UpdatePreviewMounts();
         Fisheye.LateUpdate();
+        if (started != 0)
+            NightVisionEyepieces.ProbeOwnTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
     }
 }
 
