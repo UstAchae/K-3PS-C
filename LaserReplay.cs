@@ -125,10 +125,68 @@ internal static class LaserReplay
         return weapon != null && emitter.IsChildOf(weapon);
     }
 
+    // Another mod may draw a laser in its own prefix to LaserBeam.LateUpdate, for all cameras, and skip the game's body
+    // (EngineFixes 0.21: "laser spam"). HarmonyX runs every prefix whatever the earlier ones return, so for the lasers
+    // this mod draws, the beam and point meshes are taken away before the other prefixes and given back after them: one
+    // that checks for them draws nothing, and the game's body (camera set by DrawForReplayCamera) draws the beam once.
+    private static readonly AccessTools.FieldRef<LaserBeam, Mesh?> BeamMesh = AccessTools.FieldRefAccess<LaserBeam, Mesh?>("_beamMesh");
+    private static readonly AccessTools.FieldRef<LaserBeam, Mesh?> PointMesh = AccessTools.FieldRefAccess<LaserBeam, Mesh?>("_pointMesh");
+    private static LaserBeam? _heldLaser;
+    private static Mesh? _heldBeam;
+    private static Mesh? _heldPoint;
+    private static bool _heldLogged;
+
+    private static void HoldMeshes(MonoBehaviour laser)
+    {
+        if (laser is not LaserBeam beam)
+            return;
+
+        _heldLaser = beam;
+        _heldBeam = BeamMesh(beam);
+        _heldPoint = PointMesh(beam);
+        BeamMesh(beam) = null;
+        PointMesh(beam) = null;
+    }
+
+    private static void GiveMeshesBack()
+    {
+        if (_heldLaser == null)
+        {
+            _heldLaser = null;
+            return;
+        }
+
+        if (BeamMesh(_heldLaser) == null)
+            BeamMesh(_heldLaser) = _heldBeam;
+        if (PointMesh(_heldLaser) == null)
+            PointMesh(_heldLaser) = _heldPoint;
+        _heldLaser = null;
+        _heldBeam = null;
+        _heldPoint = null;
+    }
+
+    // Last of the prefixes: the meshes back before the game's body runs (or is skipped).
+    internal static void LaserMeshesBackPrefix(MonoBehaviour __instance)
+    {
+        if (_heldLaser != null && !_heldLogged)
+        {
+            _heldLogged = true;
+            NewCameraPlugin.Log?.LogInfo("Lasers: the player's lasers kept from other mods' LateUpdate prefixes (drawn once, by this mod)");
+        }
+        GiveMeshesBack();
+    }
+
     internal static bool LaserLateUpdatePrefix(MonoBehaviour __instance)
     {
-        if (_replayingLaser || __instance == null || !NewCameraSwitch.Enabled)
+        // Left held only if a prefix between threw.
+        GiveMeshesBack();
+        if (__instance == null || !NewCameraSwitch.Enabled)
             return true;
+        if (_replayingLaser)
+        {
+            HoldMeshes(__instance);
+            return true;
+        }
 
         if (_laserFrame != Time.frameCount)
         {
@@ -153,6 +211,7 @@ internal static class LaserReplay
             return true;
 
         DeferredLasers.Add(__instance);
+        HoldMeshes(__instance);
         return false;
     }
 }
