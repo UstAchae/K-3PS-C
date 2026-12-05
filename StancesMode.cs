@@ -54,10 +54,20 @@ internal static class StancesMode
             _highReady = Convert.ToInt32(Enum.Parse(stance, "HighReady"));
             _lowReady = Convert.ToInt32(Enum.Parse(stance, "LowReady"));
 
+            MethodInfo? exitReady = AccessTools.Method(director, "UpdateExitReadiness", new[] { typeof(bool), typeof(float) });
+            MethodInfo? setExitReadiness = AccessTools.PropertySetter(director, "ExitReadiness");
+            if (exitReady != null && setExitReadiness != null && exitReady.ReturnType == typeof(float))
+                _setExitReadiness = (Action<float>)Delegate.CreateDelegate(typeof(Action<float>), setExitReadiness);
+            else
+                NewCameraPlugin.Log?.LogWarning("Auto Stances: its wait for the gun to leave the eye was not found; leaving the aim it still waits.");
+
             var harmony = new Harmony(NewCameraPlugin.PluginGuid + ".autostances");
             harmony.Patch(spring, prefix: new HarmonyMethod(typeof(StancesMode), nameof(SpringPrefix)));
             harmony.Patch(tick, prefix: new HarmonyMethod(typeof(StancesMode), nameof(TickPrefix)));
+            if (_setExitReadiness != null)
+                harmony.Patch(exitReady, prefix: new HarmonyMethod(typeof(StancesMode), nameof(ExitReadyPrefix)));
             _patches = new OtherModPatches(mod);
+            NewCameraPlugin.Log?.LogInfo($"Auto Stances taken in (no wait for the gun to leave the eye: {_setExitReadiness != null}).");
         }
         catch (Exception e)
         {
@@ -108,6 +118,21 @@ internal static class StancesMode
 
     // Auto Stances' own postfix on the hand springs: adds nothing while this mod puts its offset on the gun.
     private static bool SpringPrefix() => !(_use && HandsOffset.Active);
+
+    // Leaving the aim, Auto Stances holds its swing into the stance until the gun has left the eye (its "Exit: Leave
+    // Eye First"), as the game's own aim takes the gun off the eye. Here this mod takes it off the eye (its blend out of
+    // the aim), so the wait only held the swing back till the gun was at the hip: the user's, 2026-12-05: "先回到腰射然后再
+    // canted aiming". While this mod places the gun, the swing starts with the aim's end.
+    private static Action<float>? _setExitReadiness;
+
+    private static bool ExitReadyPrefix(ref float __result)
+    {
+        if (!_use || !HandsOffset.Active)
+            return true;
+        _setExitReadiness!(1f);
+        __result = 1f;
+        return false;
+    }
 
     // Its director runs only while its patches are in.
     private static bool TickPrefix() => _in;
