@@ -16,6 +16,9 @@ internal static class AimArms
 {
     internal static float ForwardDistance;   // F12 前后距离: the sight moved along the view from where the game's first person has it
     private const float BlendSeconds = 0.2f;
+    // The stance's cant, in or out, smoothstep: 90% at 0.35 s.
+    private const float CantSeconds = 0.44f;
+    private static float _cantProgress;
     // Leaving an aim (as aimed or at the chest) to the hip: as long as the game's own lowering of the gun takes.
     private const float LeaveSeconds = 0.35f;
     private const float MeanSeconds = 1f;
@@ -386,8 +389,13 @@ internal static class AimArms
 
                 // Canted in about the line of sight, through the sight (the carry's pivot), by the same angle whatever sight
                 // the game has turned the gun for.
-                if (chest > 0f && !held)
-                    turn = ChestStance.Canted(animation, turn, bodyRotation, chest);
+                // The cant comes and goes on its own, slower than the gun's move (90% in 0.35 s, the move's 90% is
+                // 0.23 s): the user's, 2026-12-05: the switch into and out of the stance felt faster than the aim's;
+                // measured, the gun moved no faster than aiming in, the ~20 degree cant was 90% done in 0.15 s.
+                _cantProgress = Mathf.MoveTowards(_cantProgress, chest > 0f && !held ? 1f : 0f, Time.deltaTime / CantSeconds);
+                float cantShare = _cantProgress * _cantProgress * (3f - 2f * _cantProgress);
+                if (cantShare > 0f)
+                    turn = ChestStance.Canted(animation, turn, bodyRotation, cantShare);
                 Quaternion delay = _lagLook * Quaternion.Inverse(_bodyLook);
                 Vector3 placed = sightPosition + target;
                 target = steadyPosition + delay * (placed - bodyPosition) - sightPosition;
@@ -407,6 +415,7 @@ internal static class AimArms
         {
             _hasMean = false;
             _hasHeadMean = false;
+            _cantProgress = 0f;   // to the hip the leave's own blend takes the cant off
         }
 
 
