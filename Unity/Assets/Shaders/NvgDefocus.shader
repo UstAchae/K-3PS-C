@@ -60,16 +60,35 @@ Shader "Justachae/NVG/Defocus" {
   Texture2D _Region, _RegionLens, _GlassA, _GlassB;
   float _UseRegion;
   float2 _RegionTexel;
+  // The tubes' own fields (1.9.21): an eyepiece shows the frame only within its tube's cone about its axis (40 degrees
+  // and the fade past it, NvgEyes.cginc); beyond it the tube's black wall, though the glass fills the eye's view (the
+  // region by the glass alone was the whole frame, the log of 1.9.20). _ConeAxis: each tube's axis in the frame's terms
+  // (x right, y up, z ahead), w 1 where it counts; _ConeCos the cosines of how far off an axis: x the field and its
+  // fade, y and the heavy passes' reach, z and the fill's.
+  float4 _ConeAxis[4];
+  float3 _ConeCos;
+  float _UseCone;
+  float ConeNearest(float2 uv) {
+   float3 ray = normalize(float3((uv * 2 - 1) * _TanHalf, 1));
+   float best = -1;
+   for (int k = 0; k < 4; k++)
+    if (_ConeAxis[k].w > 0.5) best = max(best, dot(ray, _ConeAxis[k].xyz));
+   return best;
+  }
+  bool InCone(float2 uv, float limit) { return _UseCone < 0.5 || ConeNearest(uv) >= limit; }
   bool InRegion(float2 uv) {
+   if (!InCone(uv, _ConeCos.y)) return false;
    return _UseRegion < 0.5 || _Region.SampleLevel(sampler_linear_clamp, uv, 0).r > 0.001;
   }
   // Wider (_RegionWide, the glass spread by as far as the widest fill blur reaches): where what lies behind a near
   // thing is taken from (pass 3).
   Texture2D _RegionWide;
   bool InRegionWide(float2 uv) {
+   if (!InCone(uv, _ConeCos.z)) return false;
    return _UseRegion < 0.5 || _RegionWide.SampleLevel(sampler_linear_clamp, uv, 0).r > 0.001;
   }
   bool OnGlass(float2 uv) {
+   if (!InCone(uv, _ConeCos.x)) return false;
    return _UseRegion < 0.5 || _RegionLens.SampleLevel(sampler_linear_clamp, uv, 0).r > 0.001;
   }
   bool InLens(float2 uv) {

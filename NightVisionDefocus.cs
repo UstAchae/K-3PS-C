@@ -69,6 +69,7 @@ internal static partial class NightVisionEyepieces
         // (InRegion), the last one off the glass itself. Without this frame's glass maps, all over the frame as before.
         RenderTexture? regionLens = null, region = null, regionWide = null;
         defocus.SetFloat(UseRegionId, 0f);
+        SetCones(view, defocus, pixelsPerRadian);
         if (_eyesFrame == Time.frameCount && _glassMaps[0] != null && _glassMaps[1] != null)
         {
             int regionWidth = Mathf.Max(width / 4, 1), regionHeight = Mathf.Max(height / 4, 1);
@@ -90,7 +91,7 @@ internal static partial class NightVisionEyepieces
             regionWide = MinMax(regionLens, Mathf.Ceil(RegionWideReach / 4f), true, defocus);
             defocus.SetTexture(RegionWideId, regionWide);
             defocus.SetFloat(UseRegionId, 1f);
-            NoteRegionShare(region);
+
         }
         // the frame's width over its height, and how far about a magnified sight's lens its eyepiece's own dark ring
         // reaches (of the frame's height): neither blurred
@@ -280,6 +281,7 @@ internal static partial class NightVisionEyepieces
         if (scopeSoft != null)
             RenderTexture.ReleaseTemporary(scopeSoft);
         defocus.SetFloat(UseRegionId, 0f);
+        defocus.SetFloat(UseConeId, 0f);
         defocus.SetTexture(RegionLensId, Texture2D.blackTexture);
         defocus.SetTexture(RegionId, Texture2D.blackTexture);
         defocus.SetTexture(GlassAId, Texture2D.blackTexture);
@@ -344,9 +346,62 @@ internal static partial class NightVisionEyepieces
     // (24 × 3, halved twice and blurred at a quarter of that) and a little over
     private const float RegionWideReach = 80f;
     private static readonly int RegionWideId = Shader.PropertyToID("_RegionWide");
-    // TEMPORARY (1.9.20): how much of the quarter-size frame the region about the glass is, read back once a phase.
+    // The tubes' cones about their axes, as the frame (rendered from `view`) has them: where the eyepieces show it.
+    // Not for a screen's rectangle (the T-7's): there the region by the glass alone, as before.
+    private static readonly Vector4[] ConeAxes = new Vector4[4];
+    private static readonly int ConeAxisId = Shader.PropertyToID("_ConeAxis"), ConeCosId = Shader.PropertyToID("_ConeCos"),
+        UseConeId = Shader.PropertyToID("_UseCone");
+    private static void SetCones(Camera view, Material defocus, float pixelsPerRadian)
+    {
+        bool cone = _device.FieldRect.x <= 0f && _lensNodes.Length > 0;
+        defocus.SetFloat(UseConeId, cone ? 1f : 0f);
+        if (!cone)
+            return;
+        Matrix4x4 toView = view.worldToCameraMatrix;
+        for (int k = 0; k < ConeAxes.Length; k++)
+        {
+            Transform? node = k < _lensNodes.Length ? _lensNodes[k] : null;
+            if (node == null)
+            {
+                ConeAxes[k] = Vector4.zero;
+                continue;
+            }
+            Vector3 a = toView.MultiplyVector(-node.forward).normalized;
+            ConeAxes[k] = new Vector4(a.x, a.y, -a.z, 1f);
+        }
+        defocus.SetVectorArray(ConeAxisId, ConeAxes);
+        // the field, its fade, and a degree over (the frame taken as unjittered and centred)
+        float edge = (_device.FieldDegrees * 0.5f + TubeFieldFade + 1f) * Mathf.Deg2Rad;
+        float perRadian = Mathf.Max(pixelsPerRadian, 1f);
+        defocus.SetVector(ConeCosId, new Vector3(Mathf.Cos(Mathf.Min(edge, Mathf.PI)),
+            Mathf.Cos(Mathf.Min(edge + RegionReach / perRadian, Mathf.PI)), Mathf.Cos(Mathf.Min(edge + RegionWideReach / perRadian, Mathf.PI))));
+        NoteConeShare(view, edge + RegionReach / perRadian);
+    }
+
+    // TEMPORARY (1.9.21): how much of the frame the heavy passes now work on, once a phase (the probe's).
     private static bool _regionShareAsked;
-    private static void NoteRegionShare(RenderTexture region)
+    private static void NoteConeShare(Camera view, float reach)
+    {
+        if (_regionShareAsked)
+            return;
+        _regionShareAsked = true;
+        float tanUp = Mathf.Tan(view.fieldOfView * 0.5f * Mathf.Deg2Rad), tanRight = tanUp * view.aspect, limit = Mathf.Cos(reach);
+        int inside = 0, total = 0;
+        for (int y = 0; y < 45; y++)
+            for (int x = 0; x < 80; x++)
+            {
+                var ray = new Vector3(((x + 0.5f) / 80f * 2f - 1f) * tanRight, ((y + 0.5f) / 45f * 2f - 1f) * tanUp, 1f).normalized;
+                float best = -1f;
+                foreach (Vector4 axis in ConeAxes)
+                    if (axis.w > 0.5f)
+                        best = Mathf.Max(best, Vector3.Dot(ray, axis));
+                total++;
+                if (best >= limit)
+                    inside++;
+            }
+        NewCameraPlugin.Log?.LogInfo($"NVG cost: the near blur works on {100f * inside / total:F0}% of the frame (the tubes' {_device.FieldDegrees:F0} degree cones, the fade and the passes' reach; was 100%)");
+    }
+    private static void NoteRegionShareUnused(RenderTexture region)
     {
         if (_regionShareAsked || !SystemInfo.supportsAsyncGPUReadback)
             return;
