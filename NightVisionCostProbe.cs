@@ -87,7 +87,7 @@ internal static partial class NightVisionEyepieces
     private static Samples[]? _samples;
     private static Slice[]? _plan;
     private static int _phase = -1, _sliceAt, _sliceFrame;
-    private static readonly bool[] _phaseDone = { true, false, false };   // (round 2: no UP phase)
+    private static readonly bool[] _phaseDone = { true, false, true };   // (no UP phase; no AIM phase from 1.9.22, the user: aiming not measured apart)
     private static float _raidSince = -1f;
     private static Player? _probePlayer;
     private static bool _probeAllDone, _modOffNow, _blurKept, _blurHeld, _timingNoted;
