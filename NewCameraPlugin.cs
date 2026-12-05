@@ -12,11 +12,12 @@ namespace EFTNewCamera;
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 [BepInDependency("com.borkel.nvgmasks", BepInDependency.DependencyFlags.SoftDependency)]   // BRNVG makes the eyepiece picture
 [BepInDependency("com.pein.camerarecoilmod", BepInDependency.DependencyFlags.SoftDependency)]   // SPTRecoilReworkLegacy, switched by RecoilMode
+[BepInDependency("shwng.autostances", BepInDependency.DependencyFlags.SoftDependency)]   // shwng's Auto Stances, switched by StancesMode
 public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "1.9.7";
+    public const string PluginVersion = "1.9.8";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -77,6 +78,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         {
             NewCameraSwitch.Enabled = enabled.Value;
             RecoilMode.Refresh();
+            StancesMode.Refresh();
             HudHiding.Apply();
         };
         skeleton.SettingChanged += (_, _) => NewCameraSwitch.FirstPersonSkeleton = skeleton.Value == SkeletonFirst;
@@ -415,6 +417,17 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
                 new AcceptableValueList<string>(rework, RecoilMode.Game)));
         recoil.SettingChanged += (_, _) => RecoilMode.Set(recoil.Value == rework);
         RecoilMode.Set(recoil.Value == rework);
+        // Whose stances, chosen the same way: shwng's Auto Stances by its full name, or 原版.
+        StancesMode.Find();
+        string stancesMod = OtherMods.Label(OtherMods.StancesGuid, OtherMods.StancesName);
+        SettingsLayout.MapSaved(Config, "瞄准", "端枪姿势", saved =>
+            OtherMods.IsChoice(saved, OtherMods.StancesGuid, OtherMods.StancesName, "Auto Stances") ? (saved == stancesMod ? null : stancesMod)
+                : saved == StancesMode.Game ? null : stancesMod);
+        ConfigEntry<string> stances = SettingsLayout.Bind(Config, "瞄准", "端枪姿势", stancesMod,
+            new ConfigDescription("端枪的姿势用谁的，游戏里随时可以来回切换。shwng's Auto Stances：别人的姿势 mod，按周围空间、动作和枪上的灯与激光自动换姿势；本 mod 把它的姿势放在瞄具对准眼睛之后，开镜时手不会冲过头再回来；开着灯或激光时的姿势（不是高位、低位持枪）像胸口抵肩那样让枪身顺着视线、晃动和瞄准时一样，位置在腰射处，姿势用它的；本 mod 自己的胸口抵肩不再用，瞄准键和原版一样。没装它时这一项后面写着 [未安装]，选了也按原版。原版：它的改动全部撤下（姿势、镜头位置、视野、腰射等待），用游戏自己的姿势和本 mod 的胸口抵肩。关掉本 mod 的总开关时，它和不装本 mod 时一样工作。",
+                new AcceptableValueList<string>(stancesMod, StancesMode.Game)));
+        stances.SettingChanged += (_, _) => StancesMode.Set(stances.Value == stancesMod);
+        StancesMode.Set(stances.Value == stancesMod);
         // Saved at the old default (-0.05, as 1.7 and 1.8.2 left it untouched): the new one, at every start (exactly -0.05 cannot be
         // kept; the keys never stop on it). Any other value a player set is kept.
         SettingsLayout.MapSaved(Config, "瞄准", "前后距离", saved =>
@@ -661,6 +674,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 
     private void LateUpdate()
     {
+        StancesMode.LateUpdate();
         NewCameraSwitch.LateUpdate();
         HeadwearTilt.UpdateShown();
         NightVisionEyepieces.UpdatePreviewMounts();

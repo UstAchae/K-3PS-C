@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Reflection;
 using BepInEx.Bootstrap;
 using Comfort.Common;
@@ -25,21 +24,7 @@ internal static class RecoilMode
     private static Assembly? _rework;
     private static bool _reworkIn = true;
     private static bool _useRework;
-    private static readonly List<Removed> Taken = new();
-
-    private readonly struct Removed
-    {
-        internal readonly MethodBase Original;
-        internal readonly HarmonyPatchType Kind;
-        internal readonly Patch Patch;
-
-        internal Removed(MethodBase original, HarmonyPatchType kind, Patch patch)
-        {
-            Original = original;
-            Kind = kind;
-            Patch = patch;
-        }
-    }
+    private static OtherModPatches? _patches;
 
     // The values of the shot's recoil that the game sets once for the player and that Recoil Rework overwrites,
     // taken before it first does (the game's), so going back from it gives the game's again.
@@ -57,7 +42,10 @@ internal static class RecoilMode
     internal static void Find()
     {
         if (Chainloader.PluginInfos.TryGetValue(ReworkGuid, out BepInEx.PluginInfo info) && info.Instance != null)
+        {
             _rework = info.Instance.GetType().Assembly;
+            _patches = new OtherModPatches(_rework);
+        }
     }
 
     internal static void Set(bool useRework)
@@ -150,9 +138,9 @@ internal static class RecoilMode
             return;
         _reworkIn = on;
         if (on)
-            PutBack();
+            _patches!.PutBack();
         else
-            TakeOut();
+            _patches!.TakeOut();
 
         Player? player = Singleton<GameWorld>.Instance?.MainPlayer;
         if (player == null)
@@ -171,58 +159,6 @@ internal static class RecoilMode
         {
             NewCameraPlugin.Log?.LogWarning($"Recoil: the gun's recoil was not worked out again ({e.Message}).");
         }
-    }
-
-    private static void TakeOut()
-    {
-        Taken.Clear();
-        foreach (MethodBase original in Harmony.GetAllPatchedMethods())
-        {
-            HarmonyLib.Patches? info = Harmony.GetPatchInfo(original);
-            if (info == null)
-                continue;
-            Collect(original, HarmonyPatchType.Prefix, info.Prefixes);
-            Collect(original, HarmonyPatchType.Postfix, info.Postfixes);
-            Collect(original, HarmonyPatchType.Transpiler, info.Transpilers);
-            Collect(original, HarmonyPatchType.Finalizer, info.Finalizers);
-        }
-        foreach (Removed removed in Taken)
-            new Harmony(removed.Patch.owner).Unpatch(removed.Original, removed.Patch.PatchMethod);
-    }
-
-    private static void Collect(MethodBase original, HarmonyPatchType kind, IEnumerable<Patch> patches)
-    {
-        foreach (Patch patch in patches)
-        {
-            if (patch.PatchMethod?.DeclaringType?.Assembly == _rework)
-                Taken.Add(new Removed(original, kind, patch));
-        }
-    }
-
-    private static void PutBack()
-    {
-        foreach (Removed removed in Taken)
-        {
-            Patch patch = removed.Patch;
-            HarmonyMethod method = new HarmonyMethod(patch.PatchMethod, patch.priority, patch.before, patch.after);
-            Harmony harmony = new Harmony(patch.owner);
-            switch (removed.Kind)
-            {
-                case HarmonyPatchType.Prefix:
-                    harmony.Patch(removed.Original, prefix: method);
-                    break;
-                case HarmonyPatchType.Postfix:
-                    harmony.Patch(removed.Original, postfix: method);
-                    break;
-                case HarmonyPatchType.Transpiler:
-                    harmony.Patch(removed.Original, transpiler: method);
-                    break;
-                case HarmonyPatchType.Finalizer:
-                    harmony.Patch(removed.Original, finalizer: method);
-                    break;
-            }
-        }
-        Taken.Clear();
     }
 
     // Recoil Rework puts its parts on the player as the raid starts; chosen in the raid, they are put on now.

@@ -8,6 +8,7 @@ internal static class OtherMods
 {
     internal const string ReworkGuid = "com.pein.camerarecoilmod", ReworkName = "SPTRecoilReworkLegacy";
     internal const string BrnvgGuid = "com.borkel.nvgmasks", BrnvgName = "Borkel's Realistic NVGs";
+    internal const string StancesGuid = "shwng.autostances", StancesName = "shwng's Auto Stances";
     internal const string NotInstalled = " [未安装]";
 
     internal static bool Installed(string guid)
