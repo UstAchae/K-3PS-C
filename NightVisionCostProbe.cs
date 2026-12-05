@@ -196,6 +196,7 @@ internal static partial class NightVisionEyepieces
     private static void BeginPhase(int phase, Player player)
     {
         _phase = phase;
+        _regionShareAsked = false;
         ProbePhaseNow = phase;
         if (_keptPlan[phase] != null)
         {

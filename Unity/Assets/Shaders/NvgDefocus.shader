@@ -63,6 +63,12 @@ Shader "Justachae/NVG/Defocus" {
   bool InRegion(float2 uv) {
    return _UseRegion < 0.5 || _Region.SampleLevel(sampler_linear_clamp, uv, 0).r > 0.001;
   }
+  // Wider (_RegionWide, the glass spread by as far as the widest fill blur reaches): where what lies behind a near
+  // thing is taken from (pass 3).
+  Texture2D _RegionWide;
+  bool InRegionWide(float2 uv) {
+   return _UseRegion < 0.5 || _RegionWide.SampleLevel(sampler_linear_clamp, uv, 0).r > 0.001;
+  }
   bool OnGlass(float2 uv) {
    return _UseRegion < 0.5 || _RegionLens.SampleLevel(sampler_linear_clamp, uv, 0).r > 0.001;
   }
@@ -206,6 +212,9 @@ Shader "Justachae/NVG/Defocus" {
    #pragma target 3.5
    float4 frag (v2f_img i) : SV_Target {
     float2 t = _MainTex_TexelSize.xy;
+    // only as far about the glass as the fill's widest blur reaches into it
+    if (!InRegionWide(i.uv))
+     return 0;
     float4 sum = 0;
     for (int y = 0; y < 4; y++)
      for (int x = 0; x < 4; x++) {
@@ -281,6 +290,14 @@ Shader "Justachae/NVG/Defocus" {
     //  each weighted by how near (Front), averaged together;
     //  how solid: the thick parts' cover (and what they close about) blurred a little, and the thin parts' wash, the
     //  more of it shown the less there is (a / (a + 0.3 (1 - a))); the thin parts themselves go into what lies behind.
+    // Nothing near here, nor about it (no cover, no share, no seam): the frame as it is, as what follows would give,
+    // without its dozen taps (most of the glass, on 1.9.19 every pixel of it).
+    float near = _QRad.SampleLevel(sampler_linear_clamp, i.uv, 0).g;
+    float seamHere = _Seam.SampleLevel(sampler_linear_clamp, i.uv, 0).r;
+    float cover = saturate(_MaskB.SampleLevel(sampler_linear_clamp, i.uv, 0).r);
+    float wa = _LThickW.SampleLevel(sampler_linear_clamp, i.uv, 0).a;
+    if (near <= 0 && seamHere <= 0 && cover <= 0 && wa <= 0)
+     return f;
     float4 ck = _LThickB.SampleLevel(sampler_linear_clamp, i.uv, 0);
     float4 cn = _LThinB.SampleLevel(sampler_linear_clamp, i.uv, 0);
     float4 cf = _LThinF.SampleLevel(sampler_linear_clamp, i.uv, 0);
@@ -291,11 +308,9 @@ Shader "Justachae/NVG/Defocus" {
     // reaches out further and fuller than their cover alone; a far scene counts here as that table (0.08 a point,
     // Front at a quarter of the most), by how much of it is about. By cover alone, against a far scene the gun showed
     // thinner and spread less than with the table behind it.
-    float cover = saturate(_MaskB.SampleLevel(sampler_linear_clamp, i.uv, 0).r);
     // The share taken from the layers blurred wider still (DefocusShareSigma): over a far scene the share lifts a
     // little of the gun about to most of it, and taken from the narrow blur it lifted a pixel of the gun's stepped
     // outline flipping with the breath into a whole patch pulsing; over the wider blur a pixel is as little as it is.
-    float wa = _LThickW.SampleLevel(sampler_linear_clamp, i.uv, 0).a;
     float wcover = saturate(_MaskW.SampleLevel(sampler_linear_clamp, i.uv, 0).r);
     float ak = max(cover, wa / max(wa + 0.08 * (1 - wcover), 1e-6));
     float a2 = saturate(_MaskF.SampleLevel(sampler_linear_clamp, i.uv, 0).g);
@@ -306,8 +321,7 @@ Shader "Justachae/NVG/Defocus" {
     // How near, from the quarter-size layer (over a tent of the frame's pixels), not the frame's own depth: the depth's
     // edges stepped a pixel this way and that from frame to frame while the colour stood still, and each near thing's
     // outline (and a far target's, a little near) flickered between the frame and what is filled in behind it.
-    float near = _QRad.SampleLevel(sampler_linear_clamp, i.uv, 0).g;
-    float k = max(near, saturate(_Seam.SampleLevel(sampler_linear_clamp, i.uv, 0).r * 1.5));
+    float k = max(near, saturate(seamHere * 1.5));
     float3 fill = 0;
     float found = 0, need = 1;
     for (int level = 0; level < 4 && need > 1e-3; level++) {

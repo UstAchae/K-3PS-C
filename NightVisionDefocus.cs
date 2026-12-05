@@ -67,7 +67,7 @@ internal static partial class NightVisionEyepieces
         // eyepiece's glass, at a sixteenth of the frame's size (pass 19), and that spread by RegionReach quarter-size
         // pixels, as far as a band's blur and the wider one after it reach. The heavy passes give back at once elsewhere
         // (InRegion), the last one off the glass itself. Without this frame's glass maps, all over the frame as before.
-        RenderTexture? regionLens = null, region = null;
+        RenderTexture? regionLens = null, region = null, regionWide = null;
         defocus.SetFloat(UseRegionId, 0f);
         if (_eyesFrame == Time.frameCount && _glassMaps[0] != null && _glassMaps[1] != null)
         {
@@ -87,7 +87,10 @@ internal static partial class NightVisionEyepieces
             }
             defocus.SetTexture(RegionLensId, regionLens);
             defocus.SetTexture(RegionId, region);
+            regionWide = MinMax(regionLens, Mathf.Ceil(RegionWideReach / 4f), true, defocus);
+            defocus.SetTexture(RegionWideId, regionWide);
             defocus.SetFloat(UseRegionId, 1f);
+            NoteRegionShare(region);
         }
         // the frame's width over its height, and how far about a magnified sight's lens its eyepiece's own dark ring
         // reaches (of the frame's height): neither blurred
@@ -285,6 +288,9 @@ internal static partial class NightVisionEyepieces
             RenderTexture.ReleaseTemporary(regionLens);
         if (region != null)
             RenderTexture.ReleaseTemporary(region);
+        defocus.SetTexture(RegionWideId, Texture2D.blackTexture);
+        if (regionWide != null)
+            RenderTexture.ReleaseTemporary(regionWide);
         for (int level = 0; level < DefocusLevels; level++)
         {
             defocus.SetTexture(FarIds[level], Texture2D.blackTexture);
@@ -333,6 +339,37 @@ internal static partial class NightVisionEyepieces
         Graphics.Blit(gathered, held);
         RenderTexture.ReleaseTemporary(current);
         return gathered;
+    }
+    // quarter-size pixels about the glass what lies behind a near thing is taken from: the widest fill blur's reach
+    // (24 × 3, halved twice and blurred at a quarter of that) and a little over
+    private const float RegionWideReach = 80f;
+    private static readonly int RegionWideId = Shader.PropertyToID("_RegionWide");
+    // TEMPORARY (1.9.20): how much of the quarter-size frame the region about the glass is, read back once a phase.
+    private static bool _regionShareAsked;
+    private static void NoteRegionShare(RenderTexture region)
+    {
+        if (_regionShareAsked || !SystemInfo.supportsAsyncGPUReadback)
+            return;
+        _regionShareAsked = true;
+        int w = region.width, h = region.height;
+        UnityEngine.Rendering.AsyncGPUReadback.Request(region, 0, TextureFormat.RGBAHalf, request =>
+        {
+            if (request.hasError)
+                return;
+            var data = request.GetData<ushort>();
+            int inside = 0, minX = w, minY = h, maxX = -1, maxY = -1;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    if (Mathf.HalfToFloat(data[(y * w + x) * 4]) <= 0.001f)
+                        continue;
+                    inside++;
+                    minX = Mathf.Min(minX, x); maxX = Mathf.Max(maxX, x);
+                    minY = Mathf.Min(minY, y); maxY = Mathf.Max(maxY, y);
+                }
+            float box = maxX < 0 ? 0f : (float)(maxX - minX + 1) * (maxY - minY + 1) / (w * h);
+            NewCameraPlugin.Log?.LogInfo($"NVG cost: the region about the glass is {100f * inside / (w * h):F0}% of the frame ({w}x{h} at a sixteenth), its bounding box {100f * box:F0}% (x {minX}-{maxX}, y {minY}-{maxY})");
+        });
     }
     private static readonly int NearestZId = Shader.PropertyToID("_NearestZ");
     private static readonly int DepthTexelId = Shader.PropertyToID("_DepthTexel"), DepthJitterId = Shader.PropertyToID("_DepthJitter"),
