@@ -114,12 +114,23 @@ internal static partial class NightVisionEyepieces
 
         // The frame and how near each part of it is, at a quarter of the size.
         RenderTexture qColor = Temporary(width, height), qRad = Temporary(width, height);
+        // pass 9 takes the frame by bilinear taps, two pixels each
+        FilterMode frameFilter = frame.filterMode;
+        frame.filterMode = FilterMode.Bilinear;
         Graphics.Blit(frame, qColor, defocus, 9);
+        frame.filterMode = frameFilter;
+        // each depth texel's nearest, once, for pass 10
+        RenderTexture nearestZ = RenderTexture.GetTemporary(depthWidth, depthHeight, 0, RenderTextureFormat.RFloat);
+        nearestZ.filterMode = FilterMode.Point;
+        Graphics.Blit(Texture2D.blackTexture, nearestZ, defocus, 20);
+        defocus.SetTexture(NearestZId, nearestZ);
         Graphics.Blit(frame, qRad, defocus, 10);
         if (ProbeDouble == 2)
             ProbeAgain(frame, width, height, defocus, 9);
         if (ProbeDouble == 3)
             ProbeAgain(frame, width, height, defocus, 10);
+        defocus.SetTexture(NearestZId, Texture2D.blackTexture);
+        RenderTexture.ReleaseTemporary(nearestZ);
         // How near, gathered over the frames as the game gathers its picture: the game's camera is jittered by part of a
         // pixel of its render on every frame in a long cycle, and its picture smoothed over them, but not its depth: a
         // thin part (a sight's ring, two or three texels of the depth) covered more texels or fewer as the jitter went,
@@ -323,6 +334,7 @@ internal static partial class NightVisionEyepieces
         RenderTexture.ReleaseTemporary(current);
         return gathered;
     }
+    private static readonly int NearestZId = Shader.PropertyToID("_NearestZ");
     private static readonly int DepthTexelId = Shader.PropertyToID("_DepthTexel"), DepthJitterId = Shader.PropertyToID("_DepthJitter"),
         DepthSizeId = Shader.PropertyToID("_DepthSize"), CameraDepthId = Shader.PropertyToID("_CameraDepthTexture");
     private static readonly int LThickWId = Shader.PropertyToID("_LThickW"), MaskWId = Shader.PropertyToID("_MaskW");

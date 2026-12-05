@@ -28,6 +28,7 @@
 // Pass 19: where either eye looks at an eyepiece's glass (_GlassA, _GlassB: the eyes' glass maps), at a sixteenth of the
 //         frame's size; spread (pass 11) it is _Region: only there is the frame worked on (InRegion), elsewhere the
 //         passes give back at once. The blurred frame is only ever seen through the eyepieces.
+// Pass 20: each depth texel's nearest eye depth of itself and its four diagonal neighbours, for pass 10.
 // Pass 0 is left empty, so the others keep their numbers.
 Shader "Justachae/NVG/Defocus" {
  Properties { _MainTex ("frame", 2D) = "black" {} }
@@ -109,18 +110,25 @@ Shader "Justachae/NVG/Defocus" {
   // The radius of the depth's own texel (its index in the depth texture, as it is), at the picture's point it shows
   // (its centre less the jitter): what is nearest in it and its four neighbours one texel out each way diagonally.
   float4 _DepthSize;   // the depth texture's width, height, and one over each
-  float RadiusTexel(float2 texel, out float2 picture) {
-   float2 du = (texel + 0.5) * _DepthSize.zw;
-   picture = du - _DepthJitter.xy;
-   float scope = ScopeNear(picture);
-   if (scope > 0.999)
-    return 0;
+  // Each depth texel's nearest of itself and its four diagonal neighbours, as eye depth (pass 20): made once a frame,
+  // where pass 10 took it again for each of the forty-nine texels of each quarter-size pixel.
+  Texture2D _NearestZ;
+  float NearestZ(float2 du) {
    float2 o = _DepthSize.zw;
    float z = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(du, 0, 0)));
    z = min(z, LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(du + float2(o.x, o.y), 0, 0))));
    z = min(z, LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(du + float2(-o.x, o.y), 0, 0))));
    z = min(z, LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(du + float2(o.x, -o.y), 0, 0))));
    z = min(z, LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(du + float2(-o.x, -o.y), 0, 0))));
+   return z;
+  }
+  float RadiusTexel(float2 texel, out float2 picture) {
+   float2 du = (texel + 0.5) * _DepthSize.zw;
+   picture = du - _DepthJitter.xy;
+   float scope = ScopeNear(picture);
+   if (scope > 0.999)
+    return 0;
+   float z = _NearestZ.SampleLevel(sampler_point_clamp, du, 0).r;
    float2 ray = (picture * 2 - 1) * _TanHalf;
    float d = max(z * sqrt(1 + dot(ray, ray)) - _DefocusLens.z, 0.001);
    float lens = _DefocusLens.y * abs(1 / d - _DefocusLens.x);
@@ -363,22 +371,24 @@ Shader "Justachae/NVG/Defocus" {
     // swayed by less than a quarter-size pixel a box's mean stepped, and the blurred gun moved in steps (jitter).
     // A magnified sight's picture left out of the colour: it is no part of what is near, and taken into the colour of
     // a pixel at its rim, its bright parts (an IR laser) were spread over the rim with the gun, a glow about the lens.
+    // The same tent by sixteen bilinear taps (the frame filtered bilinear for it, NightVisionDefocus.cs): each two of
+    // its pixels along a side taken by one tap between them, weighted as the two (3.5 and 2.5 at 0.917 pixels out, 1.5
+    // and 0.5 at 2.75). Until 1.9.19 sixty-four taps, each with the nearness of five depth taps that nothing read:
+    // 1.3 to 1.8 ms of the 3 the near blur cost (probe of 1.9.15).
     if (!InRegion(i.uv))
      return float4(tex2Dlod(_MainTex, float4(i.uv, 0, 0)).rgb, 0);
+    const float at[4] = { -2.75, -0.9166667, 0.9166667, 2.75 };
+    const float tw[4] = { 2, 6, 6, 2 };
     float3 sum = 0;
-    float near = 0, total = 0, kept = 0;
-    for (int y = 0; y < 8; y++)
-     for (int x = 0; x < 8; x++) {
-      float2 o = float2(x, y) - 3.5;
-      float w = (4 - abs(o.x)) * (4 - abs(o.y));
-      float2 uv = i.uv + o * t;
-      float k = InLens(uv) ? 0 : w;
+    float kept = 0;
+    for (int y = 0; y < 4; y++)
+     for (int x = 0; x < 4; x++) {
+      float2 uv = i.uv + float2(at[x], at[y]) * t;
+      float k = InLens(uv) ? 0 : tw[x] * tw[y];
       sum += tex2Dlod(_MainTex, float4(uv, 0, 0)).rgb * k;
       kept += k;
-      near += Nearness(Radius(uv)) * w;
-      total += w;
      }
-    return float4(kept > 0 ? sum / kept : tex2Dlod(_MainTex, float4(i.uv, 0, 0)).rgb, near / total);
+    return float4(kept > 0 ? sum / kept : tex2Dlod(_MainTex, float4(i.uv, 0, 0)).rgb, 0);
    }
    ENDCG
   }
@@ -558,6 +568,21 @@ Shader "Justachae/NVG/Defocus" {
       m = max(m, max(_GlassA.SampleLevel(sampler_linear_clamp, uv, 0).r, _GlassB.SampleLevel(sampler_linear_clamp, uv, 0).r));
      }
     return m > 0.02 ? 1 : 0;
+   }
+   ENDCG
+  }
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 3.5
+   // Drawn at the depth's own size: each texel at its centre. Away from the eyepieces (the region spread well past
+   // where pass 10 reads) far off, nothing near.
+   float4 frag (v2f_img i) : SV_Target {
+    float2 du = (floor(i.uv * _DepthSize.xy) + 0.5) * _DepthSize.zw;
+    if (!InRegion(du - _DepthJitter.xy))
+     return 1e6;
+    return NearestZ(du);
    }
    ENDCG
   }
