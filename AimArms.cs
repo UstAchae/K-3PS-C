@@ -265,6 +265,11 @@ internal static class AimArms
         player.MovementContext?.PlayerAnimator?.SetAiming(false);
     }
 
+    // Another mod's stance held as an aim (HandsOffset.SetHeld), from the hip.
+    internal static bool HeldStance(Player player) =>
+        HandsOffset.HeldAsked && player.HandsController is Player.FirearmController && !player.HandsController.IsAiming
+        && !(player.MovementContext != null && player.MovementContext.IsInMountedState);
+
     internal static void AlignToCamera(Player player, Vector3 cameraPosition, Quaternion cameraRotation)
     {
         AlignToCameraCore(player, cameraPosition, cameraRotation);
@@ -279,7 +284,7 @@ internal static class AimArms
         bool gameAiming = player.HandsController != null && player.HandsController.IsAiming;
         // Another mod's stance held as an aim (HandsOffset.SetHeld): placed as the stock at the chest is, with the aim's
         // sway amounts, into it and out of it as that stance; its own pose (HandsOffset.Set) on top.
-        bool held = !gameAiming && HandsOffset.HeldAsked && player.HandsController is Player.FirearmController && !_mounted;
+        bool held = HeldStance(player);
         bool aiming = gameAiming || held;
         int sightId = 0;
         Vector3 target = Vector3.zero;

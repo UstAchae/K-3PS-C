@@ -16,7 +16,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "1.9.6";
+    public const string PluginVersion = "1.9.7";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -837,7 +837,9 @@ internal static class NewCameraSwitch
                 AimArms.ObserveHead(player, _posePosition, _poseRotation);
                 // The stock at the chest: the view balanced first, and the gun placed on the view as it is seen (placed on
                 // the head while the view was balanced after, the view kept part of the head's motion that the gun did not).
-                bool balancedFirst = ChestStance.Active;
+                // So too another mod's stance held as an aim (HandsOffset.SetHeld): placed before the view was balanced,
+                // the gun kept the head's walking bob against the view (1.9.6: 28 degrees of pitch, once a stride).
+                bool balancedFirst = ChestStance.Active || AimArms.HeldStance(player);
                 if (balancedFirst)
                     _poseRotation = VestibularView.Stabilize(player, _posePosition, _poseRotation);
                 AimArms.AlignToCamera(player, _posePosition, _poseRotation);
