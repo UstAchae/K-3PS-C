@@ -379,7 +379,13 @@ internal static partial class NightVisionEyepieces
     {
         if (camera != EFT.CameraControl.CameraManager.Instance?.Camera)
             return;
+        LaserReplay.DiagLights("main camera about to render");
         bool ir = IrWanted && Active, lifted = LasersLifted;
+        if (LaserReplay.DiagFrame)
+        {
+            foreach (var r in _irLaserRecords)
+                NewCameraPlugin.Log?.LogInfo($"LASER DIAG f{Time.frameCount} IR record {r.Key?.name}: seen {r.Value.Seen} point {(r.Value.Point == null ? "none" : r.Value.Point.Value.Matrix.GetColumn(3).ToString("F2"))} light {(r.Value.Light == null ? "none" : r.Value.Light.Value.Light?.transform.position.ToString("F2"))} recordFrame {_irMeshesFrame} ir {ir} lifted {lifted} bareShift {TwoEyes.BareLaserShift(camera, out _)}");
+        }
         if (!ir && !lifted)
             return;
         CollectIrLasers();

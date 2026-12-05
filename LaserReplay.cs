@@ -59,6 +59,11 @@ internal static class LaserReplay
                 if (shifted)
                     emitter.position -= goggleShift;
                 _laserLateUpdate.Invoke(laser, null);
+                if (DiagFrame && laser is LaserBeam db)
+                {
+                    Light? dl = db.GetComponentInChildren<Light>(true);
+                    NewCameraPlugin.Log?.LogInfo($"LASER DIAG f{Time.frameCount} replay for {camera.name}: {db.name} emitter {V(db.transform.position)} hit {HitOf(db.transform, db)} light {(dl == null ? "none" : V(dl.transform.position))} shifted {shifted} carried {AimArms.GunCarried && !alreadyMoved}");
+                }
                 if (AimArms.GunCarried && !alreadyMoved || shifted)
                     emitter.SetPositionAndRotation(saved, savedRotation);
             }
@@ -136,6 +141,27 @@ internal static class LaserReplay
     private static Mesh? _heldPoint;
     private static bool _heldLogged;
 
+    // DIAG 1.9.17 (temporary): where the player's lasers point and light, every 90 frames.
+    internal static bool DiagFrame => Time.frameCount % 90 == 0;
+    private static string V(Vector3 v) => $"({v.x:F2},{v.y:F2},{v.z:F2})";
+    private static string HitOf(Transform t, LaserBeam b)
+    {
+        Vector3 f = t.forward;
+        return Physics.Raycast(t.position + f * b.RayStart, f, out RaycastHit hit, b.MaxDistance, b.Mask) ? V(hit.point) : "none";
+    }
+    internal static void DiagLights(string where)
+    {
+        if (!DiagFrame)
+            return;
+        foreach (MonoBehaviour laser in DeferredLasers)
+        {
+            if (laser is not LaserBeam b || b == null)
+                continue;
+            Light? l = b.GetComponentInChildren<Light>(true);
+            NewCameraPlugin.Log?.LogInfo($"LASER DIAG f{Time.frameCount} {where}: {b.name} mat {b.BeamMaterial?.name} emitter {V(b.transform.position)} hit {HitOf(b.transform, b)} light {(l == null ? "none" : V(l.transform.position) + " i " + l.intensity.ToString("F2") + " on " + l.isActiveAndEnabled)}");
+        }
+    }
+
     private static void HoldMeshes(MonoBehaviour laser)
     {
         if (laser is not LaserBeam beam)
@@ -211,6 +237,8 @@ internal static class LaserReplay
             return true;
 
         DeferredLasers.Add(__instance);
+        if (DiagFrame && __instance is LaserBeam gb)
+            NewCameraPlugin.Log?.LogInfo($"LASER DIAG f{Time.frameCount} game's own call held: {gb.name} emitter {V(gb.transform.position)} hit {HitOf(gb.transform, gb)}");
         HoldMeshes(__instance);
         return false;
     }
