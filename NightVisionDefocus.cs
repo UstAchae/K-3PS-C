@@ -18,7 +18,11 @@ internal static partial class NightVisionEyepieces
     // An eighth of the frame's size (1.9.23, the user's: "1/8 也做"), a quarter until then; sizes below are in quarter-
     // size pixels as they were set, scaled by the frame's pixels a radian (scale).
     private const int DefocusScale = 8;
-    private const int DefocusLevels = 4;                // the sizes of what is filled in behind a near thing
+    private const int DefocusLevels = 4;
+    // Of the frame's height, kept sharp about a magnified sight's lens: only its edge eased (stepped, and differently each
+    // frame). 0.04 until 1.9.24, which kept the sight's inner wall about the lens sharp too (the user's, 2026-12-05:
+    // "瞄具轮廓和里面的成像区域接壤的那一圈没有虚化").
+    private const float ScopeKeptMargin = 0.006f;                // the sizes of what is filled in behind a near thing
 
     private static Shader? _defocusShader;
     private static Material? _defocus;
@@ -90,7 +94,7 @@ internal static partial class NightVisionEyepieces
         // the frame's width over its height, and how far about a magnified sight's lens its eyepiece's own dark ring
         // reaches (of the frame's height): neither blurred
         defocus.SetFloat(AspectId, (float)frame.width / frame.height);
-        defocus.SetFloat(ScopeMarginId, 0.04f);
+        defocus.SetFloat(ScopeMarginId, ScopeKeptMargin);
         // A magnified sight's lens mask at a quarter of the size, blurred over that margin: what of the frame is the
         // sight's own, eased (its edge stepped, and differently each frame).
         RenderTexture? scopeSoft = null;
@@ -98,7 +102,7 @@ internal static partial class NightVisionEyepieces
         {
             RenderTexture quarterLens = Temporary(width, height);
             Graphics.Blit(_scopeLens!, quarterLens);
-            scopeSoft = Blur(quarterLens, 0.04f * height * 0.5f, defocus);
+            scopeSoft = Blur(quarterLens, ScopeKeptMargin * height * 0.5f, defocus);
             RenderTexture.ReleaseTemporary(quarterLens);
         }
         defocus.SetTexture(ScopeSoftId, scopeSoft != null ? scopeSoft : Texture2D.blackTexture);
