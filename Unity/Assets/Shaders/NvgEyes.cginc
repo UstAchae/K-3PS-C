@@ -62,7 +62,9 @@ float3 through_eyepiece (float3 ray, float4 axis, float strength) {
  float3 across = ray - axis.xyz * c;
  float s = length(across);
  if (s < 1e-5) return ray;
- float angle = acos(c), t = angle / _Lamp.w;
+ // (atan2, not acos: near the axis c rounds to 1 in single precision, which put every line of sight within a pixel
+ // of it on the axis and jittered the next few: a small clear spot at the middle of each tube, 1.9.28.)
+ float angle = atan2(s, c), t = angle / _Lamp.w;
  float seen = angle * (1 - _Lamp.z * strength * t * t);
  return axis.xyz * cos(seen) + across / s * sin(seen);
 }
