@@ -2,6 +2,8 @@
 
 **尤斯塔 · K 的第三人称骨架与镜头【K-3PS-C】**
 
+**中文**
+
 **简介**
 这个模组的宗旨其实非常简单：将镜头的位置放到两个眼睛之间，并且让镜头跟随头部摆动，达到增强沉浸感的目的。之所以叫做“第三人称骨架”，是因为这个模组默认将角色的动画完全替换成第三人称动画，它与第一人称动画的最重要的体感上的区别就是：玩家能够真实的感受到呼吸时身体的晃动，以及进行包括但不限于换弹、切枪、治疗、进食等动作时角色头部做出的摆动。
 夜视仪模块也是这个模组的一个特色，由于镜头被放置到两眼之间，玩家如果启用夜视仪，镜头会被夜视仪的模型完全挡住视野，于是我索性直接将夜视仪的模型做成像其他瞄具那样可以透过目镜成像的物品。
@@ -68,7 +70,78 @@ PVS-31A 一边的镜筒现在可以水平翻上去（Claude 说这种在现实�
 头盔仰府：`-`/`=`
 ---
 
-## 2.0.0：支持 Auto Stances，挥刀对准视线，近处虚化开销降低，裸眼瞄准时枪逐渐看清
+**English**
+
+**About**
+The idea of this mod is simple: put the camera between the character's two eyes and let it move with the head, for more immersion. It is called a "third-person skeleton" because by default it replaces the character's animations entirely with the third-person ones. The biggest difference you feel against the first-person animations: you really feel the body sway as the character breathes, and the head moves while reloading, switching weapons, healing, eating and more.
+Night vision is another feature of this mod. With the camera between the eyes, a night-vision goggle's model would block the whole view when flipped down, so I made the goggle's model a real optical device that you look through its eyepieces, the way you look through other sights.
+
+**Camera and movement**
+
+The camera and the inner ear (vestibular system):
+By default the camera sits between the character's two eyes.
+The camera moves entirely with the head, but how much it moves is limited by the vestibular balance. With the vestibular balance at 0, the camera follows the head fully and the picture shakes a lot. The higher it is, the steadier the picture. Defaults: vestibular balance strength 70%, roll compensation 25%.
+It is called vestibular balance because it imitates the vestibular system of the inner ear. Our heads move all the time in daily life, so why don't we feel the shaking? Because our eyes do not simply follow the head. If you wear glasses, try this: look at something far away, shake your head, and watch your glasses' frame from the corner of your eye. The frame moves a lot in your view, but the far scene stays steady. The camera in this mod works the same way: it never moves relative to the head, but it keeps rotating back toward what the mod takes as straight ahead, as the inner ear does. The vestibular balance strength and roll compensation set how strongly it rotates back.
+
+How aiming differs from vanilla:
+In vanilla, when you aim, the camera actually slides along an arc to behind the sight, which only makes it look as if the arms brought the gun up in front of the camera.
+In this mod, the arms really bring the gun up in front of the aiming eye, and the camera moves over to the aiming eye while aiming.
+The aiming eye is the right eye by default, and the left eye after switching shoulders. While aiming, `-`/`=` move the gun closer or farther. Note: `-`/`=` adjust the sight's distance only while aiming; otherwise they adjust the pitch of the headwear.
+
+Shouldered aiming (chest stance):
+The mod adds a "shouldered aiming" stance. If your aim is set to right-click, shouldered aiming is holding the right mouse button; if your aim is set to holding the right mouse button, shouldered aiming is a right click. Its position and rotation can be adjusted in F12. When leaning with Q/E in shouldered aiming, the gun turns a little further toward the lean.
+
+**Adjusting the sight's reticle**
+
+The zeroing keys are still `PgUp` and `PgDn`, but they work differently.
+For most optical sights, adjusting moves the whole picture inside the sight; on a few old Russian sights it moves the reticle itself.
+
+**Fisheye**
+
+F12 has a new fisheye option. A player first suggested it. This mod imitates the human eye, so strictly it should not have this effect, but it does make the game more fun to play, so it stayed.
+
+**Night vision and thermal**
+
+How the night-vision picture works:
+The goggle's model is made into a real optical device you look through; the night-vision picture is only inside the eyepieces' image. Each of the goggle's two tubes is drawn once from the position of each eye, and then merged into the main camera's picture, so it looks as if the two pictures were combined into one, which matches what using night vision is like in real life. In my test in the hideout, flipping the goggle down costs about 6 ms more per frame. I have no good way to make it cheaper for now: I have not seen another game that makes a goggle's model a real device you look through its eyepieces, so there is not much to learn from. The night-vision look can be the vanilla one or the BRNVG mod's.
+Cost breakdown (hideout):
+
+| Part                                                   | ms      |
+| ------------------------------------------------------ | ------- |
+| The goggle's model drawn once more for each eye        | **2.2** |
+| Near blur                                              | 1.3     |
+| Tube image (grain, gain)                               | 1.0     |
+| Compositing (lens mask, merging)                       | 0.9     |
+| The rest of the eyepieces (lens mapping, glow on face) | 0.8     |
+
+Near blur:
+With night vision, things close to you are blurred. This costs some performance; I tested it in Factory with no bots. It is on by default and can be turned off in F12.
+
+> Near blur always has a cost, in any game. It has to know how close every point is, blur it by its distance, and fill in the background that was hidden behind near things, and all of that is worked out pixel by pixel on the GPU. — Claude
+
+Tritium front sights and rear sights:
+Under night vision, tritium front and rear sights show a glow halo that blocks part of the view, based on real life.
+
+The picture inside magnified scopes:
+Scopes are not blurred under night vision, but the higher a scope's magnification, the darker the picture inside it.
+
+Monocular goggles:
+The PVS-14 monocular can now go on either the left or the right eye. Whichever eye it is on, if you aim with the other, bare eye, the gun as the bare eye sees it is blended into the goggle eye's picture. The blend's transparency goes from 50% down to 10% over 5 seconds, imitating how the eye adapts. Press `/` to switch to aiming with the bare eye alone, much like closing the eye behind the goggle. If the aiming eye and the goggle eye are the same, it works the same as other binocular goggles.
+
+Pods flipped up sideways:
+One tube of the PVS-31A can now be flipped up sideways (Claude says this is called "articulating pods" in real life). Default keys: `Alt` + `←`/`→`. With one side flipped up, you get the same blended aiming as with a monocular.
+
+Mount adjustment and headwear pitch:
+Mount pitch: `Shift` + `-`/`=`
+Mount fore-aft: `Ctrl` + `-`/`=`
+Mount height: `Alt` + `-`/`=`
+Helmet pitch: `-`/`=`
+
+---
+
+## 2.0.0：支持 Auto Stances，挥刀对准视线，近处虚化开销降低，裸眼瞄准时枪逐渐看清 / 2.0.0: Auto Stances support, knife swing on the line of sight, cheaper near blur, bare-eye gun clearer over the aim
+
+**中文**
 
 相对 1.9.0 的全部变化。
 
@@ -89,6 +162,28 @@ PVS-31A 一边的镜筒现在可以水平翻上去（Claude 说这种在现实�
 - 瞄具镜片周围的镜筒内壁也和其他部分一起虚化，只有镜片边缘保持清晰。
 - 修复：每个镜筒的正中间有一个透明的小点。
 - 一只眼戴夜视仪、用裸眼瞄准时，混合进来的裸眼画面里的枪（和瞄具镜片）会越来越清楚：透明度在 5 秒内从 50% 降到 10%，模拟人眼适应的过程。
+
+**English**
+
+All changes since 1.9.0.
+
+### Melee
+- When swinging a knife, the right arm rises from the shoulder and straightens, so the blade is where the eye sees it in vanilla first person (vanilla's swing animations are made for the first-person camera).
+- The knife is placed by the picture on screen, so it no longer sways with the head while walking or jumping.
+- While swinging, the vestibular balance holds the view fully steady: swinging while crouched no longer pulls the view about 20 degrees down. Where the arm cannot reach, the blade comes in along the line of sight and keeps its place on screen.
+
+### Stances and Auto Stances
+- New F12 option in 「03 瞄准」 (Aiming): "端枪姿势" (stance), either shwng's Auto Stances or vanilla. With Auto Stances it decides the stances and this mod's chest stance is not used; with vanilla its changes are taken out. Nothing changes if Auto Stances is not installed.
+- Auto Stances' stance is laid on top of the gun as this mod places it, so the gun no longer bobs with the head while walking (it used to swing about 28 degrees each step). The light/laser stance is held at the hip as the chest stance is.
+- When the aim ends, Auto Stances turns straight into its stance instead of stopping at the hip first.
+- Chest stance: going in or out, the gun's move and its cant finish together in 0.35 s (was 0.2 s, and the cant arrived before the gun).
+- New interface for other mods, `HandsOffset`: offset the gun's position and angle after this mod has placed it, and let another mod take over the stances.
+
+### Night vision
+- Near blur costs about a third of what it did: it is worked out at an eighth of the frame's size, and only inside the two tubes' 40-degree fields.
+- The tube wall around a sight's lens is now blurred with the rest; only the lens's edge stays sharp.
+- Fixed: a small see-through dot in the middle of each tube.
+- With a goggle on one eye and aiming with the bare eye, the gun (and the sight's lens) in the blended bare-eye picture gets clearer: its transparency goes from 50% to 10% over 5 seconds, imitating how the eye adapts.
 
 ## 1.9.0：单筒夜视仪重做，目镜水平翻上，T-7 目镜热成像，支持 ENVG-B、F-PANO 和 ECOTI
 
