@@ -137,6 +137,11 @@ Mount fore-aft: `Ctrl` + `-`/`=`
 Mount height: `Alt` + `-`/`=`
 Helmet pitch: `-`/`=`
 
+
+**许可 / License**
+
+MIT，见 / see [LICENSE](LICENSE)。
+
 ---
 
 ## 2.0.0：支持 Auto Stances，挥刀对准视线，近处虚化开销降低，裸眼瞄准时枪逐渐看清 / 2.0.0: Auto Stances support, knife swing on the line of sight, cheaper near blur, bare-eye gun clearer over the aim
