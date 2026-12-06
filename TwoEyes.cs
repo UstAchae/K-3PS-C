@@ -70,6 +70,12 @@ internal static partial class TwoEyes
         _lead = Mathf.MoveTowards(_lead, BareLeads ? 1f : 0f, Time.deltaTime * 4f);
         bool handing = CameraPosition.AimLeaving;
         _handed = Mathf.MoveTowards(_handed, handing ? 1f : 0f, Time.deltaTime / (handing ? HandSeconds : 0.1f));
+        // How long the bare eye has aimed (TwoEyesBlend.BareGunSeen): kept while the aim is let go, so the gun does not
+        // jump as it is handed back; from nothing at the next aim.
+        if (!BareAimsAny)
+            _aimHeld = 0f;
+        else if (!handing)
+            _aimHeld += Time.deltaTime;
     }
 
     // Where the camera goes to aim (CameraPosition), across from the head's middle: the aiming eye, or, the bare eye

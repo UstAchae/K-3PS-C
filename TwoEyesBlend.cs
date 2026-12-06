@@ -19,6 +19,12 @@ internal static partial class TwoEyes
 {
     // How much of what the eye that does not lead sees is seen over the leading eye's: half (the user's, 2026-11-18).
     internal const float BareSeen = 0.5f;
+    // The bare eye's gun (and its sight's lens), the goggle's eye leading: half as the aim comes up, then more and more of
+    // it the longer the aim is held, to nine tenths after 5 s (the user's, 2026-12-06: the gun "5 秒内" from 50% to 10%
+    // see-through; the longer one aims, the more the aiming eye takes over). The rest of the bare eye's view stays at half.
+    private const float GunSeenHeld = 0.9f, GunSeenSeconds = 5f;
+    private static float _aimHeld;
+    private static float BareGunSeen => Mathf.Lerp(BareSeen, GunSeenHeld, Mathf.Clamp01(_aimHeld / GunSeenSeconds));
 
     // ---------------------------------------------------------------- the two guns
 
@@ -28,7 +34,7 @@ internal static partial class TwoEyes
 
     // How much of the bare eye's gun is seen (it is laid over everything, without night vision). The goggle's eye
     // leading: half, as the aim comes up. The bare eye leading: whole. Either way none once all is handed back.
-    private static float GunBareShare => Mathf.Lerp(_aim * BareSeen, Whole, _lead) * (1f - Handed);
+    private static float GunBareShare => Mathf.Lerp(_aim * BareGunSeen, Whole, _lead) * (1f - Handed);
 
     // How much of the goggle eye's gun is seen (in the frame, through the goggle where it stands in its picture). The
     // goggle's eye leading: whole. The bare eye leading: half, and whole again as all is handed back.
@@ -55,7 +61,7 @@ internal static partial class TwoEyes
     // How much of a scope's lens (its magnified picture) is laid over what lies behind it: as its gun is. The goggle's
     // eye leading, half; the bare eye leading, whole. (Not a setting any more, 1.9.38: the user's, 2026-11-27, "确保是
     // 这样的，不再允许玩家调整"; the F12 value had been 0.25 in their own settings, three quarters of the lens.)
-    private static float SightLensShare => Mathf.Lerp(BareSeen, 1f, _lead) * _aim * (1f - Handed);
+    private static float SightLensShare => Mathf.Lerp(BareGunSeen, 1f, _lead) * _aim * (1f - Handed);
 
     // How much of a holographic or red-dot sight's window is laid in (the two eyes' views of what is seen through it):
     // as much as that gun is there.
