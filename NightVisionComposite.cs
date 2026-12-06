@@ -133,6 +133,14 @@ internal static partial class NightVisionEyepieces
     // lens: the fisheye laid over the frame after the eyepieces (it comes before this in the chain).
     internal static void EyepieceRenderImage(Component camera, RenderTexture source, RenderTexture destination, bool lens = false)
     {
+        long started = ProbeTiming ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        RenderImageSteps(camera, source, destination, lens);
+        if (started != 0)
+            ProbeOwnTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
+    }
+
+    private static void RenderImageSteps(Component camera, RenderTexture source, RenderTexture destination, bool lens)
+    {
         Material? composite = _binocularMaterial, glow = _glowMaterial;
         SSAAPropagator? propagator = camera.GetComponent<SSAAPropagator>();
         RenderTexture from = source, to = destination;
@@ -149,17 +157,23 @@ internal static partial class NightVisionEyepieces
         RenderTexture? lensed = lens ? RenderTexture.GetTemporary(from.width, from.height, 0, from.format) : null;
         RenderTexture into = lensed != null ? lensed : to;
         bool eyes = _eyesFrame == Time.frameCount;
-        if (composite == null || glow == null || _body == null || !eyes)
+        if (composite == null || glow == null || _body == null || !eyes || ProbeNoEffect)
             Graphics.Blit(from, into);
         else
         {
             RenderTexture? made = null, tubed = null, focused = null, fused = null, dimmed = null;
             // The steps at the head of this file, in order.
             ScopeLensStep(camera, from);
-            Texture picture = LensPicture(camera, ThroughObjective(camera, ForTube(from, ref tubed), ref focused), ref made);
-            picture = EaseGrain(picture, ref made);
-            picture = TubesGain(picture, ref dimmed);
-            Texture? fusedPicture = Fused(picture, ref fused);
+            Texture through = ThroughObjective(camera, ForTube(from, ref tubed), ref focused);
+            Texture picture = through;
+            // (ProbeNoTube: TEMPORARY, NightVisionCostProbe.cs.)
+            if (!ProbeNoTube)
+            {
+                picture = LensPicture(camera, (RenderTexture)through, ref made);
+                picture = EaseGrain(picture, ref made);
+                picture = TubesGain(picture, ref dimmed);
+            }
+            Texture? fusedPicture = ProbeNoTube ? null : Fused(picture, ref fused);
             ReleaseMask();
             Compose(composite, glow, from, into, picture, fusedPicture);
             if (made != null)
