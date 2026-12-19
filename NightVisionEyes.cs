@@ -434,9 +434,9 @@ internal static partial class NightVisionEyepieces
         // scene beyond its far end). Held back along the tube's axis to EyeClear in front of the eyepiece's mouth.
         Transform leftLens = _lensRest[a <= b ? CentreLensA : CentreLensB], rightLens = _lensRest[a <= b ? CentreLensB : CentreLensA];
         if (!monocularHalves || monocularLeft)
-            leftShift = KeptClear(leftLens, position, PressedIn(leftLens, position, leftShift));
+            leftShift = KeptClear(leftLens, position, leftShift);
         if (!monocularHalves || !monocularLeft)
-            rightShift = KeptClear(rightLens, position, PressedIn(rightLens, position, rightShift));
+            rightShift = KeptClear(rightLens, position, rightShift);
         // The bare eye leading: its view from where the goggle eye's is drawn, out to its own place with the aim. (From
         // that eye's place as held clear of its eyepiece, here: taken before that, 1.8.142, the bare eye's view was drawn
         // from inside the eyepiece, a black disc over the whole picture with a small hole in it: the user's video,

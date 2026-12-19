@@ -5,13 +5,15 @@ using UnityEngine.Rendering;
 namespace EFTNewCamera;
 
 // The T-7's screens (2.0.8, the user's, 2026-12-19: "眼罩里面黑乎乎的", with stills of a real one: a bright, cool white
-// rectangle, its sides bowed in a little, a deep blue line at its edge, a small mark in the middle, some yellow
+// rectangle, a deep blue line at its edge, a small mark in the middle, some yellow
 // characters at the top right, a green and yellow bar at the bottom right). The heat stays the game's own; this is
 // only how the display shows it (NvgThermalScreen.shader), and what is written on it.
 //  - Why it was dark: the game's thermal shows a cold room at a tenth of the display's range (the hideout), and the
 //    lenses showed it as it is. A thermal camera's display spreads what it sees over its own range; so does this: the
 //    mean of what the screen shows, followed slowly, stands at the screen's middle, the contrast widened by at most
 //    ScreenContrast. All of it on the GPU, nothing read back.
+//  - The screen's shape and field are as they were (50 by 35 degrees, its edges seen with the goggles near the eyes, cut round by
+//    the glasses further out, as the real one's): the user's, the same day. 2.0.8 had the eyes 38 mm nearer; taken out.
 //  - What is written: the stills are too poor to read, and the maker's manual could not be had, so the words are ours:
 //    WHT or BLK for white hot or black hot (the T7 has both, by a button), and the bar, full.
 internal static partial class NightVisionEyepieces
@@ -23,11 +25,6 @@ internal static partial class NightVisionEyepieces
     private const float ScreenMiddle = 0.5f, ScreenContrast = 3f, ScreenSpread = 0.16f, ScreenFollow = 0.8f;   // the last in seconds
     private static readonly Color ScreenWhite = new Color(0.74f, 0.90f, 1f);
     private const float ScreenCupLight = 0.25f;     // the screen's light in its eyecup, of a tube's
-    // The eyecups are soft and give against the face: the eyes stand this much nearer the glasses than the mount alone puts
-    // them. Without it they stood 64 mm from them, the glasses 25 degrees wide each, and the screen's edges (50 by 35
-    // degrees) all lay outside: two circles, no rectangle. The mount's fore and aft still counts: further out, the
-    // glasses cut the screen round again, as the real one seen from afar.
-    private const float CupsPressed = 0.038f;
 
     private static Shader? _thermalScreenShader;
     private static Material? _thermalScreenMaterial;
@@ -36,7 +33,6 @@ internal static partial class NightVisionEyepieces
     private static int _screenLevelNow, _screenFrame = -10;
     private static Texture2D? _screenMarks;
     private static bool _screenMarksBlack, _screenNoted;
-    private static float _pressedNoted = -1f;
     private static readonly int ScreenAreaId = Shader.PropertyToID("_ScreenArea"), ScreenId = Shader.PropertyToID("_Screen");
     private static readonly int ScreenTintId = Shader.PropertyToID("_ScreenTint"), ScreenEaseId = Shader.PropertyToID("_ScreenEase");
     private static readonly int ScreenLevelId = Shader.PropertyToID("_ScreenLevel"), ScreenMarksId = Shader.PropertyToID("_ScreenMarks");
@@ -56,19 +52,6 @@ internal static partial class NightVisionEyepieces
                 return;
         }
         ThermalPolarityTurned?.Invoke();
-    }
-
-    // An eye nearer its glass by as much as the soft cup gives (KeptClear then keeps it out of the glass).
-    private static Vector3 PressedIn(Transform lens, Vector3 position, Vector3 shift)
-    {
-        if (!_device.Thermal || !_device.Sealed)
-            return shift;
-        if (_split >= 0.999f && _pressedNoted < 0f)
-        {
-            _pressedNoted = lens.InverseTransformPoint(position + shift).z * lens.lossyScale.x;
-            NewCameraPlugin.Log?.LogInfo($"NVG thermal screen: an eye {_pressedNoted * 1000f:F1} mm from its eyepiece's mouth, brought {CupsPressed * 1000f:F0} mm nearer (the soft cups pressed on the face).");
-        }
-        return shift - lens.forward * (CupsPressed * Mathf.Clamp01(_split));
     }
 
     // The goggles' picture as their screens show it.

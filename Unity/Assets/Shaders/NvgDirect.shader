@@ -27,10 +27,8 @@ Shader "Justachae/NVG/Direct" {
   if (along <= 1e-4) return 0;
   float3 up = normalize(_TubeUp.xyz - axis * dot(_TubeUp.xyz, axis));
   float3 right = cross(up, axis);
-  float2 at = abs(float2(dot(ray, right), dot(ray, up))) / along, n = saturate(at / _TubeRect.xy);
-  // (Its sides bowed in a little at their middles, by the eyepiece, 2.0.8: the real one's stills.)
-  float2 reach = _TubeRect.xy * (1 - 0.03 * (1 - n.yx * n.yx));
-  float2 edge = 1 - smoothstep(reach - _TubeRect.z, reach, at);
+  float2 at = abs(float2(dot(ray, right), dot(ray, up))) / along;
+  float2 edge = 1 - smoothstep(_TubeRect.xy - _TubeRect.z, _TubeRect.xy, at);
   return edge.x * edge.y;
  }
  float4 _DirectInset;    // how far past the lens's edge the device goes, as a share of the frame

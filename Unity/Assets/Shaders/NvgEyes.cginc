@@ -48,10 +48,8 @@ float tubeField (float3 ray, float3 axis) {
  if (along <= 1e-4) return 0;
  float3 up = normalize(_TubeUp.xyz - axis * dot(_TubeUp.xyz, axis));
  float3 right = cross(up, axis);
- float2 at = abs(float2(dot(ray, right), dot(ray, up))) / along, n = saturate(at / _TubeRect.xy);
- // (Its sides bowed in a little at their middles, by the eyepiece, 2.0.8: the real one's stills.)
- float2 reach = _TubeRect.xy * (1 - 0.03 * (1 - n.yx * n.yx));
- float2 edge = 1 - smoothstep(reach - _TubeRect.z, reach, at);
+ float2 at = abs(float2(dot(ray, right), dot(ray, up))) / along;
+ float2 edge = 1 - smoothstep(_TubeRect.xy - _TubeRect.z, _TubeRect.xy, at);
  return edge.x * edge.y;
 }
 float field (float3 ray, float4 axis) { return tubeField(ray, axis.xyz); }
@@ -67,7 +65,7 @@ float3 onScreen (float3 picture, float3 ray, float3 axis) {
  float2 at = float2(dot(ray, cross(up, axis)), dot(ray, up)) / along / _TubeRect.xy;
  float4 mark = tex2Dlod(_ScreenMarks, float4(at * 0.5 + 0.5, 0, 0));
  picture = lerp(picture, mark.rgb, mark.a * 0.9);
- float2 n = saturate(abs(at)), left = 1 - 0.03 * (1 - n.yx * n.yx) - n;
+ float2 left = 1 - saturate(abs(at));
  float inner = smoothstep(0.022, 0.045, min(left.x, left.y));
  return lerp(dot(picture, float3(0.3, 0.6, 0.1)) * float3(0.02, 0.08, 1), picture, inner);
 }
