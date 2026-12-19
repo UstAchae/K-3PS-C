@@ -37,7 +37,7 @@ internal static partial class NightVisionEyepieces
     //    (IsFpsStuck, on for the main camera's ThermalVision), a frame standing still on the screen while the hold
     //    over frames below follows the world; the two together tore it. Not held on ours.
     //  - 15.8 ms a frame as it was; 15.2 without the effects copied from the main camera, 15.3 without them and our
-    //    camera's post-processing layer (nothing to gain there); 13.6 with the MAIN camera's layer off (SkipMainScene).
+    //    camera's post-processing layer (nothing to gain there); 13.6 with the MAIN camera's layer off.
     //  - The game's own picture of the goggles, from where this mod has the camera, is the inside of the eyecups over the
     //    whole frame: nothing to hold ours against.
 
@@ -189,26 +189,9 @@ internal static partial class NightVisionEyepieces
         on = false;
     }
 
-    // Sealed thermal goggles all the way down: their cups shut out all there is around the eyepieces, and the main
-    // camera's whole scene was drawn only to be hidden behind them, while the picture in the eyepieces is our thermal
-    // camera's, a second drawing of the scene (the user's, 2026-11-22: "只画 T-7 目镜里的东西"). So the main camera
-    // draws no scene then, for that frame only: nothing in its culling mask, cleared to black. This mod's own drawing
-    // on it (the device from each eye, the eyepieces) is by command buffers and goes on. Not while the goggles flip,
-    // when what is around them is seen.
-    private static Camera? _sceneSkipped;
-    private static int _skippedMask;
-    private static CameraClearFlags _skippedClear;
-    private static Color _skippedBackground;
-    // And it sees no further than the device (SkippedFar): with nothing in its culling mask the lights were still lit
-    // and their shafts through the air still marched, and with no scene to stop at they went on to the far plane,
-    // long and bright, into the frame the eyepieces are laid on (the user's "白色阴影", "看起来很像光", there from
-    // the frame the scene was first left out). A light or a fog further off than that is not in its sight at all.
-    private static float _skippedFarPlane;
-    private const float SkippedFar = 2f;
-    private static bool _skipNoted;
-
-    private static bool ThermalAlone => _direct && _device.Thermal && _device.Sealed && Active && _flip >= 0.999f
-        && _thermalCamera != null && _thermalPicture != null && !_thermalOnMain;
+    // Our camera's picture leaves the main camera's scene as it is, so the room is seen around the goggles, as with night
+    // vision (the user's, 2026-12-19: "T-7 热成像你帮我改回能看到周围的景象"). From 1.8.176 to 2.0.6 the main camera drew no
+    // scene while sealed goggles were down, to save its cost (14.0 ms a frame instead of 18.3 in the hideout).
 
     // The goggles' picture through the main camera (1.9.25, at the user's word, 2026-11-25). With the goggles all the
     // way down and on, the main camera's own thermal is given back and draws the frame as the game has it: the scene
@@ -264,47 +247,6 @@ internal static partial class NightVisionEyepieces
             _mainNoted = true;
             NewCameraPlugin.Log?.LogInfo($"NVG thermal: the goggles' picture through the main camera's own thermal (as the game had it: noisy {_mainNoisy}, stuck {_mainStuck}, lag {_mainBlurred}, blocks {_mainPixelated}; all off); no camera of ours renders, the eyepieces take the frame.");
         }
-    }
-
-    // As the main camera is about to cull.
-    private static void SkipMainScene(Camera camera)
-    {
-        GiveMainSceneBack();
-        if (!ThermalAlone)
-            return;
-        _sceneSkipped = camera;
-        _skippedMask = camera.cullingMask;
-        _skippedClear = camera.clearFlags;
-        _skippedBackground = camera.backgroundColor;
-        _skippedFarPlane = camera.farClipPlane;
-        if (camera.farClipPlane > SkippedFar)
-            camera.farClipPlane = SkippedFar;
-        camera.cullingMask = 0;
-        camera.clearFlags = CameraClearFlags.SolidColor;
-        camera.backgroundColor = Color.black;
-        if (!_skipNoted)
-        {
-            _skipNoted = true;
-            NewCameraPlugin.Log?.LogInfo("NVG thermal: sealed goggles down, the main camera draws no scene (only the device and the eyepieces).");
-        }
-    }
-
-    // Its post-processing layer stays on. Off (1.8.186 to 1.8.190, for 2.2 ms a frame), the frame the eyepieces are laid
-    // on was no longer made anew: it stayed as it last was, the room as seen while the goggles came down, still, with
-    // only the eyepieces' picture moving over it (the user's, four builds running: "只有成像区域在动"; 1.8.186 hid it by
-    // waiting 240 frames, by when that frame was black). The layer is what fills that frame.
-
-    // Once it has rendered (and whenever the goggles are let go of).
-    private static void GiveMainSceneBack()
-    {
-        if (_sceneSkipped != null)
-        {
-            _sceneSkipped.cullingMask = _skippedMask;
-            _sceneSkipped.clearFlags = _skippedClear;
-            _sceneSkipped.backgroundColor = _skippedBackground;
-            _sceneSkipped.farClipPlane = _skippedFarPlane;
-        }
-        _sceneSkipped = null;
     }
 
     // Measured 2026-11-22 (1.8.176, the hideout, 2560x1440; the vanilla goggles 10.5 ms): the picture at the main
@@ -413,7 +355,6 @@ internal static partial class NightVisionEyepieces
         MainThermalMode(BodyVisibility.Cameras, false);
         _thermalOnMain = false;
         KeepThermalGlow(null);
-        GiveMainSceneBack();
         if (_thermalCamera != null)
             Object.Destroy(_thermalCamera.gameObject);
         _thermalCamera = null;
@@ -520,14 +461,6 @@ internal static partial class NightVisionEyepieces
         camera.CopyFrom(main);
         camera.transform.SetPositionAndRotation(main.transform.position, main.transform.rotation);
         camera.rect = new Rect(0f, 0f, 1f, 1f);
-        // The main camera as it would be, were its scene not left out for this frame (SkipMainScene).
-        if (_sceneSkipped == main)
-        {
-            camera.cullingMask = _skippedMask;
-            camera.clearFlags = _skippedClear;
-            camera.backgroundColor = _skippedBackground;
-            camera.farClipPlane = _skippedFarPlane;
-        }
         camera.projectionMatrix = main.nonJitteredProjectionMatrix;
         camera.targetTexture = _thermalPicture;
         // Its layer's own temporal anti-aliasing off: that follows the engine's motion vectors, which this camera, rendered

@@ -210,8 +210,8 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         gameLensCompress.SettingChanged += (_, _) => NightVisionEyepieces.GameLensCompress = gameLensCompress.Value;
         NightVisionEyepieces.GameLensGain = gameLensGain.Value;
         NightVisionEyepieces.GameLensCompress = gameLensCompress.Value;
-        ConfigEntry<bool> thermalThroughMain = SettingsLayout.Bind(Config, "头戴式成像装备", "热成像护目镜优化", true,
-            new ConfigDescription("T-7 热成像护目镜完全翻下并开机后，热成像画面由游戏主镜头直接画，和原版走同一条通道（经过 DLSS 等放大），目镜取这张画面显示：画面更清晰，帧数更高。关掉后改回旧做法：由本模组另开一台相机画热成像，不经过放大，多画一遍场景，帧数更低。一般保持打开。",
+        ConfigEntry<bool> thermalThroughMain = SettingsLayout.Bind(Config, "头戴式成像装备", "热成像护目镜优化", false,
+            new ConfigDescription("关：T-7 翻下后，目镜里是热成像，目镜以外能看到周围的景象；要多画一遍场景，帧数低一些。开：只画热成像，目镜以外是黑的；画面更清晰，帧数更高。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
         thermalThroughMain.SettingChanged += (_, _) => NightVisionEyepieces.ThermalThroughMain = thermalThroughMain.Value;
         NightVisionEyepieces.ThermalThroughMain = thermalThroughMain.Value;
