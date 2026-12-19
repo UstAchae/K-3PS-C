@@ -48,11 +48,29 @@ float tubeField (float3 ray, float3 axis) {
  if (along <= 1e-4) return 0;
  float3 up = normalize(_TubeUp.xyz - axis * dot(_TubeUp.xyz, axis));
  float3 right = cross(up, axis);
- float2 at = abs(float2(dot(ray, right), dot(ray, up))) / along;
- float2 edge = 1 - smoothstep(_TubeRect.xy - _TubeRect.z, _TubeRect.xy, at);
+ float2 at = abs(float2(dot(ray, right), dot(ray, up))) / along, n = saturate(at / _TubeRect.xy);
+ // (Its sides bowed in a little at their middles, by the eyepiece, 2.0.8: the real one's stills.)
+ float2 reach = _TubeRect.xy * (1 - 0.03 * (1 - n.yx * n.yx));
+ float2 edge = 1 - smoothstep(reach - _TubeRect.z, reach, at);
  return edge.x * edge.y;
 }
 float field (float3 ray, float4 axis) { return tubeField(ray, axis.xyz); }
+
+// What a screen shows over its picture (NightVisionThermalScreen.cs): the marks written on it, and at its very edge the
+// deep blue the eyepiece's glass draws out of its white.
+sampler2D _ScreenMarks;
+float _ScreenOn;
+float3 onScreen (float3 picture, float3 ray, float3 axis) {
+ if (_ScreenOn < 0.5 || _TubeRect.x <= 0) return picture;
+ float along = max(dot(ray, axis), 1e-4);
+ float3 up = normalize(_TubeUp.xyz - axis * dot(_TubeUp.xyz, axis));
+ float2 at = float2(dot(ray, cross(up, axis)), dot(ray, up)) / along / _TubeRect.xy;
+ float4 mark = tex2Dlod(_ScreenMarks, float4(at * 0.5 + 0.5, 0, 0));
+ picture = lerp(picture, mark.rgb, mark.a * 0.9);
+ float2 n = saturate(abs(at)), left = 1 - 0.03 * (1 - n.yx * n.yx) - n;
+ float inner = smoothstep(0.022, 0.045, min(left.x, left.y));
+ return lerp(dot(picture, float3(0.3, 0.6, 0.1)) * float3(0.02, 0.08, 1), picture, inner);
+}
 
 // An eyepiece's pincushion distortion: its magnification grows toward the edge of its field, so a line of sight that
 // far off the tube's axis looks out a little nearer to it, and what lies there is drawn out larger. It shows the
@@ -92,10 +110,10 @@ void eyeSide (float2 uv, bool right, out float4 eye, out float4 light, out float
  float4 through = open * _TubePower * lerp(1, 0.35 + 0.9 * blotches(uv), _TubeMottle);
  float strength = right ? _EyePos1.w : _EyePos0.w;
  float3 picture = 0;
- if (through.x > 0) picture += through.x * nightVision(through_eyepiece(ray, _TubeAxis0, strength), _TubeFused.x);
- if (through.y > 0) picture += through.y * nightVision(through_eyepiece(ray, _TubeAxis1, strength), _TubeFused.y);
- if (through.z > 0) picture += through.z * nightVision(through_eyepiece(ray, _TubeAxis2, strength), _TubeFused.z);
- if (through.w > 0) picture += through.w * nightVision(through_eyepiece(ray, _TubeAxis3, strength), _TubeFused.w);
+ if (through.x > 0) picture += through.x * onScreen(nightVision(through_eyepiece(ray, _TubeAxis0, strength), _TubeFused.x), ray, _TubeAxis0.xyz);
+ if (through.y > 0) picture += through.y * onScreen(nightVision(through_eyepiece(ray, _TubeAxis1, strength), _TubeFused.y), ray, _TubeAxis1.xyz);
+ if (through.z > 0) picture += through.z * onScreen(nightVision(through_eyepiece(ray, _TubeAxis2, strength), _TubeFused.z), ray, _TubeAxis2.xyz);
+ if (through.w > 0) picture += through.w * onScreen(nightVision(through_eyepiece(ray, _TubeAxis3, strength), _TubeFused.w), ray, _TubeAxis3.xyz);
  light = float4(picture / max(dot(open, 1), 1), saturate(dot(open, 1)));
  float4 glass = right ? tex2D(_RightGlass, local) : tex2D(_LeftGlass, local);
  cover = smoothstep(0, 0.02, glass.r);

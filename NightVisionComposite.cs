@@ -239,9 +239,9 @@ internal static partial class NightVisionEyepieces
         // (Through the main camera, 1.9.25: the frame at this stage is the game's own thermal one, scaled up by its
         // upscaler and with the goggles' last pass on it; the lenses show it as they show the game's night vision.)
         if (_device.Thermal && _thermalOnMain)
-            return MainThermalOn ? frame : Texture2D.blackTexture;
+            return MainThermalOn ? ThermalScreen(camera, frame, ref made) : Texture2D.blackTexture;
         if (_device.Thermal)
-            return _thermalPicture != null ? _thermalPicture : Texture2D.blackTexture;
+            return _thermalPicture != null ? ThermalScreen(camera, _thermalPicture, ref made) : Texture2D.blackTexture;
 
         Behaviour? brnvg = UseBrnvg ? NightRenderer(BodyVisibility.Cameras?.NightVision) : null;
         if (brnvg != null && _renderEffect != null)
@@ -349,6 +349,7 @@ internal static partial class NightVisionEyepieces
         composite.SetVector(FusedRectId, rect);
         // In whatever lens only while the eyepieces are one round field: apart, in its own tubes alone.
         composite.SetFloat(FusedShareId, 1f - _fieldApart);
+        SetThermalMarks(composite);
         composite.SetFloat(SceneOffId, _device.Thermal && _thermalOnMain ? 1f : 0f);
         // The glow worked out only when it is shown.
         RenderTexture? lit = EyepieceGlow ? Glow(composite, glow, from) : null;

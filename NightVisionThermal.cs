@@ -355,6 +355,7 @@ internal static partial class NightVisionEyepieces
         MainThermalMode(BodyVisibility.Cameras, false);
         _thermalOnMain = false;
         KeepThermalGlow(null);
+        ReleaseThermalScreen();
         if (_thermalCamera != null)
             Object.Destroy(_thermalCamera.gameObject);
         _thermalCamera = null;

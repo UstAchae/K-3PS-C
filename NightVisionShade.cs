@@ -88,13 +88,13 @@ internal static partial class NightVisionEyepieces
             bool distinct = k == 0 || (c - place(_lensNodes[cups[0]])).sqrMagnitude > 1e-8f;
             apply.SetGlobalVector(ShadeCupIds[k], new Vector4(c.x, c.y, c.z, distinct ? 1f : 0f));
             apply.SetGlobalVector(ShadeAxisIds[k], lens.forward);
-            // Thermal goggles' display, kept dim at night, lights nothing.
+            // Thermal goggles' screen lights it as its own white does, less than a tube (2.0.8; nothing until then).
             // Nor does the lens light the cup with the eye within it (a soft eyecup, the eye in the cup): what it lit there
             // was the cup's own rings and the step where it sits on the eyepiece, in the phosphor's colour, arcs at the
             // frame's edge (the user's: "接眼罩的位置有拼接的痕迹", still there with the whole cup darkened, 1.8.203, which
             // takes the room's light away but not this).
-            float power = Active && !_device.Thermal && !(_device.CupYields && _eyeWithinCup) ? _power[cups[k]] : 0f;
-            apply.SetGlobalVector(ShadeLightIds[k], (Vector4)(PhosphorColor().linear * (LensRadiance * power)));
+            float power = Active && !(_device.Thermal && (_thermalOnMain || _thermalScreenShader == null)) && !(_device.CupYields && _eyeWithinCup) ? _power[cups[k]] : 0f;
+            apply.SetGlobalVector(ShadeLightIds[k], (Vector4)((_device.Thermal ? ScreenWhite.linear * ScreenCupLight : PhosphorColor().linear) * (LensRadiance * power)));
         }
         apply.SetGlobalVector(ShadeLensId, new Vector4(_lensFloors[cups[0]].w * scale, Mathf.Cos(EyepieceField * 0.5f * Mathf.Deg2Rad), LensFieldSoftness, LensScatter));
         apply.SetGlobalFloat(ShadeSkinId, SkinAlbedo);

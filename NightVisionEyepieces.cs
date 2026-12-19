@@ -536,6 +536,7 @@ internal static partial class NightVisionEyepieces
         HoldMainThermal(cameras, thermal && worn && !_thermalOnMain);
         MainThermalMode(cameras, _thermalOnMain);
         KeepThermalGlow(thermalDevice);
+        UpdateThermalScreen(thermal && on);
         if (thermal && on && !_thermalOnMain && _thermalNoted != _body)
         {
             _thermalNoted = _body;
@@ -853,6 +854,8 @@ internal static partial class NightVisionEyepieces
                 _defocusShader = shader;
             else if (shader.name == "Justachae/NVG/Tube")
                 _tubeShader = shader;
+            else if (shader.name == "Justachae/NVG/ThermalScreen")
+                _thermalScreenShader = shader;
         }
 
         if (_binocularShader == null || _lensMaskShader == null || _glowShader == null)
