@@ -702,6 +702,20 @@ internal static partial class NightVisionEyepieces
             Vector2 shown = Vector2.Lerp(coneCentre, glassCentre, _fieldApart);
             radius = Mathf.Min(glassRadius, _fusionCone.z);
             centre = glassCentre + Vector2.ClampMagnitude(shown - glassCentre, Mathf.Max(glassRadius - radius, 0f));
+            if (_device.FusionTubes != null)
+            {
+                // (2.0.35) The F-PANO's: in the middle as soon as its two eyepieces are one picture, as a clip-on's circle
+                // above and by the same measure. Its 60 degrees kept the glass the narrower much longer than the
+                // ENVG-B's 40 do: the rectangle left its glass only from 28 mm on and reached the middle at 16, the two
+                // eyepieces one round picture long before (the user's, 2026-12-20: "合并到中间的位置要再往前一些"). Now from
+                // about 39 mm, there at 28.
+                float field = _fusionCone.z, off = (coneCentre - glassCentre).magnitude;
+                float own = Mathf.Clamp(0.5f * (glassRadius + field - off), 0f, Mathf.Min(glassRadius, field));
+                float both = off < glassRadius ? Mathf.Min(field, Mathf.Sqrt(glassRadius * glassRadius - off * off)) : 0f;
+                float one = Mathf.Max((both - own) / Mathf.Max(own, 1e-4f) / 0.3f + 0.5f, (both / Mathf.Max(field, 1e-4f) - 0.8f) / 0.15f);
+                float atAxis = Mathf.SmoothStep(0f, 1f, one) * (1f - _fieldApart);
+                centre = Vector2.Lerp(centre, coneCentre, atAxis);
+            }
             centre -= (glassCentre - coneCentre) * _fieldApart;
         }
         Interop.EyepieceFusion.FieldInMainUv = new Vector4(centre.x / aspect, centre.y, radius, aspect);
