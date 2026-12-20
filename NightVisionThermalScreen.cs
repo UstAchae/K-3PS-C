@@ -204,12 +204,7 @@ internal static partial class NightVisionEyepieces
         for (int i = 0; i < pixels.Length; i++)
             pixels[i] = clear;
         void Dot(int x, int y, Color32 colour) => pixels[y * MarksWide + x] = colour;
-        // The middle: a small cross.
-        for (int d = -2; d <= 2; d++)
-        {
-            Dot(MarksWide / 2 + d, MarksHigh / 2, yellow);
-            Dot(MarksWide / 2, MarksHigh / 2 + d, yellow);
-        }
+        // (No cross in the middle: taken out at the user's word, 2026-12-20.)
         // Top right: the picture's kind, 5 by 7 letters.
         string[][] word = ThermalBlackHot
             ? new[]

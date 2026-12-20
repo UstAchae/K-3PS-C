@@ -1,8 +1,11 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
+using System;
+using System.Reflection;
 using Comfort.Common;
 using EFT;
+using HarmonyLib;
 using UnityEngine;
 using UnityEngine.LowLevel;
 
@@ -36,8 +39,110 @@ internal static class StutterLog
     private static Camera? _slowest, _slowestLast;
     private static long _slowestTook, _slowestTookLast;
 
+    // 2.0.24: and which script. A stop of 426 ms was found to lie in the scripts' Update, with nothing in any log: every
+    // script's Update (the game's and the mods'), the players' and the bots' parts are timed, and one over SlowScript is
+    // named (the inner ones first). Only a time stamp before and after each: nothing in them is changed.
+    private const float SlowScript = 15f;   // ms
+    private static readonly long SlowTicks = (long)(SlowScript * Stopwatch.Frequency / 1000f);
+    private static readonly List<MethodInfo> ToTime = new List<MethodInfo>();
+    private static int _timedTo = -1, _timedWell;
+    private static Harmony? _timing;
+    private struct SlowOne { internal Type Of; internal long Took; }
+    private static List<SlowOne> _slowNow = new List<SlowOne>(16), _slowLast = new List<SlowOne>(16);
+
+    private static void ScriptFrom(out long __state) => __state = Stopwatch.GetTimestamp();
+
+    private static void ScriptDone(object __instance, long __state)
+    {
+        long took = Stopwatch.GetTimestamp() - __state;
+        if (took > SlowTicks && _slowNow.Count < 16 && __instance != null)
+            _slowNow.Add(new SlowOne { Of = __instance.GetType(), Took = took });
+    }
+
+    private static void FindScripts()
+    {
+        const BindingFlags Own = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var seen = new HashSet<MethodInfo>();
+        void Add(Type? type, string name)
+        {
+            if (type == null || type.IsValueType || type.ContainsGenericParameters || type.IsGenericType)
+                return;
+            foreach (MethodInfo method in type.GetMethods(Own))
+                if (method.Name == name && !method.IsAbstract && !method.ContainsGenericParameters && method.ReturnType == typeof(void)
+                    && method.GetMethodBody() != null && seen.Add(method))
+                    ToTime.Add(method);
+        }
+        var assemblies = new HashSet<Assembly> { typeof(GameWorld).Assembly };
+        foreach (BepInEx.PluginInfo plugin in BepInEx.Bootstrap.Chainloader.PluginInfos.Values)
+            if (plugin.Instance != null)
+                assemblies.Add(plugin.Instance.GetType().Assembly);
+        foreach (Assembly assembly in assemblies)
+        {
+            Type?[] types;
+            try { types = assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException e) { types = e.Types; }
+            foreach (Type? type in types)
+            {
+                try
+                {
+                    if (type != null && typeof(MonoBehaviour).IsAssignableFrom(type))
+                        Add(type, "Update");
+                }
+                catch (Exception) { }   // (a type of a mod whose own parts are missing)
+            }
+        }
+        for (Type? type = typeof(Player); type != null && type != typeof(MonoBehaviour); type = type.BaseType)
+            foreach (string name in new[] { "UpdateTick", "FixedUpdateTick", "AfterMainTick" })
+                Add(type, name);
+        Add(typeof(BotsController), "UpdateByUnity");
+        Add(typeof(BotOwner), "UpdateManual");
+        foreach (PropertyInfo part in typeof(BotOwner).GetProperties(Own))
+            Add(part.PropertyType, "ManualUpdate");
+        foreach (FieldInfo part in typeof(BotOwner).GetFields(Own))
+            Add(part.FieldType, "ManualUpdate");
+    }
+
+    // A few each frame, so that the timing itself makes no stop.
+    private static void TimeScripts()
+    {
+        if (_timedTo >= ToTime.Count)
+            return;
+        if (_timedTo < 0)
+        {
+            _timedTo = 0;
+            _timing = new Harmony("Justachae.StutterRecord");
+            FindScripts();
+            return;
+        }
+        var before = new HarmonyMethod(AccessTools.Method(typeof(StutterLog), nameof(ScriptFrom))) { priority = Priority.First };
+        var after = new HarmonyMethod(AccessTools.Method(typeof(StutterLog), nameof(ScriptDone))) { priority = Priority.Last };
+        long from = Stopwatch.GetTimestamp();
+        while (_timedTo < ToTime.Count && Ms(Stopwatch.GetTimestamp() - from) < 4f)
+        {
+            try
+            {
+                _timing!.Patch(ToTime[_timedTo], before, after);
+                _timedWell++;
+            }
+            catch (Exception) { }   // (one that cannot be timed is left as it is)
+            _timedTo++;
+        }
+        if (_timedTo >= ToTime.Count)
+            NewCameraPlugin.Log?.LogInfo($"Stutter record: {_timedWell} of {ToTime.Count} scripts timed.");
+    }
+
+    private static void NoteScripts()
+    {
+        for (int i = 0; i < _slowLast.Count; i++)
+            Noted.Append(i == 0 ? " {" : ", ").Append(_slowLast[i].Of.FullName).Append(' ').Append(Ms(_slowLast[i].Took).ToString("F0"));
+        if (_slowLast.Count > 0)
+            Noted.Append('}');
+    }
+
     private static void FrameStart()
     {
+        (_slowLast, _slowNow) = (_slowNow, _slowLast);
+        _slowNow.Clear();
         long now = Stopwatch.GetTimestamp();
         _ran = true;
         for (int i = 0; i < Stamps.Count; i++)
@@ -148,6 +253,7 @@ internal static class StutterLog
 
     internal static void Update()
     {
+        TimeScripts();
         GameWorld? world = Singleton<GameWorld>.Instance;
         if (world == null || world is HideoutGameWorld || world.MainPlayer == null)
         {
@@ -190,6 +296,7 @@ internal static class StutterLog
                     NoteSteps();
                 else
                     Noted.Append(" [steps not timed]");
+                NoteScripts();
                 if (heap - _heap > 2 << 20)
                     Noted.Append(" +").Append((heap - _heap) >> 20).Append("MB");
                 if (collections != _collections)
