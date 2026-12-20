@@ -4,8 +4,8 @@ using UnityEngine.Rendering;
 
 namespace EFTNewCamera;
 
-// The T-7's screens (2.0.8, the user's, 2026-12-19: "眼罩里面黑乎乎的", with stills of a real one: a bright, cool white
-// rectangle, a deep blue line at its edge, a small mark in the middle, some yellow
+// The T-7's screens (2.0.8, the user's, 2026-12-19: "眼罩里面黑乎乎的", with stills of a real one: a bright
+// rectangle, a small mark in the middle, some yellow
 // characters at the top right, a green and yellow bar at the bottom right). The heat stays the game's own; this is
 // only how the display shows it (NvgThermalScreen.shader), and what is written on it.
 //  - Why it was dark: the game's thermal shows a cold room at a tenth of the display's range (the hideout), and the
@@ -23,7 +23,7 @@ internal static partial class NightVisionEyepieces
     internal static System.Action? ThermalPolarityTurned;   // a key pressed: the setting turned over (NewCameraPlugin)
 
     private const float ScreenMiddle = 0.5f, ScreenContrast = 3f, ScreenSpread = 0.16f, ScreenFollow = 0.8f;   // the last in seconds
-    private static readonly Color ScreenWhite = new Color(0.74f, 0.90f, 1f);
+    private static readonly Color ScreenWhite = Color.white;   // black and white (the user's, 2026-12-20; the stills' blue, 2.0.8 to 2.0.10, taken out)
     private const float ScreenCupLight = 0.25f;     // the screen's light in its eyecup, of a tube's
 
     private static Shader? _thermalScreenShader;

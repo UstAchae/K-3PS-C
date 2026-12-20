@@ -54,8 +54,7 @@ float tubeField (float3 ray, float3 axis) {
 }
 float field (float3 ray, float4 axis) { return tubeField(ray, axis.xyz); }
 
-// What a screen shows over its picture (NightVisionThermalScreen.cs): the marks written on it, and at its very edge the
-// deep blue the eyepiece's glass draws out of its white.
+// What a screen shows over its picture (NightVisionThermalScreen.cs): the marks written on it.
 sampler2D _ScreenMarks;
 float _ScreenOn;
 float3 onScreen (float3 picture, float3 ray, float3 axis) {
@@ -64,10 +63,7 @@ float3 onScreen (float3 picture, float3 ray, float3 axis) {
  float3 up = normalize(_TubeUp.xyz - axis * dot(_TubeUp.xyz, axis));
  float2 at = float2(dot(ray, cross(up, axis)), dot(ray, up)) / along / _TubeRect.xy;
  float4 mark = tex2Dlod(_ScreenMarks, float4(at * 0.5 + 0.5, 0, 0));
- picture = lerp(picture, mark.rgb, mark.a * 0.9);
- float2 left = 1 - saturate(abs(at));
- float inner = smoothstep(0.022, 0.045, min(left.x, left.y));
- return lerp(dot(picture, float3(0.3, 0.6, 0.1)) * float3(0.02, 0.08, 1), picture, inner);
+ return lerp(picture, mark.rgb, mark.a * 0.9);
 }
 
 // An eyepiece's pincushion distortion: its magnification grows toward the edge of its field, so a line of sight that
