@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 namespace EFTNewCamera;
 
 // The T-7's screens (2.0.8, the user's, 2026-12-19: "眼罩里面黑乎乎的", with stills of a real one: a bright
-// rectangle, a small mark in the middle, some yellow
+// rectangle, a deep blue line at its edge, a small mark in the middle, some yellow
 // characters at the top right, a green and yellow bar at the bottom right). The heat stays the game's own; this is
 // only how the display shows it (NvgThermalScreen.shader), and what is written on it.
 //  - Why it was dark: the game's thermal shows a cold room at a tenth of the display's range (the hideout), and the
@@ -23,7 +23,7 @@ internal static partial class NightVisionEyepieces
     internal static System.Action? ThermalPolarityTurned;   // a key pressed: the setting turned over (NewCameraPlugin)
 
     private const float ScreenMiddle = 0.5f, ScreenContrast = 3f, ScreenSpread = 0.16f, ScreenFollow = 0.8f;   // the last in seconds
-    private static readonly Color ScreenWhite = Color.white;   // black and white (the user's, 2026-12-20; the stills' blue, 2.0.8 to 2.0.10, taken out)
+    private static readonly Color ScreenWhite = new Color(0.89f, 0.96f, 1f);   // a faint cool white (the user's, 2026-12-20: 2.0.9's less blue, its blue edge kept)
     private const float ScreenCupLight = 0.25f;     // the screen's light in its eyecup, of a tube's
 
     private static Shader? _thermalScreenShader;
@@ -127,6 +127,32 @@ internal static partial class NightVisionEyepieces
         texture.Create();
         return texture;
     }
+
+    // Where each eyepiece's own marks stand (the user's, 2026-12-20: "UI 做成两个目镜都有，拉近以后自然合并成一个"). Further out the
+    // two glasses are two rounds side by side, and each has its marks about its own middle; as they near and each shows
+    // more of the screen, the marks go to the screen's own middle, which is one for both. By how wide a glass is seen:
+    // apart at MarksApart (the tangent of its half width), one at MarksOne, where the whole screen shows.
+    private const float MarksApart = 0.22f, MarksOne = 0.48f;
+    private static readonly int[] ScreenMarkIds = { Shader.PropertyToID("_ScreenMark0"), Shader.PropertyToID("_ScreenMark1") };
+    private static readonly int[] ScreenAxisIds = { Shader.PropertyToID("_ScreenAxis0"), Shader.PropertyToID("_ScreenAxis1") };
+    private static void PlaceMarks(Material composite, int side, Vector3 axis, Vector3 line, float radius, Vector3 up)
+    {
+        Vector3 above = (up - axis * Vector3.Dot(up, axis)).normalized, across = Vector3.Cross(above, axis);
+        float along = Vector3.Dot(line, axis), apart = 1f - Mathf.SmoothStep(0f, 1f, (Mathf.Tan(radius) - MarksApart) / (MarksOne - MarksApart));
+        Vector2 middle = along > 0.1f
+            ? new Vector2(Vector3.Dot(line, across) / along / Mathf.Tan(_device.FieldRect.x * 0.5f * Mathf.Deg2Rad),
+                Vector3.Dot(line, above) / along / Mathf.Tan(_device.FieldRect.y * 0.5f * Mathf.Deg2Rad))
+            : Vector2.zero;
+        composite.SetVector(ScreenMarkIds[side], new Vector4(middle.x, middle.y, apart, 0f));
+        composite.SetVector(ScreenAxisIds[side], axis);
+        if (side == 0 && Active && Time.unscaledTime >= _marksNoteAt && Mathf.Abs(apart - _marksNoted) > 0.2f)
+        {
+            _marksNoteAt = Time.unscaledTime + 2f;
+            _marksNoted = apart;
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal screen: the left glass {radius * 2f * Mathf.Rad2Deg:F0} degrees wide, its middle {middle.x:F2},{middle.y:F2} of the screen; the eyepieces' marks apart {apart:F2}.");
+        }
+    }
+    private static float _marksNoteAt, _marksNoted = -1f;
 
     // For the composite: what is written on the screen, with the goggles on.
     private static void SetThermalMarks(Material composite)

@@ -54,16 +54,42 @@ float tubeField (float3 ray, float3 axis) {
 }
 float field (float3 ray, float4 axis) { return tubeField(ray, axis.xyz); }
 
-// What a screen shows over its picture (NightVisionThermalScreen.cs): the marks written on it.
-sampler2D _ScreenMarks;
+// A screen's very edge (NightVisionThermalScreen.cs): the deep blue the eyepiece's glass draws out of its white.
 float _ScreenOn;
+float2 screenAt (float3 ray, float3 axis) {   // where on the screen, -1 to 1 each way
+ float3 up = normalize(_TubeUp.xyz - axis * dot(_TubeUp.xyz, axis));
+ return float2(dot(ray, cross(up, axis)), dot(ray, up)) / max(dot(ray, axis), 1e-4) / _TubeRect.xy;
+}
 float3 onScreen (float3 picture, float3 ray, float3 axis) {
  if (_ScreenOn < 0.5 || _TubeRect.x <= 0) return picture;
- float along = max(dot(ray, axis), 1e-4);
- float3 up = normalize(_TubeUp.xyz - axis * dot(_TubeUp.xyz, axis));
- float2 at = float2(dot(ray, cross(up, axis)), dot(ray, up)) / along / _TubeRect.xy;
- float4 mark = tex2Dlod(_ScreenMarks, float4(at * 0.5 + 0.5, 0, 0));
- return lerp(picture, mark.rgb, mark.a * 0.9);
+ float2 left = 1 - saturate(abs(screenAt(ray, axis)));
+ float inner = smoothstep(0.022, 0.045, min(left.x, left.y));
+ return lerp(dot(picture, float3(0.3, 0.6, 0.1)) * float3(0.02, 0.08, 1), picture, inner);
+}
+
+// What is written on the screens. Each eyepiece has its own, and both are laid over the whole of what that eye's glass
+// covers, not over its half of the frame alone: with the goggles further out each stands in the middle of its own glass
+// (_ScreenMark: xy that middle on the screen, z how far it is kept to), brought near the two go into one.
+sampler2D _ScreenMarks;
+float4 _ScreenMark0, _ScreenMark1, _ScreenAxis0, _ScreenAxis1;
+float4 markOf (float2 uv, bool right) {
+ float span = right ? _EyeSpan.y : _EyeSpan.x;
+ float2 local = float2((uv.x - (right ? 1 - span : 0)) / span, uv.y);
+ if (local.x < 0 || local.x > 1) return 0;
+ float4 far = mul(right ? _EyeInvVP1 : _EyeInvVP0, float4(local * 2 - 1, 1, 1));
+ float3 ray = normalize(far.xyz / far.w), axis = right ? _ScreenAxis1.xyz : _ScreenAxis0.xyz;
+ if (dot(ray, axis) <= 1e-4) return 0;
+ float4 own = right ? _ScreenMark1 : _ScreenMark0;
+ float4 mark = tex2Dlod(_ScreenMarks, float4((screenAt(ray, axis) - own.xy * own.z) * 0.5 + 0.5, 0, 0));
+ float4 lens = right ? tex2Dlod(_RightLens, float4(local, 0, 0)) : tex2Dlod(_LeftLens, float4(local, 0, 0));
+ mark.a *= 0.9 * saturate(dot(lens * _TubePower, 1));
+ return mark;
+}
+float3 withMarks (float2 uv, float4 light) {
+ if (_ScreenOn < 0.5 || _TubeRect.x <= 0 || light.w <= 0) return light.rgb;
+ float4 a = markOf(uv, false), b = markOf(uv, true);
+ float4 mark = a.a >= b.a ? a : b;
+ return lerp(light.rgb, mark.rgb, mark.a * saturate(light.w));
 }
 
 // An eyepiece's pincushion distortion: its magnification grows toward the edge of its field, so a line of sight that

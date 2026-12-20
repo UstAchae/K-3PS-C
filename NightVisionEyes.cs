@@ -503,6 +503,11 @@ internal static partial class NightVisionEyepieces
         Vector3 leftAxis = -_lensRest[leftTube].forward, rightAxis = -_lensRest[rightTube].forward;
         Vector3 aimLeft = (leftAxis - leftLine) * AimShare(leftAxis, leftLine);
         _aimRight = (rightAxis - rightLine) * AimShare(rightAxis, rightLine);
+        if (_device.Thermal)
+        {
+            PlaceMarks(binocular, 0, leftAxis, leftLine, RadiusOf(leftTube, leftGlass, leftDown), view.up);
+            PlaceMarks(binocular, 1, rightAxis, rightLine, RadiusOf(rightTube, rightGlass, rightDown), view.up);
+        }
         binocular.SetVector(EyeAimIds[0], aimLeft);
         binocular.SetVector(EyeAimIds[1], _aimRight);
         float split = asMonocular ? 0.5f : Mathf.Clamp(0.5f * (Across(camera, leftGlass - leftShift) + Across(camera, rightGlass - rightShift)), 0.2f, 0.8f);

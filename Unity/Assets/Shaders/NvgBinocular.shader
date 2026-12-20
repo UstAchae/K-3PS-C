@@ -39,6 +39,7 @@ Shader "Justachae/NVG/Binocular" {
     if (_Mode < 0.5) return scene;
     float4 eye; float4 light; float cover, dark;
     eyeAt(i.uv, eye, light, cover, dark);
+    light.rgb = withMarks(i.uv, light);
     // The glow falls on the eyecups and the housing about the lenses, not on the lenses' own picture (over it, it
     // only greyed the picture).
     float3 glow = tex2D(_Glow, i.uv).rgb * _Lamp.y * (1 - light.w);
