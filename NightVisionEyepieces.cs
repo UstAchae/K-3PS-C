@@ -535,6 +535,7 @@ internal static partial class NightVisionEyepieces
         _thermalOnMain = ThermalThroughMain && thermal && on && _flip >= 0.999f && _device.Sealed;
         HoldMainThermal(cameras, thermal && worn && !_thermalOnMain);
         MainThermalMode(cameras, _thermalOnMain);
+        ThermalEdgeMotion(cameras?.Camera, _thermalOnMain && MainThermalOn);
         KeepThermalGlow(thermalDevice);
         UpdateThermalScreen(thermal && on);
         FollowAround(thermal && on && powered && _device.Sealed && !_thermalOnMain);

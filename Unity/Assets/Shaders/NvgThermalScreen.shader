@@ -4,6 +4,8 @@
 // 1: their mean and their spread (its last mip) eased into the ones kept over frames.
 // 2: the picture as the screen shows it: its mean brought to the screen's middle, its spread widened by at most
 //    _Screen.y, pressed softly into black and white; white hot or black hot; the screen's own cool white.
+// 3, 4, 5: the motion of the band the game's thermal draws about what is near (NightVisionEyepieces.ThermalEdgeMotion):
+//    3 the nearest depth along the row and how far off, 4 the nearest over the rows of those and the motion there, 5 put back.
 Shader "Justachae/NVG/ThermalScreen" {
  Properties { _MainTex ("picture", 2D) = "black" {} }
  CGINCLUDE
@@ -56,6 +58,56 @@ Shader "Justachae/NVG/ThermalScreen" {
     float3 c = l * lerp(_ScreenTint.rgb, 1, l * l * 0.6);
     return float4(_ScreenTint.w > 0.5 ? GammaToLinearSpace(c) : c, 1);
    }
+   ENDCG
+  }
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 4.5
+   Texture2D<float> _CameraDepthTexture;
+   #define REACH 5
+   float2 frag (v2f_img i) : SV_Target {
+    int2 at = i.pos.xy, size;
+    _CameraDepthTexture.GetDimensions(size.x, size.y);
+    float own = _CameraDepthTexture.Load(int3(at, 0)), best = own, off = 0;
+    [unroll] for (int x = -REACH; x <= REACH; x++) {
+     float d = _CameraDepthTexture.Load(int3(clamp(at.x + x, 0, size.x - 1), at.y, 0));
+     if (d > best) { best = d; off = x; }
+    }
+    return float2(best, off);
+   }
+   ENDCG
+  }
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 4.5
+   Texture2D<float> _CameraDepthTexture;
+   Texture2D<float2> _ThermalNearRow, _CameraMotionVectorsTexture;
+   #define REACH 5
+   #define NEARER 1.5   // (the depth runs the other way about: so many times as near)
+   float2 frag (v2f_img i) : SV_Target {
+    int2 at = i.pos.xy, size, to = 0;
+    _CameraDepthTexture.GetDimensions(size.x, size.y);
+    float own = _CameraDepthTexture.Load(int3(at, 0)), best = own;
+    [unroll] for (int y = -REACH; y <= REACH; y++) {
+     float2 d = _ThermalNearRow.Load(int3(at.x, clamp(at.y + y, 0, size.y - 1), 0));
+     if (d.x > best) { best = d.x; to = int2(round(d.y), y); }
+    }
+    if (best < own * NEARER) to = 0;
+    return _CameraMotionVectorsTexture.Load(int3(clamp(at + to, 0, size - 1), 0));
+   }
+   ENDCG
+  }
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 4.5
+   Texture2D<float2> _ThermalNearMotion;
+   float4 frag (v2f_img i) : SV_Target { return float4(_ThermalNearMotion.Load(int3(i.pos.xy, 0)), 0, 1); }
    ENDCG
   }
  }

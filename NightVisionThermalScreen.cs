@@ -244,8 +244,54 @@ internal static partial class NightVisionEyepieces
         _screenMarks.Apply(false);
     }
 
+    // The band the game's thermal draws about whatever is near (it sharpens its picture: some four pixels of a darker rim on
+    // what lies behind the gun) moves with the gun, but its pixels have the motion of what lies behind. The upscaler kept the
+    // last frames' rims where they had been: aiming and standing still, copies of the sight's edges trailed beside it (the
+    // user's, 2026-12-20: "瞄准，枪会有拖影"; the frames before the upscaler had none, recorded 2026-12-20, and the gun's own motion
+    // was right to 0.1 px). So within 5 px of something nearer a pixel has that thing's motion (NvgThermalScreen.shader,
+    // passes 3 to 5), once the scene and its motion are drawn and before the upscaler reads them. The heat and the game's
+    // drawing of it are as they were.
+    private const int EdgeRowPass = 3, EdgeMotionPass = 4, EdgeBackPass = 5;
+    private static readonly int NearRowId = Shader.PropertyToID("_ThermalNearRow"), NearMotionId = Shader.PropertyToID("_ThermalNearMotion");
+    private static CommandBuffer? _edgeMotion;
+    private static Camera? _edgeCamera;
+    private static bool _edgeNoted;
+
+    private static void ThermalEdgeMotion(Camera? camera, bool wanted)
+    {
+        wanted = wanted && camera != null && _thermalScreenShader != null && (camera.depthTextureMode & DepthTextureMode.MotionVectors) != 0;
+        if (wanted && ReferenceEquals(_edgeCamera, camera))
+            return;
+        if (_edgeCamera != null && _edgeMotion != null)
+            _edgeCamera.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha, _edgeMotion);
+        _edgeCamera = null;
+        if (!wanted)
+            return;
+        if (_edgeMotion == null)
+        {
+            Material screen = _thermalScreenMaterial ??= new Material(_thermalScreenShader!) { name = "Justachae thermal screen", hideFlags = HideFlags.DontSave };
+            _edgeMotion = new CommandBuffer { name = "Justachae thermal edges' motion" };
+            _edgeMotion.GetTemporaryRT(NearRowId, -1, -1, 0, FilterMode.Point, RenderTextureFormat.RGFloat, RenderTextureReadWrite.Linear);
+            _edgeMotion.GetTemporaryRT(NearMotionId, -1, -1, 0, FilterMode.Point, RenderTextureFormat.RGHalf, RenderTextureReadWrite.Linear);
+            _edgeMotion.Blit(BuiltinRenderTextureType.None, NearRowId, screen, EdgeRowPass);
+            _edgeMotion.Blit(BuiltinRenderTextureType.None, NearMotionId, screen, EdgeMotionPass);
+            _edgeMotion.Blit(BuiltinRenderTextureType.None, BuiltinRenderTextureType.MotionVectors, screen, EdgeBackPass);
+            _edgeMotion.ReleaseTemporaryRT(NearRowId);
+            _edgeMotion.ReleaseTemporaryRT(NearMotionId);
+            _edgeMotion.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+        }
+        _edgeCamera = camera;
+        camera!.AddCommandBuffer(CameraEvent.AfterForwardAlpha, _edgeMotion);
+        if (!_edgeNoted)
+        {
+            _edgeNoted = true;
+            NewCameraPlugin.Log?.LogInfo("NVG thermal: the rims the game's thermal draws about what is near have its motion (5 px), ahead of the upscaler.");
+        }
+    }
+
     private static void ReleaseThermalScreen()
     {
+        ThermalEdgeMotion(null, false);
         foreach (RenderTexture? texture in new[] { _screenMeasure, _screenLevels[0], _screenLevels[1] })
         {
             if (texture == null)
