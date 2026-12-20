@@ -80,7 +80,16 @@ internal static class HideoutGear
         foreach (EquipmentSlot name in PlayerBody.SlotNames)
         {
             PlayerBody.SlotView view = new PlayerBody.SlotView(body, equipment.GetSlot(name), body.GetSlotBone(name), name, backpack, body.GetAlternativeHolsterBone(name));
-            body.SlotViews.AddOrReplace(name, view)?.Dispose();
+            // (a view whose model is gone already throws as it is let go of: 2026-12-20 09:42:35, going into the hideout,
+            // out of a night-vision device's Deinit. It cut off the frame, and the rest of what this mod hands back.)
+            try
+            {
+                body.SlotViews.AddOrReplace(name, view)?.Dispose();
+            }
+            catch (System.Exception e)
+            {
+                NewCameraPlugin.Log?.LogInfo($"Hideout gear: the old view of {name} could not be let go of ({e.GetType().Name}).");
+            }
         }
         HideoutNightVision.Refresh(hideout);
         return true;
