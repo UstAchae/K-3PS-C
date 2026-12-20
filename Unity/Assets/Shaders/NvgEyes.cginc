@@ -75,11 +75,9 @@ float3 zoomed (float3 ray, float3 axis) {
  return normalize(axis + (ray / along - axis) / _ScreenZoom);
 }
 
-// What is written on the screens. Each eyepiece has its own, and both are laid over the whole of what that eye's glass
-// covers, not over its half of the frame alone: with the goggles further out each stands in the middle of its own glass
-// (_ScreenMark: xy that middle on the screen, z how far it is kept to), brought near the two go into one.
+// What is written on the screens: at its own place on the screen, whatever of the screen each eye's glass shows.
 sampler2D _ScreenMarks;
-float4 _ScreenMark0, _ScreenMark1, _ScreenAxis0, _ScreenAxis1;
+float4 _ScreenAxis0, _ScreenAxis1;
 float4 markOf (float2 uv, bool right) {
  float span = right ? _EyeSpan.y : _EyeSpan.x;
  float2 local = float2((uv.x - (right ? 1 - span : 0)) / span, uv.y);
@@ -87,8 +85,7 @@ float4 markOf (float2 uv, bool right) {
  float4 far = mul(right ? _EyeInvVP1 : _EyeInvVP0, float4(local * 2 - 1, 1, 1));
  float3 ray = normalize(far.xyz / far.w), axis = right ? _ScreenAxis1.xyz : _ScreenAxis0.xyz;
  if (dot(ray, axis) <= 1e-4) return 0;
- float4 own = right ? _ScreenMark1 : _ScreenMark0;
- float4 mark = tex2Dlod(_ScreenMarks, float4((screenAt(ray, axis) - own.xy * own.z) * 0.5 + 0.5, 0, 0));
+ float4 mark = tex2Dlod(_ScreenMarks, float4(screenAt(ray, axis) * 0.5 + 0.5, 0, 0));
  float4 lens = right ? tex2Dlod(_RightLens, float4(local, 0, 0)) : tex2Dlod(_LeftLens, float4(local, 0, 0));
  mark.a *= 0.9 * saturate(dot(lens * _TubePower, 1));
  return mark;

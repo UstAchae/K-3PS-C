@@ -511,8 +511,8 @@ internal static partial class NightVisionEyepieces
         _aimRight = (rightAxis - rightLine) * AimShare(rightAxis, rightLine);
         if (_device.Thermal)
         {
-            PlaceMarks(binocular, 0, leftAxis, leftLine, RadiusOf(leftTube, leftGlass, leftDown), above);
-            PlaceMarks(binocular, 1, rightAxis, rightLine, RadiusOf(rightTube, rightGlass, rightDown), above);
+            binocular.SetVector(ScreenAxisIds[0], leftAxis);
+            binocular.SetVector(ScreenAxisIds[1], rightAxis);
         }
         binocular.SetVector(EyeAimIds[0], aimLeft);
         binocular.SetVector(EyeAimIds[1], _aimRight);
