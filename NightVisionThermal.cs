@@ -180,6 +180,32 @@ internal static partial class NightVisionEyepieces
         MethodInfo? prefix = typeof(NightVisionEyepieces).GetMethod(nameof(ThermalSwitchPrefix), BindingFlags.NonPublic | BindingFlags.Static);
         if (switchMethod != null && prefix != null)
             harmony.Patch(switchMethod, prefix: new HarmonyMethod(prefix));
+        // (Within the game's own OnPreCull, the last it calls before it asks whether to hold, lag and pixelate.)
+        MethodInfo? properties = AccessTools.Method(typeof(ThermalVision), nameof(ThermalVision.SetMaterialProperties));
+        MethodInfo? postfix = typeof(NightVisionEyepieces).GetMethod(nameof(ThermalPropertiesPostfix), BindingFlags.NonPublic | BindingFlags.Static);
+        if (properties != null && postfix != null)
+            harmony.Patch(properties, postfix: new HarmonyMethod(postfix) { priority = Priority.Last });
+    }
+
+    // Nothing held, lagging or in blocks in the goggles' picture through the main camera, whatever was set since
+    // MainThermalMode: BRNVG's own T-7 settings (held to 60 frames a second, 240 rows; its defaults) are written in a prefix
+    // of this method every frame, after ours in LateUpdate, and so were on all along. Held, the picture stood still every
+    // second frame above 60 while the depth and the motion DLSS gets went on (the capture of 2026-12-20: those frames the
+    // very same texels as the one before, the picture off by that frame's whole turn, each time): the shake of 2.0.26 to 2.0.31.
+    private static bool _setAgainNoted;
+    private static void ThermalPropertiesPostfix(ThermalVision __instance)
+    {
+        if (_mainTaken == null || !ReferenceEquals(__instance, _mainTaken))
+            return;
+        if (!_setAgainNoted && (__instance.IsFpsStuck || __instance.IsPixelated || __instance.IsMotionBlurred || __instance.IsNoisy))
+        {
+            _setAgainNoted = true;
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal: set on again by another mod right before the goggles' picture is drawn, and put off there: held {__instance.IsFpsStuck} ({__instance.StuckFpsUtilities?.MaxFramerate} a second), blocks {__instance.IsPixelated} ({__instance.PixelationUtilities?.BlockCount:F0} across), lag {__instance.IsMotionBlurred}, noisy {__instance.IsNoisy}.");
+        }
+        __instance.IsNoisy = false;
+        __instance.IsFpsStuck = false;
+        __instance.IsMotionBlurred = false;
+        __instance.IsPixelated = false;
     }
 
     // The game switching the main camera's thermal while the eyepieces have the goggles: noted, and kept off.
@@ -293,18 +319,12 @@ internal static partial class NightVisionEyepieces
     // the field or the projection stay right), all its pixels go there; zoomed in, to the part the zoom shows, which is
     // then drawn finer and not only larger. The eyes and the eyepieces keep the game's field (Fisheye.SeenField). The device
     // itself is not drawn into that frame (it was seen nowhere, and is laid out by the screen).
-    // The field must not step, nor the frame turn with every step of a walk: the upscaler (DLSS) lays its last frames over
-    // at their old size, and some half a frame behind a turn. 2.0.26, the field by the needs of the moment: 66 jumps in
-    // 105 s of the user's recording. 2.0.28, the frame turned with the screen: seen still, the world lagged behind each
-    // nod of the head, 0.54 px for each px a frame of it, against 0.02 and 0.2 in the two versions before ("角色移动的时候会抖，
-    // 因为角色动的时候头也在动"). So the frame is turned to where the screen stands on the whole, slowly, and reaches
-    // past it on each side by a little (AimRoom); only a swing past that takes the frame along. The field is one and
-    // the same at each zoom. A walk swung the screen 1.7 degrees up and down, nine in ten, and 2.0.29 left 2.5 for it;
-    // the more the head is balanced with the view (NewCameraSwitch.Balance), the less the screen swings before it.
+    // The frame is turned with the screen, each frame, the field one and the same at each zoom (2.0.26 had it by the needs
+    // of the moment: 66 jumps in 105 s). 2.0.28 did so and shook, which was laid to the upscaler; it was the picture held
+    // every second frame (ThermalPropertiesPostfix): the motion DLSS gets was right to 0.01 px. 2.0.29 to 2.0.31 turned it
+    // slowly and left room about the screen for its swing, 1.28 times as fine for 1.4.
     internal static bool ThermalFine = true;
-    private static float AimRoomUp => Mathf.Lerp(2.5f, 0.8f, NewCameraSwitch.HeadShare);       // degrees
-    private static float AimRoomAcross => Mathf.Lerp(3f, 0.8f, NewCameraSwitch.HeadShare);
-    private const float AimSeconds = 2f;                         // how slowly it follows where the screen stands
+    private const float AimRoom = 0.4f;                           // degrees about the screen: the two axes are not quite one
     private static Vector2 _aim;                                  // degrees across and up of the view seen
     private static int _aimFrame = -10;
     private static int _narrowNotes, _narrowNotedZoom;
@@ -320,35 +340,29 @@ internal static partial class NightVisionEyepieces
         Vector2 screen = new Vector2(Mathf.Atan2(ahead.x, ahead.z), Mathf.Atan2(ahead.y, new Vector2(ahead.x, ahead.z).magnitude)) * Mathf.Rad2Deg;
         Vector2 last = _aim;
         bool on = _aimFrame >= Time.frameCount - 2;
-        _aim = on ? Vector2.Lerp(_aim, screen, 1f - Mathf.Exp(-Time.unscaledDeltaTime / AimSeconds)) : screen;
-        Vector2 slow = _aim;
-        _aim.x = Mathf.Clamp(_aim.x, screen.x - AimRoomAcross, screen.x + AimRoomAcross);
-        _aim.y = Mathf.Clamp(_aim.y, screen.y - AimRoomUp, screen.y + AimRoomUp);
+        _aim = screen;
         _aimFrame = Time.frameCount;
         aim = seen * Quaternion.Euler(-_aim.y, _aim.x, 0f);
         if (on)
-            NoteAim(screen, (_aim - last).magnitude, _aim != slow);
+            NoteAim(screen, (_aim - last).magnitude);
         return true;
     }
 
-    // How far off the view the screen stands, how fast the frame turns against it, and how often a swing took it along:
-    // three times a session.
-    private static int _aimNotes, _aimFrames, _aimTaken;
+    // How far off the view the screen stands, how fast the frame turns with it: three times a session.
+    private static int _aimNotes, _aimFrames;
     private static Vector2 _aimSum;
     private static float _aimRun;
-    private static void NoteAim(Vector2 screen, float step, bool taken)
+    private static void NoteAim(Vector2 screen, float step)
     {
         if (_aimNotes >= 3)
             return;
         _aimSum += screen;
         _aimRun += step;
-        if (taken)
-            _aimTaken++;
         if (++_aimFrames < 1800)
             return;
         _aimNotes++;
-        NewCameraPlugin.Log?.LogInfo($"NVG thermal: the main camera turned to where the T-7's screen stands, over 1800 frames {_aimSum.x / _aimFrames:F1} degrees across and {_aimSum.y / _aimFrames:F1} up of the view; {_aimRun / _aimFrames:F3} degrees a frame, taken along by a swing in {100f * _aimTaken / _aimFrames:F1}% of them.");
-        _aimFrames = _aimTaken = 0;
+        NewCameraPlugin.Log?.LogInfo($"NVG thermal: the main camera turned to where the T-7's screen stands, over 1800 frames {_aimSum.x / _aimFrames:F1} degrees across and {_aimSum.y / _aimFrames:F1} up of the view; {_aimRun / _aimFrames:F3} degrees a frame.");
+        _aimFrames = 0;
         _aimSum = Vector2.zero;
         _aimRun = 0f;
     }
@@ -360,7 +374,7 @@ internal static partial class NightVisionEyepieces
         Vector3 corner = new Vector3(Mathf.Tan(_device.FieldRect.x * 0.5f * Mathf.Deg2Rad) / zoom, Mathf.Tan(_device.FieldRect.y * 0.5f * Mathf.Deg2Rad) / zoom, 1f);
         for (int way = 0; way < 4; way++)
         {
-            Vector3 at = Quaternion.Euler((way & 1) == 0 ? -AimRoomUp : AimRoomUp, (way & 2) == 0 ? -AimRoomAcross : AimRoomAcross, 0f) * corner;
+            Vector3 at = Quaternion.Euler((way & 1) == 0 ? -AimRoom : AimRoom, (way & 2) == 0 ? -AimRoom : AimRoom, 0f) * corner;
             most = Mathf.Max(most, Mathf.Abs(at.y / at.z), Mathf.Abs(at.x / at.z) / aspect);
         }
         return most * 1.01f;
