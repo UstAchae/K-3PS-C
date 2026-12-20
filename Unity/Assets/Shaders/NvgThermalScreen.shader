@@ -58,5 +58,104 @@ Shader "Justachae/NVG/ThermalScreen" {
    }
    ENDCG
   }
+  // 3 to 6: the lens's defocus (NightVisionThermalNear.cs). Focused far away, it spreads a point d from it over a disc of
+  // even light, as wide seen from it as its aperture over d.
+  // 3: each pixel's disc's radius (pixels of the picture), from the depth of the camera that drew it.
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 3.0
+   UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
+   float4 _NearLens;   // x a disc's radius in pixels at 1 m, y the radius it eases toward, z the lens ahead of the camera (m)
+   float2 _NearTan;    // the tangents of half the field
+   float4 frag (v2f_img i) : SV_Target {
+    float z = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(i.uv, 0, 0)));
+    float2 ray = (i.uv * 2 - 1) * _NearTan;
+    float d = max(z * sqrt(1 + dot(ray, ray)) - _NearLens.z, 0.02);
+    return _NearLens.y * (1 - exp(-_NearLens.x / (d * _NearLens.y)));
+   }
+   ENDCG
+  }
+  // 4: on a small grid: red the brightness of what is near, green its radius (grid texels), both by blue, how much of the
+  // texel is near; alpha the brightness of the rest by its share.
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 3.0
+   sampler2D _NearRadius;
+   float4 _NearGrid;   // xy a grid texel (uv), z grid texels a pixel of the picture
+   float2 _NearJitter; // where in the depth the picture's point is (uv)
+   float4 frag (v2f_img i) : SV_Target {
+    float4 sum = 0;
+    for (int y = 0; y < 4; y++)
+     for (int x = 0; x < 4; x++) {
+      float2 uv = i.uv + (float2(x, y) - 1.5) * 0.25 * _NearGrid.xy;
+      float v = dot(saturate(tex2Dlod(_MainTex, float4(uv, 0, 0)).rgb), float3(0.299, 0.587, 0.114));
+      float r = tex2Dlod(_NearRadius, float4(uv + _NearJitter, 0, 0)).r * _NearGrid.z;
+      float w = saturate(r * 2 - 1);
+      sum += float4(v * w, r * w, w, v * (1 - w));
+     }
+    return sum / 16;
+   }
+   ENDCG
+  }
+  // 5: each texel's disc laid on those about it (every texel within the widest disc looked at, so nothing shows as noise):
+  // red the near's light, green how much it covers; blue, alpha what lies behind, filled in from about it.
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 3.0
+   float4 _NearGrid;
+   float4 frag (v2f_img i) : SV_Target {
+    float4 sum = 0;
+    [loop] for (int y = -7; y <= 7; y++)
+     [loop] for (int x = -7; x <= 7; x++) {
+      float4 s = tex2Dlod(_MainTex, float4(i.uv + float2(x, y) * _NearGrid.xy, 0, 0));
+      float far2 = x * x + y * y;
+      float r = s.b > 1e-4 ? s.g / s.b : 0;
+      float lit = saturate(r + 0.5 - sqrt(far2)) / (3.14159 * (r * r + 0.0833));
+      float about = exp(-far2 / 18);
+      sum += float4(s.r * lit, s.b * lit, s.a * about, (1 - s.b) * about);
+     }
+    return sum;
+   }
+   ENDCG
+  }
+  // 6: the picture as the lens gives it: what is near over what lies behind it; the little blurred by its own radius.
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 3.0
+   sampler2D _NearRadius, _NearCut, _NearSpread;
+   float4 _MainTex_TexelSize;
+   float2 _NearJitter;
+   float light (float2 uv) { return dot(saturate(tex2Dlod(_MainTex, float4(uv, 0, 0)).rgb), float3(0.299, 0.587, 0.114)); }
+   float4 frag (v2f_img i) : SV_Target {
+    float4 spread = tex2Dlod(_NearSpread, float4(i.uv, 0, 0));
+    float share = tex2Dlod(_NearCut, float4(i.uv, 0, 0)).b;
+    float r = min(tex2Dlod(_NearRadius, float4(i.uv + _NearJitter, 0, 0)).r, 6);
+    float own = light(i.uv);
+    if (r > 0.6) {
+     float sum = own, weight = 1;
+     [loop] for (int k = 0; k < 12; k++) {
+      float d = r * sqrt((k + 0.5) / 12), a = k * 2.3999632;
+      float2 uv = i.uv + d * float2(cos(a), sin(a)) * _MainTex_TexelSize.xy;
+      float w = saturate(tex2Dlod(_NearRadius, float4(uv + _NearJitter, 0, 0)).r + 0.5 - d);
+      sum += light(uv) * w;
+      weight += w;
+     }
+     own = sum / weight;
+    }
+    float cover = saturate(spread.g), near = spread.g > 1e-4 ? spread.r / spread.g : own;
+    float behind = lerp(own, spread.a > 1e-3 ? spread.b / spread.a : near, saturate(share * 1.5));
+    float l = lerp(behind, near, cover);
+    return float4(l, l, l, 1);
+   }
+   ENDCG
+  }
  }
 }

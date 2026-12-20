@@ -105,7 +105,10 @@ internal static partial class NightVisionEyepieces
         Graphics.Blit(_screenMeasure, _screenLevels[_screenLevelNow], screen, 1);
         screen.SetTexture(ScreenLevelId, _screenLevels[_screenLevelNow]);
         made = RenderTexture.GetTemporary(picture.width, picture.height, 0, RenderTextureFormat.ARGBHalf);
-        Graphics.Blit(picture, made, screen, 2);
+        RenderTexture? blurred = ThermalNearBlur(camera, picture);   // (NightVisionThermalNear.cs)
+        Graphics.Blit(blurred != null ? blurred : picture, made, screen, 2);
+        if (blurred != null)
+            RenderTexture.ReleaseTemporary(blurred);
         _screenFrame = Time.frameCount;
         if (!_screenNoted)
         {
@@ -240,6 +243,7 @@ internal static partial class NightVisionEyepieces
 
     private static void ReleaseThermalScreen()
     {
+        ReleaseThermalNear();
         foreach (RenderTexture? texture in new[] { _screenMeasure, _screenLevels[0], _screenLevels[1] })
         {
             if (texture == null)
