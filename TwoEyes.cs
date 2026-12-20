@@ -720,6 +720,7 @@ internal static partial class TwoEyes
         Vector3 shift = BareShift(camera.transform.rotation);
         Vector3 eye = camera.transform.position + shift, place = camera.transform.position;
         Matrix4x4 projection = camera.nonJitteredProjectionMatrix;
+        OpticInfinity.Place(lensRenderer, lensMaterial, eye);
         RenderTexture layer = Kept(ref _lensLayer, into.width, into.height, RenderTextureFormat.ARGBHalf, "Justachae bare eye's sight lens");
         RenderTexture solid = Kept(ref _lensSolid, into.width, into.height, RenderTextureFormat.R8, "Justachae bare eye's sight lens mask");
         var buffer = _lensBuffer ??= new UnityEngine.Rendering.CommandBuffer { name = "Justachae bare eye's sight lens" };
