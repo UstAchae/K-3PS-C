@@ -154,31 +154,6 @@ internal static partial class NightVisionEyepieces
     }
     private static float _marksNoteAt, _marksNoted = -1f;
 
-    // The screen straight ahead of the eyes. As the head's pose holds the goggles they look a little aside of the view, steadily:
-    // in the user's screens of 2026-12-20 the rectangle and its cross stood 0.5 degrees left of and 0.3 above where the gun
-    // aims, aimed or not ("这个十字准星离玩家的瞄准点偏左"). That steady part is taken out; what is quicker (the head's bob) is left,
-    // and what is more than a few degrees too: that is the mount's or the helmet's tilt as the player set it.
-    private const float StraightFollow = 1f, StraightWithin = 2f, StraightPast = 4f;   // seconds; degrees
-    private static Quaternion _screenStraight = Quaternion.identity;
-    private static Vector2 _screenAside;
-    private static int _screenAsideFrame = -10, _screenAsideCount;
-    private static void FollowScreenAxis(Transform view)
-    {
-        _screenStraight = Quaternion.identity;
-        if (!_device.Thermal || !Active)
-            return;
-        Vector3 axis = view.InverseTransformDirection(-_lensNodes[CentreLensA].forward);
-        Vector2 aside = new Vector2(Mathf.Atan2(axis.x, axis.z), Mathf.Atan2(axis.y, new Vector2(axis.x, axis.z).magnitude)) * Mathf.Rad2Deg;
-        bool follows = _screenAsideFrame >= Time.frameCount - 1;
-        _screenAside = follows ? Vector2.Lerp(_screenAside, aside, 1f - Mathf.Exp(-Time.deltaTime / StraightFollow)) : aside;
-        _screenAsideFrame = Time.frameCount;
-        float Out(float steady) => steady * (1f - Mathf.SmoothStep(0f, 1f, (Mathf.Abs(steady) - StraightWithin) / (StraightPast - StraightWithin)));
-        _screenStraight = Quaternion.AngleAxis(-Out(_screenAside.x), view.up) * Quaternion.AngleAxis(Out(_screenAside.y), view.right);
-        _screenAsideCount = follows ? _screenAsideCount + 1 : 0;
-        if (_screenAsideCount == 240)
-            NewCameraPlugin.Log?.LogInfo($"NVG thermal screen: the goggles look {_screenAside.x:F2} degrees right of and {_screenAside.y:F2} above the view, steadily; {Out(_screenAside.x):F2} and {Out(_screenAside.y):F2} taken out.");
-    }
-
     // For the composite: what is written on the screen, with the goggles on.
     private static void SetThermalMarks(Material composite)
     {
