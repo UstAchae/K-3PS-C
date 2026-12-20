@@ -300,9 +300,10 @@ internal static partial class NightVisionEyepieces
     // 因为角色动的时候头也在动"). So the frame is turned to where the screen stands on the whole, slowly, and reaches
     // past it on each side by a little (AimRoom); only a swing past that takes the frame along. The field is one and
     // the same at each zoom. A walk swung the screen 1.7 degrees up and down, nine in ten, and 2.0.29 left 2.5 for it;
-    // since 2.0.30 the head is balanced with the view (NewCameraSwitch.Balance), and the screen stands still before it.
+    // the more the head is balanced with the view (NewCameraSwitch.Balance), the less the screen swings before it.
     internal static bool ThermalFine = true;
-    private const float AimRoomUp = 0.8f, AimRoomAcross = 0.8f;   // degrees
+    private static float AimRoomUp => Mathf.Lerp(2.5f, 0.8f, NewCameraSwitch.HeadShare);       // degrees
+    private static float AimRoomAcross => Mathf.Lerp(3f, 0.8f, NewCameraSwitch.HeadShare);
     private const float AimSeconds = 2f;                         // how slowly it follows where the screen stands
     private static Vector2 _aim;                                  // degrees across and up of the view seen
     private static int _aimFrame = -10;

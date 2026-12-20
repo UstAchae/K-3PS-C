@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "2.0.30";
+    public const string PluginVersion = "2.0.31";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -367,10 +367,11 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         ConfigEntry<bool> balance = SettingsLayout.Bind(Config, "前庭平衡", "总开关", true,
             new ConfigDescription("像内耳前庭带着眼球那样，镜头位置不动，只把镜头转回玩家想看的方向，抵消走路、跑步时头的晃动。注视点取视线上实际看到的东西的距离；切枪、换弹、打药、翻背包、搜刮、开门等动作时，动画让头转去看手或包的部分会保留。开枪时后坐力给镜头的转动不受影响。开镜（胸口抵肩除外）、架枪、固定武器、翻越、攀爬时不起作用；中键自由看保留。关闭后镜头完全按头部原样晃动。",
                 null, new ConfigurationManagerAttributes { Order = 3 }));
-        ConfigEntry<bool> headWithView = SettingsLayout.Bind(Config, "前庭平衡", "头部跟随", true,
-            new ConfigDescription("头部模型跟着平衡后的视线一起转，头上戴的夜视仪、热成像和头盔在眼前就不再随脚步晃。关：头部模型照原来的动画晃。"));
-        headWithView.SettingChanged += (_, _) => NewCameraSwitch.HeadWithView = headWithView.Value;
-        NewCameraSwitch.HeadWithView = headWithView.Value;
+        ConfigEntry<float> headShare = SettingsLayout.Bind(Config, "前庭平衡", "头部跟随强度", 0.3f,
+            new ConfigDescription("头部模型跟着平衡后的视线转多少，和上面的强度互不影响。0：头照原来的动画晃，头上戴的夜视仪、热成像和头盔在眼前随脚步摆动。1：头完全跟着视线，它们在眼前不动。",
+                new AcceptableValueRange<float>(0f, 1f)));
+        headShare.SettingChanged += (_, _) => NewCameraSwitch.HeadShare = headShare.Value;
+        NewCameraSwitch.HeadShare = headShare.Value;
         ConfigEntry<float> strength = SettingsLayout.Bind(Config, "前庭平衡", "强度", 0.7f,
             new ConfigDescription("左右和上下平衡多少。0 是不平衡（原样），1 是完全平衡。",
                 new AcceptableValueRange<float>(0f, 1f), new ConfigurationManagerAttributes { Order = 2 }));
@@ -753,7 +754,9 @@ internal static class NewCameraSwitch
     // the goggles' eyepieces with every step, and the T-7's picture was drawn after them, which shook it (2.0.28).
     // The eyes stand where they did from the head, so the goggles stay exactly where they are before them.
     // The bones are posed anew each frame, so nothing is put back.
-    internal static bool HeadWithView = true;
+    // HeadShare of that turn (F12): 0 the head as animated, 1 wholly with the view. (2.0.30 had it whole; the user's, the
+    // same day: "感觉又缺少了一下味道…头部跟随前庭平衡的强度也要有自己的强度".)
+    internal static float HeadShare = 0.3f;
     private static Quaternion _headTurn = Quaternion.identity;
     private static int _balanceNotes, _balanceFrames;
     private static float _balanceSum, _balanceMost;
@@ -762,9 +765,9 @@ internal static class NewCameraSwitch
     {
         Quaternion before = _poseRotation;
         _poseRotation = VestibularView.Stabilize(player, _posePosition, _poseRotation);
-        if (!HeadWithView)
+        if (HeadShare <= 0f)
             return;
-        Quaternion turn = _poseRotation * Quaternion.Inverse(before);
+        Quaternion turn = Quaternion.Slerp(Quaternion.identity, _poseRotation * Quaternion.Inverse(before), HeadShare);
         _headTurn = turn;
         PoseFromHead = turn * PoseFromHead;
         _posePosition = head.position + PoseFromHead;
