@@ -15,11 +15,15 @@ namespace EFTNewCamera;
 //  - The screen's shape and field are as they were (50 by 35 degrees, its edges seen with the goggles near the eyes, cut round by
 //    the glasses further out, as the real one's): the user's, the same day. 2.0.8 had the eyes 38 mm nearer; taken out.
 //  - What is written: the stills are too poor to read, and the maker's manual could not be had, so the words are ours:
-//    WHT or BLK for white hot or black hot (the T7 has both, by a button), and the bar, full.
+//    WHT or BLK for white hot or black hot (the T7 has both, by a button), the zoom, and the bar, full.
+//  - The zoom (2.0.15, the user's, 2026-12-20): the T7's own 2x digital one: the middle of the picture drawn out, no finer.
 internal static partial class NightVisionEyepieces
 {
     internal static bool ThermalBlackHot;
     internal static KeyboardShortcut ThermalNextKey = new KeyboardShortcut(KeyCode.RightArrow), ThermalPreviousKey = new KeyboardShortcut(KeyCode.LeftArrow);
+    internal static KeyboardShortcut ThermalZoomInKey = new KeyboardShortcut(KeyCode.UpArrow), ThermalZoomOutKey = new KeyboardShortcut(KeyCode.DownArrow);
+    private const int ScreenZoomMost = 2;
+    private static int _screenZoom = 1;
     internal static System.Action? ThermalPolarityTurned;   // a key pressed: the setting turned over (NewCameraPlugin)
 
     private const float ScreenMiddle = 0.5f, ScreenContrast = 3f, ScreenSpread = 0.16f, ScreenFollow = 0.8f;   // the last in seconds
@@ -33,17 +37,24 @@ internal static partial class NightVisionEyepieces
     private static int _screenLevelNow, _screenFrame = -10;
     private static Texture2D? _screenMarks;
     private static bool _screenMarksBlack, _screenNoted;
+    private static int _screenMarksZoom;
     private static readonly int ScreenAreaId = Shader.PropertyToID("_ScreenArea"), ScreenId = Shader.PropertyToID("_Screen");
     private static readonly int ScreenTintId = Shader.PropertyToID("_ScreenTint"), ScreenEaseId = Shader.PropertyToID("_ScreenEase");
     private static readonly int ScreenLevelId = Shader.PropertyToID("_ScreenLevel"), ScreenMarksId = Shader.PropertyToID("_ScreenMarks");
-    private static readonly int ScreenOnId = Shader.PropertyToID("_ScreenOn");
+    private static readonly int ScreenOnId = Shader.PropertyToID("_ScreenOn"), ScreenZoomId = Shader.PropertyToID("_ScreenZoom");
 
     // Each frame, while the goggles show: the keys, the arrows as the other goggles' modes have them (the user's, 2026-12-20).
     // Not while a menu or the inventory has the cursor. With only two kinds of picture either turns it over. (Not KeyboardShortcut.IsDown, which any other key held, walking, stops.)
     private static void UpdateThermalScreen(bool shown)
     {
-        if (shown && !Cursor.visible && (PressedNow(ThermalNextKey) || PressedNow(ThermalPreviousKey)))
+        if (!shown || Cursor.visible)
+            return;
+        if (PressedNow(ThermalNextKey) || PressedNow(ThermalPreviousKey))
             ThermalPolarityTurned?.Invoke();
+        if (PressedNow(ThermalZoomInKey))
+            _screenZoom = ScreenZoomMost;
+        else if (PressedNow(ThermalZoomOutKey))
+            _screenZoom = 1;
     }
 
     private static bool PressedNow(KeyboardShortcut key)
@@ -161,7 +172,8 @@ internal static partial class NightVisionEyepieces
         composite.SetFloat(ScreenOnId, on ? 1f : 0f);
         if (!on)
             return;
-        if (_screenMarks == null || _screenMarksBlack != ThermalBlackHot)
+        composite.SetFloat(ScreenZoomId, _screenZoom);
+        if (_screenMarks == null || _screenMarksBlack != ThermalBlackHot || _screenMarksZoom != _screenZoom)
             DrawMarks();
         composite.SetTexture(ScreenMarksId, _screenMarks);
     }
@@ -174,6 +186,7 @@ internal static partial class NightVisionEyepieces
             name = "Justachae thermal screen marks", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave,
         };
         _screenMarksBlack = ThermalBlackHot;
+        _screenMarksZoom = _screenZoom;
         var pixels = new Color32[MarksWide * MarksHigh];
         // (Clear of the marks' own colour, so that their edges do not darken as they are sampled between pixels.)
         Color32 yellow = new Color32(255, 236, 120, 255), clear = new Color32(255, 236, 120, 0);
@@ -200,11 +213,23 @@ internal static partial class NightVisionEyepieces
                 new[] { "#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" },
                 new[] { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.." },
             };
-        for (int letter = 0; letter < word.Length; letter++)
-            for (int row = 0; row < 7; row++)
-                for (int column = 0; column < 5; column++)
-                    if (word[letter][row][column] == '#')
-                        Dot(203 + letter * 7 + column, MarksHigh - 11 - row, yellow);
+        void Write(string[][] letters, int left, int top)
+        {
+            for (int letter = 0; letter < letters.Length; letter++)
+                for (int row = 0; row < 7; row++)
+                    for (int column = 0; column < 5; column++)
+                        if (letters[letter][row][column] == '#')
+                            Dot(left + letter * 7 + column, top - row, yellow);
+        }
+        Write(word, 203, MarksHigh - 11);
+        // Under it, level with its right end: how many times the picture is drawn out.
+        Write(new[]
+        {
+            new[] { ".....", ".....", "#...#", ".#.#.", "..#..", ".#.#.", "#...#" },
+            _screenZoom > 1
+                ? new[] { ".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####" }
+                : new[] { "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###." },
+        }, 210, MarksHigh - 22);
         // Bottom right: the bar, green over yellow.
         for (int x = 197; x < 228; x++)
             for (int y = 8; y < 14; y++)

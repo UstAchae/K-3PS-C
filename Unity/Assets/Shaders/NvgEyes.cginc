@@ -67,6 +67,14 @@ float3 onScreen (float3 picture, float3 ray, float3 axis) {
  return lerp(dot(picture, float3(0.3, 0.6, 0.1)) * float3(0.02, 0.08, 1), picture, inner);
 }
 
+// The screen's digital zoom: what lies about its axis drawn out _ScreenZoom times, the screen itself as large as before.
+float _ScreenZoom;
+float3 zoomed (float3 ray, float3 axis) {
+ float along = dot(ray, axis);
+ if (_ScreenOn < 0.5 || _ScreenZoom <= 1 || _TubeRect.x <= 0 || along <= 1e-4) return ray;
+ return normalize(axis + (ray / along - axis) / _ScreenZoom);
+}
+
 // What is written on the screens. Each eyepiece has its own, and both are laid over the whole of what that eye's glass
 // covers, not over its half of the frame alone: with the goggles further out each stands in the middle of its own glass
 // (_ScreenMark: xy that middle on the screen, z how far it is kept to), brought near the two go into one.
@@ -130,10 +138,10 @@ void eyeSide (float2 uv, bool right, out float4 eye, out float4 light, out float
  float4 through = open * _TubePower * lerp(1, 0.35 + 0.9 * blotches(uv), _TubeMottle);
  float strength = right ? _EyePos1.w : _EyePos0.w;
  float3 picture = 0;
- if (through.x > 0) picture += through.x * onScreen(nightVision(through_eyepiece(ray, _TubeAxis0, strength), _TubeFused.x), ray, _TubeAxis0.xyz);
- if (through.y > 0) picture += through.y * onScreen(nightVision(through_eyepiece(ray, _TubeAxis1, strength), _TubeFused.y), ray, _TubeAxis1.xyz);
- if (through.z > 0) picture += through.z * onScreen(nightVision(through_eyepiece(ray, _TubeAxis2, strength), _TubeFused.z), ray, _TubeAxis2.xyz);
- if (through.w > 0) picture += through.w * onScreen(nightVision(through_eyepiece(ray, _TubeAxis3, strength), _TubeFused.w), ray, _TubeAxis3.xyz);
+ if (through.x > 0) picture += through.x * onScreen(nightVision(zoomed(through_eyepiece(ray, _TubeAxis0, strength), _TubeAxis0.xyz), _TubeFused.x), ray, _TubeAxis0.xyz);
+ if (through.y > 0) picture += through.y * onScreen(nightVision(zoomed(through_eyepiece(ray, _TubeAxis1, strength), _TubeAxis1.xyz), _TubeFused.y), ray, _TubeAxis1.xyz);
+ if (through.z > 0) picture += through.z * onScreen(nightVision(zoomed(through_eyepiece(ray, _TubeAxis2, strength), _TubeAxis2.xyz), _TubeFused.z), ray, _TubeAxis2.xyz);
+ if (through.w > 0) picture += through.w * onScreen(nightVision(zoomed(through_eyepiece(ray, _TubeAxis3, strength), _TubeAxis3.xyz), _TubeFused.w), ray, _TubeAxis3.xyz);
  light = float4(picture / max(dot(open, 1), 1), saturate(dot(open, 1)));
  float4 glass = right ? tex2D(_RightGlass, local) : tex2D(_LeftGlass, local);
  cover = smoothstep(0, 0.02, glass.r);

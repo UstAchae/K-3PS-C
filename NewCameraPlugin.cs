@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "2.0.14";
+    public const string PluginVersion = "2.0.15";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -224,6 +224,16 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         ConfigEntry<KeyboardShortcut> thermalPrevious = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 上一个模式", new KeyboardShortcut(KeyCode.LeftArrow),
             new ConfigDescription("同上。只有白热和黑热两种画面，所以两个键效果一样。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
+        ConfigEntry<KeyboardShortcut> thermalZoomIn = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 放大", new KeyboardShortcut(KeyCode.UpArrow),
+            new ConfigDescription("T-7 翻下并打开时，按一下画面放大到 2 倍（数码放大：只把中间拉大，不会更清楚）。右上角显示当前倍率。",
+                null, new ConfigurationManagerAttributes { Order = 0 }));
+        ConfigEntry<KeyboardShortcut> thermalZoomOut = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 缩小", new KeyboardShortcut(KeyCode.DownArrow),
+            new ConfigDescription("按一下回到 1 倍。",
+                null, new ConfigurationManagerAttributes { Order = 0 }));
+        thermalZoomIn.SettingChanged += (_, _) => NightVisionEyepieces.ThermalZoomInKey = thermalZoomIn.Value;
+        thermalZoomOut.SettingChanged += (_, _) => NightVisionEyepieces.ThermalZoomOutKey = thermalZoomOut.Value;
+        NightVisionEyepieces.ThermalZoomInKey = thermalZoomIn.Value;
+        NightVisionEyepieces.ThermalZoomOutKey = thermalZoomOut.Value;
         polarity.SettingChanged += (_, _) => NightVisionEyepieces.ThermalBlackHot = polarity.Value == "黑热";
         thermalNext.SettingChanged += (_, _) => NightVisionEyepieces.ThermalNextKey = thermalNext.Value;
         thermalPrevious.SettingChanged += (_, _) => NightVisionEyepieces.ThermalPreviousKey = thermalPrevious.Value;
