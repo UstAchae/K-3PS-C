@@ -298,10 +298,11 @@ internal static partial class NightVisionEyepieces
     // 105 s of the user's recording. 2.0.28, the frame turned with the screen: seen still, the world lagged behind each
     // nod of the head, 0.54 px for each px a frame of it, against 0.02 and 0.2 in the two versions before ("角色移动的时候会抖，
     // 因为角色动的时候头也在动"). So the frame is turned to where the screen stands on the whole, slowly, and reaches
-    // past it on each side by what a walk swings it (AimRoom; their recordings: nine in ten within 1.7 degrees up and
-    // down); only a swing past that takes the frame along. The field is one and the same at each zoom.
+    // past it on each side by a little (AimRoom); only a swing past that takes the frame along. The field is one and
+    // the same at each zoom. A walk swung the screen 1.7 degrees up and down, nine in ten, and 2.0.29 left 2.5 for it;
+    // since 2.0.30 the head is balanced with the view (NewCameraSwitch.Balance), and the screen stands still before it.
     internal static bool ThermalFine = true;
-    private const float AimRoomUp = 2.5f, AimRoomAcross = 3f;   // degrees
+    private const float AimRoomUp = 0.8f, AimRoomAcross = 0.8f;   // degrees
     private const float AimSeconds = 2f;                         // how slowly it follows where the screen stands
     private static Vector2 _aim;                                  // degrees across and up of the view seen
     private static int _aimFrame = -10;

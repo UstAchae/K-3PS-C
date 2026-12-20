@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "2.0.29";
+    public const string PluginVersion = "2.0.30";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -367,6 +367,10 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         ConfigEntry<bool> balance = SettingsLayout.Bind(Config, "前庭平衡", "总开关", true,
             new ConfigDescription("像内耳前庭带着眼球那样，镜头位置不动，只把镜头转回玩家想看的方向，抵消走路、跑步时头的晃动。注视点取视线上实际看到的东西的距离；切枪、换弹、打药、翻背包、搜刮、开门等动作时，动画让头转去看手或包的部分会保留。开枪时后坐力给镜头的转动不受影响。开镜（胸口抵肩除外）、架枪、固定武器、翻越、攀爬时不起作用；中键自由看保留。关闭后镜头完全按头部原样晃动。",
                 null, new ConfigurationManagerAttributes { Order = 3 }));
+        ConfigEntry<bool> headWithView = SettingsLayout.Bind(Config, "前庭平衡", "头部跟随", true,
+            new ConfigDescription("头部模型跟着平衡后的视线一起转，头上戴的夜视仪、热成像和头盔在眼前就不再随脚步晃。关：头部模型照原来的动画晃。"));
+        headWithView.SettingChanged += (_, _) => NewCameraSwitch.HeadWithView = headWithView.Value;
+        NewCameraSwitch.HeadWithView = headWithView.Value;
         ConfigEntry<float> strength = SettingsLayout.Bind(Config, "前庭平衡", "强度", 0.7f,
             new ConfigDescription("左右和上下平衡多少。0 是不平衡（原样），1 是完全平衡。",
                 new AcceptableValueRange<float>(0f, 1f), new ConfigurationManagerAttributes { Order = 2 }));
@@ -743,6 +747,40 @@ internal static class NewCameraSwitch
 
     // Where the camera was put from the head this frame (along the world's axes), as it was worked out, not as the
     // difference of the two places in the world: far out in a map those are rounded to tens of micrometres.
+    // The view balanced (VestibularView.cs), and the head with it: turned by just as much as the view was, about its own
+    // joint, the eyes with it (the user's, 2026-12-20: "可以让头部模型一直与前庭平衡对齐"; as the neck's own reflex does, the
+    // vestibulocollic one). The head left to the animation, what is worn on it swung before a view that stood still:
+    // the goggles' eyepieces with every step, and the T-7's picture was drawn after them, which shook it (2.0.28).
+    // The eyes stand where they did from the head, so the goggles stay exactly where they are before them.
+    // The bones are posed anew each frame, so nothing is put back.
+    internal static bool HeadWithView = true;
+    private static Quaternion _headTurn = Quaternion.identity;
+    private static int _balanceNotes, _balanceFrames;
+    private static float _balanceSum, _balanceMost;
+
+    private static void Balance(Player player, Transform head)
+    {
+        Quaternion before = _poseRotation;
+        _poseRotation = VestibularView.Stabilize(player, _posePosition, _poseRotation);
+        if (!HeadWithView)
+            return;
+        Quaternion turn = _poseRotation * Quaternion.Inverse(before);
+        _headTurn = turn;
+        PoseFromHead = turn * PoseFromHead;
+        _posePosition = head.position + PoseFromHead;
+        if (_balanceNotes >= 3)
+            return;
+        float degrees = Quaternion.Angle(Quaternion.identity, turn);
+        _balanceSum += degrees;
+        _balanceMost = Mathf.Max(_balanceMost, degrees);
+        if (++_balanceFrames < 1800)
+            return;
+        _balanceNotes++;
+        NewCameraPlugin.Log?.LogInfo($"Head: turned with the balanced view over 1800 frames, {_balanceSum / _balanceFrames:F1} degrees on average, {_balanceMost:F1} at most.");
+        _balanceFrames = 0;
+        _balanceSum = _balanceMost = 0f;
+    }
+
     internal static Transform? PoseHead;
     internal static Vector3 PoseFromHead;
 
@@ -892,17 +930,19 @@ internal static class NewCameraSwitch
                 // So too another mod's stance held as an aim (HandsOffset.SetHeld): placed before the view was balanced,
                 // the gun kept the head's walking bob against the view (1.9.6: 28 degrees of pitch, once a stride).
                 bool balancedFirst = ChestStance.Active || AimArms.HeldStance(player);
+                _headTurn = Quaternion.identity;
                 if (balancedFirst)
-                    _poseRotation = VestibularView.Stabilize(player, _posePosition, _poseRotation);
+                    Balance(player, head);
                 AimArms.AlignToCamera(player, _posePosition, _poseRotation);
                 if (AimArms.TrackMountedSight(player))
                 {
                     _poseRotation = CameraDirection.Resolve(head.rotation);
                     _posePosition = CameraPosition.Resolve(head.position, _poseRotation);
                     PoseFromHead = CameraPosition.Offset(_poseRotation);
+                    _headTurn = Quaternion.identity;
                 }
                 if (!balancedFirst)
-                    _poseRotation = VestibularView.Stabilize(player, _posePosition, _poseRotation);
+                    Balance(player, head);
                 // The recoil on the view, in the order the game's first-person camera takes it (LerpCamera): its turn
                 // after the gun's flip (aimed), the camera recoil, then what Recoil Rework adds there when it is working.
                 _poseRotation = AimArms.FollowGun(player, _poseRotation);
@@ -917,6 +957,7 @@ internal static class NewCameraSwitch
                 // own turn it went with the head's sway while walking and jumping, against the view on screen).
                 KnifeSwing.Apply(player, _posePosition, _poseRotation, CameraDirection.Resolve(head.rotation));
                 PoseHead = head;
+                head.rotation = _headTurn * head.rotation;
                 AimArms.LiftHead(head);
                 _poseFrame = Time.frameCount;
             }
