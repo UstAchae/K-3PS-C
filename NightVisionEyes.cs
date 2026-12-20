@@ -229,8 +229,12 @@ internal static partial class NightVisionEyepieces
         // later in the frame: FusionField; from then on the last frame's stands till this frame's replaces it.)
         _fusionCone = new Vector3(uv.x, uv.y, radius);
         _clipTube = tube;
-        _clipShare = Mathf.Clamp01(fieldDegrees / Mathf.Max(_device.FieldDegrees, 1f));
-        _clipHostCone = 0.5f * Mathf.Tan(_device.FieldDegrees * 0.5f * Mathf.Deg2Rad) * projection.m11;
+        // (The field of the one tube it hangs before, 40 degrees on every goggle it fits: the GPNVG-18's entry is wider, 60,
+        // and its circle came out a half of the glass where the PVS-14's and the PVS-31A's is three quarters, 12 percent
+        // smaller on the screen; the user's, 2026-12-20.)
+        float tubeField = Mathf.Clamp(_device.FieldDegrees, 1f, ClipOnTubeField);
+        _clipShare = Mathf.Clamp01(fieldDegrees / tubeField);
+        _clipHostCone = 0.5f * Mathf.Tan(tubeField * 0.5f * Mathf.Deg2Rad) * projection.m11;
         if (_fusionFieldFrame != Time.frameCount - 1 || _fusionFieldOf != name)
             Interop.EyepieceFusion.FieldInMainUv = new Vector4(uv.x, uv.y, radius, camera.aspect);
         Interop.EyepieceFusion.Deployed = _flip;
@@ -248,6 +252,7 @@ internal static partial class NightVisionEyepieces
         return true;
     }
     private static string? _clipOnNoted, _clipOnNotedOn;
+    private const float ClipOnTubeField = 40f;   // degrees
     private static int _clipTube;       // the tube the clip-on hangs before
     private static float _clipShare;    // its field as a share of the tube's
     private static float _clipHostCone; // the tube's own field's radius on the screen (of the height)
