@@ -315,7 +315,7 @@ internal static partial class NightVisionEyepieces
                 ConeAxes[k] = Vector4.zero;
                 continue;
             }
-            Vector3 a = toView.MultiplyVector(-node.forward).normalized;
+            Vector3 a = toView.MultiplyVector(FieldAxis(k)).normalized;
             ConeAxes[k] = new Vector4(a.x, a.y, -a.z, 1f);
         }
         defocus.SetVectorArray(ConeAxisId, ConeAxes);

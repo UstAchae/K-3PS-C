@@ -229,7 +229,7 @@ internal static partial class NightVisionEyepieces
         // later in the frame: FusionField; from then on the last frame's stands till this frame's replaces it.)
         _fusionCone = new Vector3(uv.x, uv.y, radius);
         _clipTube = tube;
-        // (The field of the one tube it hangs before, 40 degrees on every goggle it fits: the GPNVG-18's entry is wider, 60,
+        // (The field of the one tube it hangs before, 40 degrees on every goggle it fits: the GPNVG-18's entry was 60 until 2.0.46,
         // and its circle came out a half of the glass where the PVS-14's and the PVS-31A's is three quarters, 12 percent
         // smaller on the screen; the user's, 2026-12-20.)
         float tubeField = Mathf.Clamp(_device.FieldDegrees, 1f, ClipOnTubeField);
@@ -313,6 +313,17 @@ internal static partial class NightVisionEyepieces
         }
     }
 
+    // Where a tube looks (world): along its glass's axis, or, on a device that says how far its side tubes look outward,
+    // that far from the centre tube beside it, in the plane the two glasses' axes make.
+    private static Vector3 FieldAxis(int tube)
+    {
+        Vector3 axis = -_lensNodes[tube].forward;
+        if (_device.SideDegrees <= 0f || (tube & 1) == 0)
+            return axis;
+        Vector3 centre = -_lensNodes[tube - 1].forward;
+        return Quaternion.AngleAxis(_device.SideDegrees, Vector3.Cross(centre, axis)) * centre;
+    }
+
     // Just before the main camera renders, when its pose for the frame is final: each eye, moved apart as far as the
     // device has flipped down; or, with one camera, the lens map from the main camera (only once the filter is on).
     internal static void OnCameraPreRender(Camera camera)
@@ -326,7 +337,7 @@ internal static partial class NightVisionEyepieces
         Vector3 position = camera.transform.position;
         binocular.SetMatrix(NightVisionVpId, camera.nonJitteredProjectionMatrix * camera.worldToCameraMatrix);
         for (int i = 0; i < TubeAxisIds.Length; i++)
-            binocular.SetVector(TubeAxisIds[i], -_lensNodes[i].forward);
+            binocular.SetVector(TubeAxisIds[i], FieldAxis(i));
         float half = _device.FieldDegrees * 0.5f;
         binocular.SetVector(TubeFieldId, new Vector4(Mathf.Cos((half + TubeFieldFade) * Mathf.Deg2Rad), Mathf.Cos(half * Mathf.Deg2Rad), 0f, 0f));
         // (A screen's field: a rectangle, level with the camera; NvgEyes.cginc, tubeField.)

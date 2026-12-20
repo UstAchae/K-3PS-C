@@ -78,6 +78,7 @@ internal static partial class NightVisionEyepieces
         // A screen behind the eyepieces, not a tube's cone: its field's width and height in degrees (zero: the cone below).
         internal Vector2 FieldRect;
         internal float FieldDegrees = 60f;         // the tubes' whole field (each eyepiece shows this cone about its axis; EyepieceFusion.FieldInMainUv)
+        internal float SideDegrees;                // how far outward the side tubes (1, 3) look from their centre ones (0, 2); zero: as their glasses stand
         // Eyecups that come off (an item of their own in a slot under the device's node, CupSlot): their root's name starts
         // with CupNode. A device with CupNode set is this entry only while its cups are on (CupOff false) or off (true).
         internal string CupSlot = "", CupNode = "";
@@ -175,7 +176,9 @@ internal static partial class NightVisionEyepieces
         // eyecup's floor sits 0.53 mm left of the right one's mirror image.
         new Device
         {
-            Node = "nvg_l3_gpnvg-18_anvis_LOD0",
+            // 40 degrees to a tube and 97 to the four, as the real one (the user's, 2026-12-20): the side tubes look 28.5
+            // outward, where the model's eyecups bend 26.5. Their glasses stay as the model has them.
+            Node = "nvg_l3_gpnvg-18_anvis_LOD0", FieldDegrees = 40f, SideDegrees = 28.5f,
             Tubes = new[]
             {
                 new Tube { Centre = new Vector3(0.02695f, 0.04766f, -0.07570f), Normal = new Vector3(0.0013f, 1f, -0.0043f), Lens = new Vector3(0.02718f, 0.03956f, -0.07568f), LensRadius = 0.01861f },
