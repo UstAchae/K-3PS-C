@@ -1,4 +1,6 @@
 using System.Reflection;
+using Comfort.Common;
+using EFT;
 using EFT.CameraControl;
 using EFT.InventoryLogic;
 using EFT.Visual;
@@ -557,21 +559,7 @@ internal static partial class NightVisionEyepieces
         if (camera.TryGetComponent(out PostProcessLayer ownLayer) && ownLayer.antialiasingMode != PostProcessLayer.Antialiasing.None)
             ownLayer.antialiasingMode = PostProcessLayer.Antialiasing.None;
         HoldMotionBlur(camera);
-        // The glass of the red dot being aimed: the game takes it out of every camera's scene and lays it on the main
-        // camera's frame afterwards, but leaves it in the scene while its own goggles are on (SSAAPropagator.SetThermalVisionOn),
-        // where the heat shows it solid. The main camera's thermal is held off here, so it was out, and the room was seen
-        // through the sight (the user's, 2026-12-20: "发现能看到后面...原版的热成像是看不到的"). In the scene for this render.
-        Renderer? glass = ssaa != null ? ssaa.GetCollimatorRenderer() : null;
-        bool glassOut = glass != null && glass.forceRenderingOff;
-        if (glassOut)
-        {
-            glass!.forceRenderingOff = false;
-            if (!_glassNoted)
-            {
-                _glassNoted = true;
-                NewCameraPlugin.Log?.LogInfo($"NVG thermal: the aimed sight's glass ({glass.name}) put back in our thermal camera's scene, solid as the game's goggles have it.");
-            }
-        }
+        ShowSightGlass(ssaa);
         try
         {
             camera.Render();
@@ -582,12 +570,65 @@ internal static partial class NightVisionEyepieces
         }
         finally
         {
-            if (glassOut)
-                glass!.forceRenderingOff = true;
+            HideSightGlass();
             camera.ResetProjectionMatrix();
             camera.targetTexture = null;
             GiveMotionBlurBack();
         }
+    }
+
+    // The glass of a red dot: under the goggles the game's shader (CW FX/Collimator) draws it black and opaque, so a sight
+    // cannot be seen through. But the game takes the aimed one out of every camera's scene (forceRenderingOff) to lay it
+    // on the main camera's frame itself, and puts it back only while its own goggles are on (SSAAPropagator.
+    // SetThermalVisionOn), which are held off here: the room was seen through the sight (the user's, 2026-12-20). In the
+    // scene for our render alone. Asked of SSAAPropagator, which hides it: SSAA's own note of it (2.0.21) is emptied
+    // when the gun is put away (DisableCollimatorRenderer) while the glass stays hidden.
+    private static readonly AccessTools.FieldRef<SSAAPropagator, Renderer> HiddenGlass =
+        AccessTools.FieldRefAccess<SSAAPropagator, Renderer>("_collimatorRenderer");
+    private static readonly System.Collections.Generic.List<Renderer> _glassShown = new System.Collections.Generic.List<Renderer>(4);
+    private static Renderer? _glassNoted;
+
+    private static void ShowSightGlass(SSAA? ssaa)
+    {
+        _glassShown.Clear();
+        Renderer? held = ssaa != null && ssaa.TryGetComponent(out SSAAPropagator stage) ? HiddenGlass(stage) : null;
+        ShowGlass(held);
+        ScopePrefabCache? cache = Scopes.Current(Singleton<GameWorld>.Instance?.MainPlayer?.ProceduralWeaponAnimation)?.ScopePrefabCache;
+        if (cache == null || !cache.HasCollimators)
+            return;
+        for (int i = 0; i < cache.ModesCount; i++)
+        {
+            CollimatorSight? sight = cache.GetScopeModeInfo(i).CollimatorSight;
+            Renderer? glass = sight != null ? sight.CollimatorMeshRenderer : null;
+            if (glass == null)
+                continue;
+            bool hidden = glass.forceRenderingOff;
+            ShowGlass(glass);
+            if (_glassNoted != glass && sight!.isActiveAndEnabled)
+            {
+                _glassNoted = glass;
+                Material? material = glass.sharedMaterial;
+                NewCameraPlugin.Log?.LogInfo($"NVG thermal: the sight's glass {glass.name} on {cache.name}: hidden by the game {hidden || _glassShown.Contains(glass)}, held by its last stage {held == glass}, by its first {(ssaa != null ? ssaa.GetCollimatorRenderer() : null) == glass}, enabled {glass.enabled}, shader {(material != null ? material.shader.name : "none")}; in our thermal camera's scene.");
+            }
+        }
+    }
+
+    private static void ShowGlass(Renderer? glass)
+    {
+        if (glass == null || !glass.forceRenderingOff)
+            return;
+        glass.forceRenderingOff = false;
+        _glassShown.Add(glass);
+    }
+
+    private static void HideSightGlass()
+    {
+        foreach (Renderer glass in _glassShown)
+        {
+            if (glass != null)
+                glass.forceRenderingOff = true;
+        }
+        _glassShown.Clear();
     }
 
     // No post-processing motion blur on this camera's picture: it is rendered out of turn, from a place set by hand,
@@ -596,7 +637,7 @@ internal static partial class NightVisionEyepieces
     // volumes this camera's layer takes, for this render only; the main camera's frame keeps it.
     private static readonly System.Collections.Generic.List<PostProcessVolume> _thermalVolumes = new System.Collections.Generic.List<PostProcessVolume>();
     private static readonly System.Collections.Generic.List<MotionBlur> _motionBlurHeld = new System.Collections.Generic.List<MotionBlur>();
-    private static bool _motionBlurNoted, _glassNoted;
+    private static bool _motionBlurNoted;
 
     private static void HoldMotionBlur(Camera camera)
     {
