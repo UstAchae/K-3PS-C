@@ -26,12 +26,9 @@ internal static partial class NightVisionEyepieces
     private static readonly int HousingTexId = Shader.PropertyToID("_HousingTex"), HousingBumpId = Shader.PropertyToID("_HousingBump"),
         HousingColorId = Shader.PropertyToID("_HousingColor"), HousingTileId = Shader.PropertyToID("_HousingTile"),
         HousingUpId = Shader.PropertyToID("_HousingUp"), HousingBackId = Shader.PropertyToID("_HousingBack"),
-        HousingLightId = Shader.PropertyToID("_HousingLight"), HousingShapeId = Shader.PropertyToID("_HousingShape"),
-        HousingRadii0Id = Shader.PropertyToID("_HousingRadii0"), HousingRadii1Id = Shader.PropertyToID("_HousingRadii1"),
+        HousingLightId = Shader.PropertyToID("_HousingLight"),
         HousingBlurId = Shader.PropertyToID("_HousingBlur"), HousingDrawnId = Shader.PropertyToID("_HousingDrawn"), HousingAcrossId = Shader.PropertyToID("_HousingAcross"),
         ItsTexId = Shader.PropertyToID("_MainTex"), ItsBumpId = Shader.PropertyToID("_BumpMap"), ItsColorId = Shader.PropertyToID("_Color");
-    private static readonly int[] HousingCupIds = { Shader.PropertyToID("_HousingCup0"), Shader.PropertyToID("_HousingCup1") },
-        HousingAxisIds = { Shader.PropertyToID("_HousingAxis0"), Shader.PropertyToID("_HousingAxis1") };
 
     private static void DrawHousing(Material binocular, Vector3 position, Quaternion seen, Vector3 leftShift, Vector3 rightShift, Matrix4x4 turned, Matrix4x4 projection, int width, int height)
     {
@@ -43,23 +40,12 @@ internal static partial class NightVisionEyepieces
         CommandBuffer buffer = _housingBuffer;
         buffer.Clear();
         int across = Mathf.Max((int)(width * HousingScale), 8), down = Mathf.Max((int)(height * HousingScale), 8);
-        float scale = _body!.lossyScale.x;
         buffer.SetGlobalVector(HousingUpId, seen * Vector3.up);
         buffer.SetGlobalVector(HousingBackId, seen * Vector3.back);
         buffer.SetGlobalVector(HousingLightId, HousingLight);
-        buffer.SetGlobalVector(HousingShapeId, new Vector4(_device.FloorDepth * scale, _device.CupHeight * scale, 0.001f * scale, 0f));
-        buffer.SetGlobalVector(HousingRadii0Id, _device.CupRadii0 * scale);
-        buffer.SetGlobalVector(HousingRadii1Id, _device.CupRadii1 * scale);
         for (int half = 0; half < 2; half++)
         {
             Vector3 shift = half == 0 ? leftShift : rightShift;
-            for (int cup = 0; cup < 2; cup++)
-            {
-                Transform lens = _lensRest[cup == 0 ? CentreLensA : CentreLensB];
-                Vector3 place = (Vector3)FromCamera(lens, position).GetColumn(3) - shift;
-                buffer.SetGlobalVector(HousingCupIds[cup], new Vector4(place.x, place.y, place.z, 1f));
-                buffer.SetGlobalVector(HousingAxisIds[cup], lens.forward);
-            }
             RenderTexture housing = Target(_housings, half, across, down, 0, RenderTextureFormat.ARGB32, "Justachae NVG housing");
             buffer.GetTemporaryRT(HousingDrawnId, across, down, 24, FilterMode.Bilinear, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default, 4);
             buffer.SetRenderTarget(HousingDrawnId);
