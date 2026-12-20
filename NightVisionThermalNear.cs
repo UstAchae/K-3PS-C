@@ -8,9 +8,10 @@ namespace EFTNewCamera;
 // lens at f/1; a night-vision tube's objective has 22.5), so half a metre off a disc is a degree across, at five metres a
 // tenth: under a pixel of its sensor. It is not the tubes' defocus (NightVisionDefocus.cs): that goes by the main camera's
 // depth, which has no scene in it while the surroundings are dark (SkipMainScene); this by the thermal camera's own.
-// On the goggles' picture before its display (NvgThermalScreen.shader, passes 3 to 6). F12 近处虚化 is for both.
+// On the goggles' picture before its display (NvgThermalScreen.shader, passes 3 to 6).
 internal static partial class NightVisionEyepieces
 {
+    internal static bool ThermalNearBlurOn = true;    // F12 T-7 近处虚化 (its own switch, the user's, 2026-12-20)
     private const float ThermalAperture = 0.0085f;   // m
     private const float ThermalNearMost = 2f;        // degrees: what a disc's radius eases toward, nearer and nearer
     private const float ThermalNearTexels = 7f;      // that, in texels of the grid it is spread on (the shader's reach)
@@ -41,7 +42,7 @@ internal static partial class NightVisionEyepieces
     // In our thermal camera's buffer, while its depth is there.
     private static void DrawThermalNear(CommandBuffer buffer, Camera main, int width, int height)
     {
-        if (!NearBlurOn || _thermalScreenShader == null || _body == null)
+        if (!ThermalNearBlurOn || _thermalScreenShader == null || _body == null)
         {
             ReleaseThermalNear();
             return;
@@ -61,7 +62,7 @@ internal static partial class NightVisionEyepieces
     // The picture as the lens gives it, into a temporary; null when it is left as it is.
     private static RenderTexture? ThermalNearBlur(Component camera, Texture picture)
     {
-        if (!NearBlurOn || _body == null || !camera.TryGetComponent(out Camera view))
+        if (!ThermalNearBlurOn || _body == null || !camera.TryGetComponent(out Camera view))
             return null;
         RenderTexture? radii = _thermalNear, made = null;
         Vector2 jitter = _thermalNearJitter;

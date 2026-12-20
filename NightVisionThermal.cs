@@ -201,6 +201,10 @@ internal static partial class NightVisionEyepieces
     // it is black the main camera draws no scene, as 2.0.6 had it: the device and its light are this mod's own drawing on it
     // and go on. A key held, or the goggles off, and the scene is drawn again at once and comes up over AroundComes.
     private const float AroundSeconds = 15f, AroundGoes = 4f, AroundComes = 0.5f;
+    internal static bool ThermalAroundGoes = true;   // F12 T-7 周围自动变黑
+    // For the stutter record (StutterLog.cs).
+    internal static bool ThermalGogglesOn => Active && _device.Thermal;
+    internal static float AroundGone => _aroundGone;
     private static float _aroundGone, _mountTouched = -1000f;   // 0 the room seen, 1 black; when a key was last held
     private static bool _wasAlone;
 
@@ -209,7 +213,7 @@ internal static partial class NightVisionEyepieces
         if (alone && !_wasAlone)
             TouchMount();
         _wasAlone = alone;
-        bool goes = alone && Time.time - _mountTouched >= AroundSeconds;
+        bool goes = ThermalAroundGoes && alone && Time.time - _mountTouched >= AroundSeconds;
         _aroundGone = Mathf.MoveTowards(_aroundGone, goes ? 1f : 0f, Time.deltaTime / (goes ? AroundGoes : AroundComes));
     }
 

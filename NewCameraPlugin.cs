@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "2.0.17";
+    public const string PluginVersion = "2.0.18";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -193,7 +193,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         leadKey.SettingChanged += (_, _) => TwoEyes.LeadKey = leadKey.Value;
         TwoEyes.LeadKey = leadKey.Value;
         ConfigEntry<bool> nearBlur = SettingsLayout.Bind(Config, "头戴式成像装备", "近处虚化", true,
-            new ConfigDescription("夜视仪的物镜对焦在远处，近处的手、枪和机瞄是虚的，越近越虚，几米外是清楚的，和真实夜视仪的物镜一样。原版夜视和 Borkel's Realistic NVGs 的画面都会这样；T-7 热成像的镜头口径小，近处虚得轻一些。关掉后目镜里近处也是清楚的。",
+            new ConfigDescription("夜视仪的物镜对焦在远处，近处的手、枪和机瞄是虚的，越近越虚，几米外是清楚的，和真实夜视仪的物镜一样。原版夜视和 Borkel's Realistic NVGs 的画面都会这样，热成像不受影响（T-7 有自己的开关）。关掉后目镜里近处也是清楚的。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
         ConfigEntry<float> eyeNear = SettingsLayout.Bind(Config, "头戴式成像装备", "双眼近裁剪面（米）", 0.00001f,
             new ConfigDescription("夜视仪翻下时镜片里成像的近裁剪面：离眼睛比这更近的不算。太大时眼睛贴近目镜，那一侧的镜片就不成像；可以调到最小。眼睛画夜视仪外壳时最小按 0.5 毫米算（更近时灯光和阴影不稳，外壳会闪）。和「镜头位置」里主镜头的近裁剪面互不影响。",
@@ -211,10 +211,20 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         NightVisionEyepieces.GameLensGain = gameLensGain.Value;
         NightVisionEyepieces.GameLensCompress = gameLensCompress.Value;
         ConfigEntry<bool> thermalThroughMain = SettingsLayout.Bind(Config, "头戴式成像装备", "热成像护目镜优化", false,
-            new ConfigDescription("关：T-7 翻下后，目镜里是热成像，目镜以外能看到周围的景象；支架约 15 秒没有调整，周围会渐渐变黑，只留设备外壳，帧数随之变高，一调支架就恢复。开：只画热成像，目镜以外是黑的；画面更清晰，帧数更高。",
+            new ConfigDescription("关：T-7 翻下后，目镜里是热成像，目镜以外能看到周围的景象；周围还会不会自动变黑，见「T-7 周围自动变黑」。开：只画热成像，目镜以外是黑的；画面更清晰，帧数更高。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
         thermalThroughMain.SettingChanged += (_, _) => NightVisionEyepieces.ThermalThroughMain = thermalThroughMain.Value;
         NightVisionEyepieces.ThermalThroughMain = thermalThroughMain.Value;
+        ConfigEntry<bool> thermalNearBlur = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 近处虚化", true,
+            new ConfigDescription("T-7 的镜头对焦在远处，近处的手、枪和机瞄是虚的，比夜视仪轻，2 米外基本清楚。关掉后近处也是清楚的。",
+                null, new ConfigurationManagerAttributes { Order = 0 }));
+        thermalNearBlur.SettingChanged += (_, _) => NightVisionEyepieces.ThermalNearBlurOn = thermalNearBlur.Value;
+        NightVisionEyepieces.ThermalNearBlurOn = thermalNearBlur.Value;
+        ConfigEntry<bool> thermalAround = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 周围自动变黑", true,
+            new ConfigDescription("T-7 的支架约 15 秒没有调整，目镜以外的景象渐渐变黑，只留设备外壳和光照，帧数更高；一调支架就恢复。关掉后周围一直看得到。「热成像护目镜优化」打开时，周围本来就是黑的，这一项不起作用。",
+                null, new ConfigurationManagerAttributes { Order = 0 }));
+        thermalAround.SettingChanged += (_, _) => NightVisionEyepieces.ThermalAroundGoes = thermalAround.Value;
+        NightVisionEyepieces.ThermalAroundGoes = thermalAround.Value;
         ConfigEntry<string> polarity = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 画面", "白热",
             new ConfigDescription("T-7 目镜里的画面：白热是越热越亮，黑热是越热越暗。也可以用下面的快捷键切换。",
                 new AcceptableValueList<string>("白热", "黑热"), new ConfigurationManagerAttributes { Order = 0 }));
@@ -696,6 +706,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         TwoEyes.Update();
         AdjustAimDistance();
         DovetailSlots.Update();
+        StutterLog.Update();
     }
 
     private void LateUpdate()
