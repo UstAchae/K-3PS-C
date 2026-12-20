@@ -197,7 +197,8 @@ internal static partial class NightVisionEyepieces
         // centre tube's (the first here), laid in by K-FPANO's client once that registers for this device (EyepieceFusion).
         new Device
         {
-            Node = "nvg_fpano_LOD0", Fusion = true, FusionTubes = new[] { 0 },
+            // 40 degrees to a tube and 97 to the four, as the real one and the GPNVG-18 (the user's, 2026-12-20).
+            Node = "nvg_fpano_LOD0", FieldDegrees = 40f, SideDegrees = 28.5f, Fusion = true, FusionTubes = new[] { 0 },
             Tubes = new[]
             {
                 new Tube { Centre = new Vector3(0.03025f, 0.0505f, -0.07555f), Normal = Vector3.up, Lens = new Vector3(0.03025f, 0.0340f, -0.07555f), LensRadius = 0.01585f },

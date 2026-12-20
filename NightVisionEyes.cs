@@ -723,8 +723,9 @@ internal static partial class NightVisionEyepieces
                 // (2.0.35) The F-PANO's: in the middle as soon as its two eyepieces are one picture, as a clip-on's circle
                 // above and by the same measure. Its 60 degrees kept the glass the narrower much longer than the
                 // ENVG-B's 40 do: the rectangle left its glass only from 28 mm on and reached the middle at 16, the two
-                // eyepieces one round picture long before (the user's, 2026-12-20: "合并到中间的位置要再往前一些"). Now from
-                // about 39 mm, there at 28.
+                // eyepieces one round picture long before (the user's, 2026-12-20: "合并到中间的位置要再往前一些"). Then from
+                // about 39 mm, there at 28. With its tubes at 40 degrees (2.0.47) the two eyepieces are one round picture
+                // further out, and the rectangle with them: from about 66 mm, there at 44, by the same measure.
                 float field = _fusionCone.z, off = (coneCentre - glassCentre).magnitude;
                 float own = Mathf.Clamp(0.5f * (glassRadius + field - off), 0f, Mathf.Min(glassRadius, field));
                 float both = off < glassRadius ? Mathf.Min(field, Mathf.Sqrt(glassRadius * glassRadius - off * off)) : 0f;
