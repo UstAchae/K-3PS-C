@@ -857,6 +857,8 @@ internal static partial class NightVisionEyepieces
                 _tubeShader = shader;
             else if (shader.name == "Justachae/NVG/ThermalScreen")
                 _thermalScreenShader = shader;
+            else if (shader.name == "Justachae/NVG/Housing")
+                _housingShader = shader;
         }
 
         if (_binocularShader == null || _lensMaskShader == null || _glowShader == null)

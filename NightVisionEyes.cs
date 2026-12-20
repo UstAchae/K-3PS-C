@@ -569,7 +569,11 @@ internal static partial class NightVisionEyepieces
             binocular.SetVector(EyePosIds[side], new Vector4(eye.x, eye.y, eye.z, eyeBack));
         }
         if (Fisheye.Narrowed(camera))
+        {
             ShadeMain(camera, false);   // (its cups' shade with it: ClearDirect has the rest)
+            if (_direct && _device.Sealed)
+                DrawHousing(binocular, position, seen, leftShift, rightShift, turned, projection, width, height);
+        }
         else if (_direct)
             DrawDirect(camera, leftShift, rightShift, split);
         // (The tube the other mod's picture goes into: the device's own first such, or the right eyepiece's.)
@@ -1009,6 +1013,7 @@ internal static partial class NightVisionEyepieces
         {
             Drop(_lensMaps, i);
             Drop(_glassMaps, i);
+            Drop(_housings, i);
         }
     }
 
