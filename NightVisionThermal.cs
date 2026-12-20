@@ -192,6 +192,74 @@ internal static partial class NightVisionEyepieces
     // Our camera's picture leaves the main camera's scene as it is, so the room is seen around the goggles, as with night
     // vision (the user's, 2026-12-19: "T-7 热成像你帮我改回能看到周围的景象"). From 1.8.176 to 2.0.6 the main camera drew no
     // scene while sealed goggles were down, to save its cost (14.0 ms a frame instead of 18.3 in the hideout).
+    //
+    // 2.0.16 (the user's, 2026-12-20: "如果玩家长时间没有调整过热成像的支架，就渐渐把周围的景象关掉，只保留热成像设备的外壳和光照"): the
+    // room is there to set the mount by. Left alone for AroundSeconds (counted from when the goggles came on, or a key of
+    // the mount or of the helmet's tilt was last held) it darkens over AroundGoes (_SceneOff, NvgBinocular.shader), and once
+    // it is black the main camera draws no scene, as 2.0.6 had it: the device and its light are this mod's own drawing on it
+    // and go on. A key held, or the goggles off, and the scene is drawn again at once and comes up over AroundComes.
+    private const float AroundSeconds = 15f, AroundGoes = 4f, AroundComes = 0.5f;
+    private static float _aroundGone, _mountTouched = -1000f;   // 0 the room seen, 1 black; when a key was last held
+    private static bool _wasAlone;
+
+    private static void FollowAround(bool alone)
+    {
+        if (alone && !_wasAlone)
+            TouchMount();
+        _wasAlone = alone;
+        bool goes = alone && Time.time - _mountTouched >= AroundSeconds;
+        _aroundGone = Mathf.MoveTowards(_aroundGone, goes ? 1f : 0f, Time.deltaTime / (goes ? AroundGoes : AroundComes));
+    }
+
+    internal static void TouchMount() => _mountTouched = Time.time;
+
+    private static Camera? _sceneSkipped;
+    private static int _skippedMask;
+    private static CameraClearFlags _skippedClear;
+    private static Color _skippedBackground;
+    // And it sees no further than the device: with nothing in its culling mask the lights were still lit and their shafts
+    // through the air still marched, on to the far plane with no scene to stop at. Further off than this is out of its sight.
+    private static float _skippedFarPlane;
+    private const float SkippedFar = 2f;
+    private static bool _skipNoted;
+
+    // As the main camera is about to cull, for that frame only.
+    private static void SkipMainScene(Camera camera)
+    {
+        GiveMainSceneBack();
+        if (_aroundGone < 1f || !_direct || !_device.Thermal || !_device.Sealed || !Active || _flip < 0.999f
+            || _thermalCamera == null || _thermalPicture == null || _thermalOnMain)
+            return;
+        _sceneSkipped = camera;
+        _skippedMask = camera.cullingMask;
+        _skippedClear = camera.clearFlags;
+        _skippedBackground = camera.backgroundColor;
+        _skippedFarPlane = camera.farClipPlane;
+        if (camera.farClipPlane > SkippedFar)
+            camera.farClipPlane = SkippedFar;
+        camera.cullingMask = 0;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = Color.black;
+        if (!_skipNoted)
+        {
+            _skipNoted = true;
+            NewCameraPlugin.Log?.LogInfo("NVG thermal: the mount left alone, the surroundings gone dark; the main camera draws no scene (only the device and the eyepieces).");
+        }
+    }
+
+    // Once it has rendered (and whenever the goggles are let go of). (Its post-processing layer stays on: it is what makes
+    // the frame the eyepieces are laid on anew; off, that frame stood still, 1.8.186 to 1.8.190.)
+    private static void GiveMainSceneBack()
+    {
+        if (_sceneSkipped != null)
+        {
+            _sceneSkipped.cullingMask = _skippedMask;
+            _sceneSkipped.clearFlags = _skippedClear;
+            _sceneSkipped.backgroundColor = _skippedBackground;
+            _sceneSkipped.farClipPlane = _skippedFarPlane;
+        }
+        _sceneSkipped = null;
+    }
 
     // The goggles' picture through the main camera (1.9.25, at the user's word, 2026-11-25). With the goggles all the
     // way down and on, the main camera's own thermal is given back and draws the frame as the game has it: the scene
@@ -355,6 +423,9 @@ internal static partial class NightVisionEyepieces
         MainThermalMode(BodyVisibility.Cameras, false);
         _thermalOnMain = false;
         KeepThermalGlow(null);
+        GiveMainSceneBack();
+        _aroundGone = 0f;
+        _wasAlone = false;
         ReleaseThermalScreen();
         if (_thermalCamera != null)
             Object.Destroy(_thermalCamera.gameObject);
@@ -462,6 +533,14 @@ internal static partial class NightVisionEyepieces
         camera.CopyFrom(main);
         camera.transform.SetPositionAndRotation(main.transform.position, main.transform.rotation);
         camera.rect = new Rect(0f, 0f, 1f, 1f);
+        // The main camera as it would be, were its scene not left out for this frame (SkipMainScene).
+        if (_sceneSkipped == main)
+        {
+            camera.cullingMask = _skippedMask;
+            camera.clearFlags = _skippedClear;
+            camera.backgroundColor = _skippedBackground;
+            camera.farClipPlane = _skippedFarPlane;
+        }
         camera.projectionMatrix = main.nonJitteredProjectionMatrix;
         camera.targetTexture = _thermalPicture;
         // Its layer's own temporal anti-aliasing off: that follows the engine's motion vectors, which this camera, rendered

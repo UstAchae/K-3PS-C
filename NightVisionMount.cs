@@ -538,6 +538,8 @@ internal static partial class NightVisionEyepieces
         {
             bool aiming = player.ProceduralWeaponAnimation != null && player.ProceduralWeaponAnimation.IsAiming;
             bool can = Active && _mount != null && !aiming;
+            if (can && (Held(RaiseMount) || Held(LowerMount) || Held(TiltUp) || Held(TiltDown) || Held(SlideForward) || Held(SlideBack)))
+                TouchMount();   // (the room around thermal goggles shown to set the mount by: NightVisionThermal.cs)
             bool moved = false;
             Mount? m = _mount;
             if (can && m != null && _carriage != null)

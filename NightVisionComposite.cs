@@ -350,7 +350,7 @@ internal static partial class NightVisionEyepieces
         // In whatever lens only while the eyepieces are one round field: apart, in its own tubes alone.
         composite.SetFloat(FusedShareId, 1f - _fieldApart);
         SetThermalMarks(composite);
-        composite.SetFloat(SceneOffId, _device.Thermal && _thermalOnMain ? 1f : 0f);
+        composite.SetFloat(SceneOffId, !_device.Thermal ? 0f : _thermalOnMain ? 1f : Mathf.SmoothStep(0f, 1f, _aroundGone));
         // The glow worked out only when it is shown.
         RenderTexture? lit = EyepieceGlow ? Glow(composite, glow, from) : null;
         composite.SetTexture(GlowId, lit != null ? lit : Texture2D.blackTexture);

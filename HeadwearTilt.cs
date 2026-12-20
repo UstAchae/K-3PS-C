@@ -161,6 +161,7 @@ internal static class HeadwearTilt
         {
             Degrees = Mathf.Clamp(Degrees + direction * Speed * Time.deltaTime, 0f, Range);
             _turned = true;
+            NightVisionEyepieces.TouchMount();
         }
         else if (_turned)
         {

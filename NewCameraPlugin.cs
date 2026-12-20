@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "2.0.15";
+    public const string PluginVersion = "2.0.16";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -211,7 +211,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         NightVisionEyepieces.GameLensGain = gameLensGain.Value;
         NightVisionEyepieces.GameLensCompress = gameLensCompress.Value;
         ConfigEntry<bool> thermalThroughMain = SettingsLayout.Bind(Config, "头戴式成像装备", "热成像护目镜优化", false,
-            new ConfigDescription("关：T-7 翻下后，目镜里是热成像，目镜以外能看到周围的景象；要多画一遍场景，帧数低一些。开：只画热成像，目镜以外是黑的；画面更清晰，帧数更高。",
+            new ConfigDescription("关：T-7 翻下后，目镜里是热成像，目镜以外能看到周围的景象；支架约 15 秒没有调整，周围会渐渐变黑，只留设备外壳，帧数随之变高，一调支架就恢复。开：只画热成像，目镜以外是黑的；画面更清晰，帧数更高。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
         thermalThroughMain.SettingChanged += (_, _) => NightVisionEyepieces.ThermalThroughMain = thermalThroughMain.Value;
         NightVisionEyepieces.ThermalThroughMain = thermalThroughMain.Value;
