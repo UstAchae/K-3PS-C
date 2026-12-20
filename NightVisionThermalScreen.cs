@@ -19,8 +19,8 @@ namespace EFTNewCamera;
 internal static partial class NightVisionEyepieces
 {
     internal static bool ThermalBlackHot;
-    internal static KeyboardShortcut ThermalPolarityKey = new KeyboardShortcut(KeyCode.Backslash);
-    internal static System.Action? ThermalPolarityTurned;   // the key pressed: the setting turned over (NewCameraPlugin)
+    internal static KeyboardShortcut ThermalNextKey = new KeyboardShortcut(KeyCode.RightArrow), ThermalPreviousKey = new KeyboardShortcut(KeyCode.LeftArrow);
+    internal static System.Action? ThermalPolarityTurned;   // a key pressed: the setting turned over (NewCameraPlugin)
 
     private const float ScreenMiddle = 0.5f, ScreenContrast = 3f, ScreenSpread = 0.16f, ScreenFollow = 0.8f;   // the last in seconds
     private static readonly Color ScreenWhite = new Color(0.74f, 0.90f, 1f);
@@ -38,20 +38,27 @@ internal static partial class NightVisionEyepieces
     private static readonly int ScreenLevelId = Shader.PropertyToID("_ScreenLevel"), ScreenMarksId = Shader.PropertyToID("_ScreenMarks");
     private static readonly int ScreenOnId = Shader.PropertyToID("_ScreenOn");
 
-    // Each frame, while the goggles show: the key. (Not KeyboardShortcut.IsDown, which any other key held, walking, stops.)
+    // Each frame, while the goggles show: the keys, the arrows as the other goggles' modes have them (the user's, 2026-12-20).
+    // Not while a menu or the inventory has the cursor. With only two kinds of picture either turns it over. (Not KeyboardShortcut.IsDown, which any other key held, walking, stops.)
     private static void UpdateThermalScreen(bool shown)
     {
-        if (!shown || ThermalPolarityKey.MainKey == KeyCode.None || !Input.GetKeyDown(ThermalPolarityKey.MainKey))
-            return;
+        if (shown && !Cursor.visible && (PressedNow(ThermalNextKey) || PressedNow(ThermalPreviousKey)))
+            ThermalPolarityTurned?.Invoke();
+    }
+
+    private static bool PressedNow(KeyboardShortcut key)
+    {
+        if (key.MainKey == KeyCode.None || !Input.GetKeyDown(key.MainKey))
+            return false;
         foreach (KeyCode[] group in ModifierKeys)
         {
             bool wanted = false;
-            foreach (KeyCode modifier in ThermalPolarityKey.Modifiers)
+            foreach (KeyCode modifier in key.Modifiers)
                 wanted |= modifier == group[0] || modifier == group[1];
             if (wanted != (Input.GetKey(group[0]) || Input.GetKey(group[1])))
-                return;
+                return false;
         }
-        ThermalPolarityTurned?.Invoke();
+        return true;
     }
 
     // The goggles' picture as their screens show it.

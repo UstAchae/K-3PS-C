@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "2.0.9";
+    public const string PluginVersion = "2.0.10";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -218,13 +218,18 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         ConfigEntry<string> polarity = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 画面", "白热",
             new ConfigDescription("T-7 目镜里的画面：白热是越热越亮，黑热是越热越暗。也可以用下面的快捷键切换。",
                 new AcceptableValueList<string>("白热", "黑热"), new ConfigurationManagerAttributes { Order = 0 }));
-        ConfigEntry<KeyboardShortcut> polarityKey = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 黑热／白热切换", new KeyboardShortcut(KeyCode.Backslash),
+        ConfigEntry<KeyboardShortcut> thermalNext = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 下一个模式", new KeyboardShortcut(KeyCode.RightArrow),
             new ConfigDescription("T-7 翻下并打开时，按一下在白热和黑热之间切换。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
+        ConfigEntry<KeyboardShortcut> thermalPrevious = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 上一个模式", new KeyboardShortcut(KeyCode.LeftArrow),
+            new ConfigDescription("同上。只有白热和黑热两种画面，所以两个键效果一样。",
+                null, new ConfigurationManagerAttributes { Order = 0 }));
         polarity.SettingChanged += (_, _) => NightVisionEyepieces.ThermalBlackHot = polarity.Value == "黑热";
-        polarityKey.SettingChanged += (_, _) => NightVisionEyepieces.ThermalPolarityKey = polarityKey.Value;
+        thermalNext.SettingChanged += (_, _) => NightVisionEyepieces.ThermalNextKey = thermalNext.Value;
+        thermalPrevious.SettingChanged += (_, _) => NightVisionEyepieces.ThermalPreviousKey = thermalPrevious.Value;
         NightVisionEyepieces.ThermalBlackHot = polarity.Value == "黑热";
-        NightVisionEyepieces.ThermalPolarityKey = polarityKey.Value;
+        NightVisionEyepieces.ThermalNextKey = thermalNext.Value;
+        NightVisionEyepieces.ThermalPreviousKey = thermalPrevious.Value;
         NightVisionEyepieces.ThermalPolarityTurned = () => polarity.Value = polarity.Value == "黑热" ? "白热" : "黑热";
         ConfigEntry<float> tritium = SettingsLayout.Bind(Config, "头戴式成像装备", "氚光亮度", 0.6f,
             new ConfigDescription("透过夜视仪看氚光机瞄（以及游戏里做了氚光的其他瞄具）：每个氚光点被物镜散成一个亮度均匀、边缘清楚的圆盘，离眼睛越近圆盘越大、越暗。这一项调这些圆盘有多亮，0 是不画。",
