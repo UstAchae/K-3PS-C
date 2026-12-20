@@ -298,6 +298,58 @@ internal static partial class NightVisionEyepieces
     // at their old size, a frame or two 11% too small with doubles (2.0.26 went by the needs of the moment, which a walk
     // swings by as much: 66 jumps in 105 s of the user's recording, 2026-12-20: "画面一直在角色移动的时候抖"). So it goes by
     // the most needed in the last seconds, which a walk does not change, and slides where it must change at all.
+    //
+    // And turned to the screen's middle for its frame (2.0.28, the user's "改，按这个做法做"): about the camera's own
+    // forward, the frame had to reach to wherever a walk swung the goggles, and what it drew past the screen was lost.
+    // The turn is an ordinary one to the upscaler; about the screen's own middle the field needed is always the same.
+    private static Quaternion ScreenAim(Quaternion seen)
+    {
+        Vector3 ahead = -_lensNodes[CentreLensA].forward - _lensNodes[Mathf.Min(CentreLensB, _lensNodes.Length - 1)].forward;
+        return Quaternion.LookRotation(ahead, seen * Vector3.up);
+    }
+
+    private const float AimMost = 25f;   // degrees off the view: further, the goggles are not before the eyes
+    internal static bool ThermalAim(Quaternion seen, out Quaternion aim)
+    {
+        aim = seen;
+        if (!_device.Thermal || _lensNodes.Length == 0)
+            return false;
+        Quaternion to = ScreenAim(seen);
+        float off = Quaternion.Angle(seen, to);
+        if (off > AimMost)
+            return false;
+        aim = to;
+        NoteAim(Quaternion.Inverse(seen) * to * Vector3.forward, off);
+        return true;
+    }
+
+    // How far off the view the screen stands, and how fast the frame's turn goes round against it: three times a session.
+    private static int _aimNotes, _aimFrames;
+    private static Vector3 _aimSum, _aimLast;
+    private static float _aimMost, _aimRun, _aimFastest;
+    private static void NoteAim(Vector3 ahead, float off)
+    {
+        if (_aimNotes >= 3)
+            return;
+        if (_aimFrames > 0)
+        {
+            float step = Vector3.Angle(ahead, _aimLast);
+            _aimRun += step;
+            _aimFastest = Mathf.Max(_aimFastest, step);
+        }
+        _aimLast = ahead;
+        _aimSum += ahead;
+        _aimMost = Mathf.Max(_aimMost, off);
+        if (++_aimFrames < 1800)
+            return;
+        Vector3 mean = _aimSum.normalized;
+        _aimNotes++;
+        NewCameraPlugin.Log?.LogInfo($"NVG thermal: the main camera turned to the T-7's screen over 1800 frames: on average {Mathf.Asin(mean.x) * Mathf.Rad2Deg:F1} degrees across and {Mathf.Asin(mean.y) * Mathf.Rad2Deg:F1} up of the view, at most {_aimMost:F1}; from frame to frame {_aimRun / 1799f:F3} degrees, at most {_aimFastest:F2}.");
+        _aimFrames = 0;
+        _aimSum = Vector3.zero;
+        _aimMost = _aimRun = _aimFastest = 0f;
+    }
+
     internal static bool ThermalFine = true;
     private const float NarrowRoom = 1.05f, NarrowLeast = 1.01f, NarrowLoose = 1.12f, NarrowHold = 6f, NarrowWidens = 0.1f, NarrowCloses = 0.01f;
     private static float _narrowNeeds, _narrowTall;   // tangents of half the height
@@ -310,13 +362,16 @@ internal static partial class NightVisionEyepieces
     {
         if (!_device.Thermal || !_thermalOnMain || _device.FieldRect.x <= 0f || _lensNodes.Length == 0)
             return;
-        Transform view = camera.transform;
+        Quaternion seen = Fisheye.SeenRotation(camera);
+        // (Not yet narrowed: as it will be drawn, turned to the screen.)
+        Quaternion toDrawn = Quaternion.Inverse(Fisheye.Narrowed(camera) ? camera.transform.rotation : ScreenAim(seen));
         float zoom = Mathf.Max(_screenZoom, 1f), needs = 0f;
         float wide = Mathf.Tan(_device.FieldRect.x * 0.5f * Mathf.Deg2Rad) / zoom, tall = Mathf.Tan(_device.FieldRect.y * 0.5f * Mathf.Deg2Rad) / zoom;
         for (int lens = 0; lens < 2; lens++)
         {
-            Vector3 axis = view.InverseTransformDirection(-_lensNodes[lens == 0 ? CentreLensA : Mathf.Min(CentreLensB, _lensNodes.Length - 1)].forward);
-            Vector3 up = (Vector3.up - axis * axis.y).normalized, right = Vector3.Cross(up, axis);
+            Vector3 axis = toDrawn * (-_lensNodes[lens == 0 ? CentreLensA : Mathf.Min(CentreLensB, _lensNodes.Length - 1)].forward);
+            // (Level with the view seen, as the composite has it: _TubeUp.)
+            Vector3 level = toDrawn * (seen * Vector3.up), up = (level - axis * Vector3.Dot(level, axis)).normalized, right = Vector3.Cross(up, axis);
             for (int corner = 0; corner < 4; corner++)
             {
                 Vector3 at = axis + right * ((corner & 1) == 0 ? -wide : wide) + up * ((corner & 2) == 0 ? -tall : tall);

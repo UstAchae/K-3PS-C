@@ -318,8 +318,7 @@ internal static partial class NightVisionEyepieces
         if (camera != Camera.main || _body == null || _binocularMaterial == null || _lensNodes.Length == 0)
             return;
         Material binocular = _binocularMaterial;
-        Transform view = camera.transform;
-        Vector3 position = view.position;
+        Vector3 position = camera.transform.position;
         binocular.SetMatrix(NightVisionVpId, camera.nonJitteredProjectionMatrix * camera.worldToCameraMatrix);
         for (int i = 0; i < TubeAxisIds.Length; i++)
             binocular.SetVector(TubeAxisIds[i], -_lensNodes[i].forward);
@@ -329,7 +328,8 @@ internal static partial class NightVisionEyepieces
         Vector2 rect = _device.FieldRect;
         binocular.SetVector(TubeRectId, rect.x > 0f
             ? new Vector4(Mathf.Tan(rect.x * 0.5f * Mathf.Deg2Rad), Mathf.Tan(rect.y * 0.5f * Mathf.Deg2Rad), TubeRectFade, 0f) : Vector4.zero);
-        binocular.SetVector(TubeUpId, view.up);
+        Quaternion seen = Fisheye.SeenRotation(camera);
+        binocular.SetVector(TubeUpId, seen * Vector3.up);
         if (rect.x > 0f && _rectNoted != _device.Node)
         {
             _rectNoted = _device.Node;
@@ -345,15 +345,15 @@ internal static partial class NightVisionEyepieces
         // The device as it truly stands from the camera (NightVisionPrecise.cs).
         if (!_direct)
             PrepareRelative(camera);
-        RenderLenses(camera, binocular, view, position);
+        RenderLenses(camera, binocular, seen, position);
         // Thermal goggles' picture, for the lenses (LensPicture).
         if (_device.Thermal && Active && !_thermalOnMain)
             RenderThermal(camera);
     }
 
-    private static void RenderLenses(Camera camera, Material binocular, Transform view, Vector3 position)
+    private static void RenderLenses(Camera camera, Material binocular, Quaternion seen, Vector3 position)
     {
-        Vector3 right = view.right;
+        Vector3 right = seen * Vector3.right, above = seen * Vector3.up;
         // The eyes by where the eyepieces stand down before them, whether or not a pod has swung one away.
         Vector3 placeA = FromCamera(_lensRest[CentreLensA], position).GetColumn(3), placeB = FromCamera(_lensRest[CentreLensB], position).GetColumn(3);
         float a = Vector3.Dot(placeA, right), b = Vector3.Dot(placeB, right);
@@ -384,7 +384,7 @@ internal static partial class NightVisionEyepieces
         // Each eye the set share of the way from the camera to its lens: the camera gone over to the aiming eye (CameraPosition) is
         // that eye, its eyepiece straight ahead in the middle of the frame, the other off to its side. They stay back of the
         // camera when it has come forward to a sight (NightVisionScope.cs). Where the game draws the device, from the camera.
-        Vector3 back = view.forward * ScopePullback;
+        Vector3 back = seen * Vector3.forward * ScopePullback;
         // A goggle before one eye, the bare eye aiming: how the two eyes' views of the device are laid together, all of it
         // from TwoEyes.Device (TwoEyesBlend.cs); nothing of it is worked out here.
         _blend = TwoEyes.Device(_direct, _device.Monocular);
@@ -511,8 +511,8 @@ internal static partial class NightVisionEyepieces
         _aimRight = (rightAxis - rightLine) * AimShare(rightAxis, rightLine);
         if (_device.Thermal)
         {
-            PlaceMarks(binocular, 0, leftAxis, leftLine, RadiusOf(leftTube, leftGlass, leftDown), view.up);
-            PlaceMarks(binocular, 1, rightAxis, rightLine, RadiusOf(rightTube, rightGlass, rightDown), view.up);
+            PlaceMarks(binocular, 0, leftAxis, leftLine, RadiusOf(leftTube, leftGlass, leftDown), above);
+            PlaceMarks(binocular, 1, rightAxis, rightLine, RadiusOf(rightTube, rightGlass, rightDown), above);
         }
         binocular.SetVector(EyeAimIds[0], aimLeft);
         binocular.SetVector(EyeAimIds[1], _aimRight);
@@ -541,8 +541,7 @@ internal static partial class NightVisionEyepieces
         int width = Mathf.Max(Screen.width, 1), height = Mathf.Max(Screen.height, 1);
         // Each pixel's line of sight, by the view turned but not moved (as if at the world's origin): with the place in it, far out
         // in a map, the inverse loses so much to rounding that the lines of sight, and the lenses' picture with them, jump about.
-        Matrix4x4 turned = camera.worldToCameraMatrix;
-        turned.SetColumn(3, new Vector4(0f, 0f, 0f, 1f));
+        Matrix4x4 turned = Fisheye.SeenTurn(camera);
         Matrix4x4 projection = Matrix4x4.Perspective(Fisheye.SeenField(camera), camera.aspect, EyeNear, LensMapRange);
         Matrix4x4 inverse = (Matrix4x4.Perspective(Fisheye.SeenField(camera), camera.aspect, RayNear, RayFar) * turned).inverse;
         for (int side = 0; side < 2; side++)
@@ -761,12 +760,12 @@ internal static partial class NightVisionEyepieces
         _body != null && _eyesOf == _body ? Mathf.Lerp(_eyeLeft, _eyeRight, 0.5f * (side + 1f)) : otherwise;
     private static float Across(Camera camera, Vector3 to)
     {
-        Transform view = camera.transform;
-        float z = Vector3.Dot(to, view.forward);
+        Quaternion seen = Fisheye.SeenRotation(camera);
+        float z = Vector3.Dot(to, seen * Vector3.forward);
         if (z <= 1e-4f)
             return 0.5f;
         float scale = Fisheye.Narrowed(camera) ? 1f / (Mathf.Tan(Fisheye.SeenField(camera) * 0.5f * Mathf.Deg2Rad) * camera.aspect) : camera.projectionMatrix.m00;
-        return 0.5f + 0.5f * scale * Vector3.Dot(to, view.right) / z;
+        return 0.5f + 0.5f * scale * Vector3.Dot(to, seen * Vector3.right) / z;
     }
 
     // Where a transform stands from the head along the world's axes, by the local offsets between them: up from each

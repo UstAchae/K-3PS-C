@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "2.0.27";
+    public const string PluginVersion = "2.0.28";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -828,11 +828,12 @@ internal static class NewCameraSwitch
 
     private static int _mainPlacedFrame = -1;
 
-    // Where the camera was last placed, if that was just now.
+    // Where the camera was last placed to draw from, if that was just now.
+    private static Quaternion _drawnRotation = Quaternion.identity;
     internal static bool LastPose(out Vector3 position, out Quaternion rotation)
     {
         position = _posePosition;
-        rotation = _poseRotation;
+        rotation = _drawnRotation;
         return _poseFrame >= 0 && Time.frameCount - _poseFrame <= 2;
     }
 
@@ -863,7 +864,7 @@ internal static class NewCameraSwitch
         if (main && _mainPlacedFrame == Time.frameCount)
         {
             if (_poseFrame == Time.frameCount)
-                camera.transform.SetPositionAndRotation(_posePosition, _poseRotation);
+                camera.transform.SetPositionAndRotation(_posePosition, _drawnRotation);
             return;
         }
         if (main)
@@ -923,7 +924,9 @@ internal static class NewCameraSwitch
 
         if (main && _poseFrame == Time.frameCount)
         {
-            camera.transform.SetPositionAndRotation(_posePosition, _poseRotation);
+            // (Turned to the T-7's screen for its frame where that is all it draws; the pose itself stays the view seen.)
+            _drawnRotation = Fisheye.Turn(camera, _poseRotation);
+            camera.transform.SetPositionAndRotation(_posePosition, _drawnRotation);
             NightVisionEyepieces.RedrawAmbient(camera);
         }
         if (optic && _poseFrame == Time.frameCount)

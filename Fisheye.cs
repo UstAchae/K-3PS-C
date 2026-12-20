@@ -181,6 +181,30 @@ internal static class Fisheye
     internal static bool Narrowed(Camera camera) => _narrow && _widened != null && ReferenceEquals(camera, _widened);
     internal static float SeenField(Camera camera) => Narrowed(camera) ? _gameField : camera.fieldOfView;
 
+    // Narrowed, the camera is also turned for its frame to the middle of that screen (NightVisionEyepieces.ThermalAim),
+    // and back at the frame's end. Only what it draws turns: the view seen stays where the pose has it, and the frame is
+    // laid into it by each pixel's own line of sight (the same place seen from, so nothing of it shifts).
+    private static bool _turned;
+    private static Quaternion _seen = Quaternion.identity;
+    internal static Quaternion Turn(Camera camera, Quaternion seen)
+    {
+        _turned = false;
+        if (!Narrowed(camera) || !NightVisionEyepieces.ThermalAim(seen, out Quaternion aim))
+            return seen;
+        _turned = true;
+        _seen = seen;
+        return aim;
+    }
+    private static bool TurnedNow(Camera camera) => _turned && Narrowed(camera);
+    internal static Quaternion SeenRotation(Camera camera) => TurnedNow(camera) ? _seen : camera.transform.rotation;
+    // The view seen, turned but not moved (as if from the world's origin).
+    internal static Matrix4x4 SeenTurn(Camera camera)
+    {
+        Matrix4x4 view = TurnedNow(camera) ? Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.Rotate(Quaternion.Inverse(_seen)) : camera.worldToCameraMatrix;
+        view.SetColumn(3, new Vector4(0f, 0f, 0f, 1f));
+        return view;
+    }
+
     internal static void LateUpdate()
     {
         GiveBack();
@@ -254,7 +278,13 @@ internal static class Fisheye
         if (_widened == null)
             return view;
         if (_narrow)
-            return new Vector2(0.5f, 0.5f) + (view - new Vector2(0.5f, 0.5f)) * (Mathf.Tan(_widenedField * 0.5f * Mathf.Deg2Rad) / Mathf.Tan(_gameField * 0.5f * Mathf.Deg2Rad));
+        {
+            float drawn = Mathf.Tan(_widenedField * 0.5f * Mathf.Deg2Rad), game = Mathf.Tan(_gameField * 0.5f * Mathf.Deg2Rad), wide = _widened.aspect;
+            Vector3 ray = new Vector3((view.x * 2f - 1f) * drawn * wide, (view.y * 2f - 1f) * drawn, 1f);
+            if (_turned)
+                ray = Quaternion.Inverse(_seen) * (_widened.transform.rotation * ray);
+            return ray.z > 0.01f ? new Vector2(ray.x / ray.z / (game * wide) * 0.5f + 0.5f, ray.y / ray.z / game * 0.5f + 0.5f) : view;
+        }
         float k = _shape.x, f = _shape.y, halfHeight = _shape.z, aspect = _shape.w;
         Vector2 straight = new Vector2((view.x * 2f - 1f) * aspect, view.y * 2f - 1f);
         float across = straight.magnitude;
@@ -269,9 +299,14 @@ internal static class Fisheye
     internal static void GiveBack()
     {
         if (_widened != null)
+        {
             _widened.fieldOfView = _gameField;
+            if (_turned)
+                _widened.transform.rotation = _seen;
+        }
         _widened = null;
         _narrow = false;
+        _turned = false;
     }
 
     private static FisheyeImage? Image(Camera? camera)
