@@ -293,139 +293,91 @@ internal static partial class NightVisionEyepieces
     // the field or the projection stay right), all its pixels go there; zoomed in, to the part the zoom shows, which is
     // then drawn finer and not only larger. The eyes and the eyepieces keep the game's field (Fisheye.SeenField). The device
     // itself is not drawn into that frame (it was seen nowhere, and is laid out by the screen).
-    // What is needed is worked out as the eyes are placed and taken for the next frame, with some room about it. The
-    // field must not step: the upscaler's history (DLSS) has no word of a change of field and lays the last frames over
-    // at their old size, a frame or two 11% too small with doubles (2.0.26 went by the needs of the moment, which a walk
-    // swings by as much: 66 jumps in 105 s of the user's recording, 2026-12-20: "画面一直在角色移动的时候抖"). So it goes by
-    // the most needed in the last seconds, which a walk does not change, and slides where it must change at all.
-    //
-    // And turned to the screen's middle for its frame (2.0.28, the user's "改，按这个做法做"): about the camera's own
-    // forward, the frame had to reach to wherever a walk swung the goggles, and what it drew past the screen was lost.
-    // The turn is an ordinary one to the upscaler; about the screen's own middle the field needed is always the same.
-    private static Quaternion ScreenAim(Quaternion seen)
-    {
-        Vector3 ahead = -_lensNodes[CentreLensA].forward - _lensNodes[Mathf.Min(CentreLensB, _lensNodes.Length - 1)].forward;
-        return Quaternion.LookRotation(ahead, seen * Vector3.up);
-    }
+    // The field must not step, nor the frame turn with every step of a walk: the upscaler (DLSS) lays its last frames over
+    // at their old size, and some half a frame behind a turn. 2.0.26, the field by the needs of the moment: 66 jumps in
+    // 105 s of the user's recording. 2.0.28, the frame turned with the screen: seen still, the world lagged behind each
+    // nod of the head, 0.54 px for each px a frame of it, against 0.02 and 0.2 in the two versions before ("角色移动的时候会抖，
+    // 因为角色动的时候头也在动"). So the frame is turned to where the screen stands on the whole, slowly, and reaches
+    // past it on each side by what a walk swings it (AimRoom; their recordings: nine in ten within 1.7 degrees up and
+    // down); only a swing past that takes the frame along. The field is one and the same at each zoom.
+    internal static bool ThermalFine = true;
+    private const float AimRoomUp = 2.5f, AimRoomAcross = 3f;   // degrees
+    private const float AimSeconds = 2f;                         // how slowly it follows where the screen stands
+    private static Vector2 _aim;                                  // degrees across and up of the view seen
+    private static int _aimFrame = -10;
+    private static int _narrowNotes, _narrowNotedZoom;
 
-    private const float AimMost = 25f;   // degrees off the view: further, the goggles are not before the eyes
     internal static bool ThermalAim(Quaternion seen, out Quaternion aim)
     {
         aim = seen;
         if (!_device.Thermal || _lensNodes.Length == 0)
             return false;
-        Quaternion to = ScreenAim(seen);
-        float off = Quaternion.Angle(seen, to);
-        if (off > AimMost)
+        Vector3 ahead = Quaternion.Inverse(seen) * (-_lensNodes[CentreLensA].forward - _lensNodes[Mathf.Min(CentreLensB, _lensNodes.Length - 1)].forward);
+        if (ahead.z <= 0.5f)
             return false;
-        aim = to;
-        NoteAim(Quaternion.Inverse(seen) * to * Vector3.forward, off);
+        Vector2 screen = new Vector2(Mathf.Atan2(ahead.x, ahead.z), Mathf.Atan2(ahead.y, new Vector2(ahead.x, ahead.z).magnitude)) * Mathf.Rad2Deg;
+        Vector2 last = _aim;
+        bool on = _aimFrame >= Time.frameCount - 2;
+        _aim = on ? Vector2.Lerp(_aim, screen, 1f - Mathf.Exp(-Time.unscaledDeltaTime / AimSeconds)) : screen;
+        Vector2 slow = _aim;
+        _aim.x = Mathf.Clamp(_aim.x, screen.x - AimRoomAcross, screen.x + AimRoomAcross);
+        _aim.y = Mathf.Clamp(_aim.y, screen.y - AimRoomUp, screen.y + AimRoomUp);
+        _aimFrame = Time.frameCount;
+        aim = seen * Quaternion.Euler(-_aim.y, _aim.x, 0f);
+        if (on)
+            NoteAim(screen, (_aim - last).magnitude, _aim != slow);
         return true;
     }
 
-    // How far off the view the screen stands, and how fast the frame's turn goes round against it: three times a session.
-    private static int _aimNotes, _aimFrames;
-    private static Vector3 _aimSum, _aimLast;
-    private static float _aimMost, _aimRun, _aimFastest;
-    private static void NoteAim(Vector3 ahead, float off)
+    // How far off the view the screen stands, how fast the frame turns against it, and how often a swing took it along:
+    // three times a session.
+    private static int _aimNotes, _aimFrames, _aimTaken;
+    private static Vector2 _aimSum;
+    private static float _aimRun;
+    private static void NoteAim(Vector2 screen, float step, bool taken)
     {
         if (_aimNotes >= 3)
             return;
-        if (_aimFrames > 0)
-        {
-            float step = Vector3.Angle(ahead, _aimLast);
-            _aimRun += step;
-            _aimFastest = Mathf.Max(_aimFastest, step);
-        }
-        _aimLast = ahead;
-        _aimSum += ahead;
-        _aimMost = Mathf.Max(_aimMost, off);
+        _aimSum += screen;
+        _aimRun += step;
+        if (taken)
+            _aimTaken++;
         if (++_aimFrames < 1800)
             return;
-        Vector3 mean = _aimSum.normalized;
         _aimNotes++;
-        NewCameraPlugin.Log?.LogInfo($"NVG thermal: the main camera turned to the T-7's screen over 1800 frames: on average {Mathf.Asin(mean.x) * Mathf.Rad2Deg:F1} degrees across and {Mathf.Asin(mean.y) * Mathf.Rad2Deg:F1} up of the view, at most {_aimMost:F1}; from frame to frame {_aimRun / 1799f:F3} degrees, at most {_aimFastest:F2}.");
-        _aimFrames = 0;
-        _aimSum = Vector3.zero;
-        _aimMost = _aimRun = _aimFastest = 0f;
+        NewCameraPlugin.Log?.LogInfo($"NVG thermal: the main camera turned to where the T-7's screen stands, over 1800 frames {_aimSum.x / _aimFrames:F1} degrees across and {_aimSum.y / _aimFrames:F1} up of the view; {_aimRun / _aimFrames:F3} degrees a frame, taken along by a swing in {100f * _aimTaken / _aimFrames:F1}% of them.");
+        _aimFrames = _aimTaken = 0;
+        _aimSum = Vector2.zero;
+        _aimRun = 0f;
     }
 
-    internal static bool ThermalFine = true;
-    private const float NarrowRoom = 1.05f, NarrowLeast = 1.01f, NarrowLoose = 1.12f, NarrowHold = 6f, NarrowWidens = 0.1f, NarrowCloses = 0.01f;
-    private static float _narrowNeeds, _narrowTall;   // tangents of half the height
-    private static float _narrowMost, _narrowMostAt, _narrowGoal;
-    private static int _narrowZoom;
-    private static int _narrowNeedsFrame = -10;
-    private static int _narrowNotes, _narrowNotedZoom;
-
-    private static void NoteNarrowNeeds(Camera camera)
+    // Half the height (a tangent) that holds the screen, at its zoom, with the room about it.
+    private static float NarrowTall(float aspect)
     {
-        if (!_device.Thermal || !_thermalOnMain || _device.FieldRect.x <= 0f || _lensNodes.Length == 0)
-            return;
-        Quaternion seen = Fisheye.SeenRotation(camera);
-        // (Not yet narrowed: as it will be drawn, turned to the screen.)
-        Quaternion toDrawn = Quaternion.Inverse(Fisheye.Narrowed(camera) ? camera.transform.rotation : ScreenAim(seen));
-        float zoom = Mathf.Max(_screenZoom, 1f), needs = 0f;
-        float wide = Mathf.Tan(_device.FieldRect.x * 0.5f * Mathf.Deg2Rad) / zoom, tall = Mathf.Tan(_device.FieldRect.y * 0.5f * Mathf.Deg2Rad) / zoom;
-        for (int lens = 0; lens < 2; lens++)
+        float zoom = Mathf.Max(_screenZoom, 1f), most = 0f;
+        Vector3 corner = new Vector3(Mathf.Tan(_device.FieldRect.x * 0.5f * Mathf.Deg2Rad) / zoom, Mathf.Tan(_device.FieldRect.y * 0.5f * Mathf.Deg2Rad) / zoom, 1f);
+        for (int way = 0; way < 4; way++)
         {
-            Vector3 axis = toDrawn * (-_lensNodes[lens == 0 ? CentreLensA : Mathf.Min(CentreLensB, _lensNodes.Length - 1)].forward);
-            // (Level with the view seen, as the composite has it: _TubeUp.)
-            Vector3 level = toDrawn * (seen * Vector3.up), up = (level - axis * Vector3.Dot(level, axis)).normalized, right = Vector3.Cross(up, axis);
-            for (int corner = 0; corner < 4; corner++)
-            {
-                Vector3 at = axis + right * ((corner & 1) == 0 ? -wide : wide) + up * ((corner & 2) == 0 ? -tall : tall);
-                if (at.z <= 0.1f)
-                    return;
-                needs = Mathf.Max(needs, Mathf.Abs(at.y / at.z), Mathf.Abs(at.x / at.z) / camera.aspect);
-            }
+            Vector3 at = Quaternion.Euler((way & 1) == 0 ? -AimRoomUp : AimRoomUp, (way & 2) == 0 ? -AimRoomAcross : AimRoomAcross, 0f) * corner;
+            most = Mathf.Max(most, Mathf.Abs(at.y / at.z), Mathf.Abs(at.x / at.z) / aspect);
         }
-        _narrowNeeds = needs;
-        _narrowNeedsFrame = Time.frameCount;
+        return most * 1.01f;
     }
 
     // The field for the main camera this frame (degrees, its height), or 0: the game's.
     internal static float ThermalNarrowField(Camera camera)
     {
-        if (!ThermalFine || !_thermalOnMain || !Active || !MainThermalOn || !_direct || _narrowNeedsFrame < Time.frameCount - 2)
-        {
-            _narrowTall = 0f;
+        if (!ThermalFine || !_thermalOnMain || !Active || !MainThermalOn || !_direct || !_device.Thermal || _device.FieldRect.x <= 0f || _lensNodes.Length == 0)
             return 0f;
-        }
-        float now = Time.unscaledTime, passed = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
-        if (_narrowTall <= 0f || _narrowZoom != _screenZoom)
-        {
-            _narrowZoom = _screenZoom;
-            _narrowMost = _narrowNeeds;
-            _narrowMostAt = now;
-            _narrowTall = _narrowGoal = _narrowNeeds * NarrowRoom;
-        }
-        if (_narrowNeeds >= _narrowMost * 0.98f)
-        {
-            // (Again about the most: still the most, by the latest of it.)
-            _narrowMost = Mathf.Max(_narrowMost, _narrowNeeds);
-            _narrowMostAt = now;
-        }
-        else if (now - _narrowMostAt > NarrowHold)
-        {
-            _narrowMost = Mathf.Max(_narrowNeeds, _narrowMost * 0.98f);
-            _narrowMostAt = now - NarrowHold + 1f;
-        }
-        if (_narrowGoal < _narrowMost * NarrowLeast || _narrowGoal > _narrowMost * NarrowLoose)
-            _narrowGoal = _narrowMost * NarrowRoom;
-        _narrowTall = _narrowTall < _narrowGoal
-            ? Mathf.Min(_narrowGoal, _narrowTall * (1f + NarrowWidens * passed))
-            : Mathf.Max(_narrowGoal, _narrowTall * (1f - NarrowCloses * passed));
-        _narrowTall = Mathf.Max(_narrowTall, _narrowNeeds);   // (never less than the screen shows)
-        float game = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
-        if (_narrowTall >= game * 0.97f)
+        float tall = NarrowTall(camera.aspect), game = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        if (tall >= game * 0.97f)
             return 0f;
-        float field = 2f * Mathf.Atan(_narrowTall) * Mathf.Rad2Deg;
+        float field = 2f * Mathf.Atan(tall) * Mathf.Rad2Deg;
         if (_narrowNotes < 4 && _narrowNotedZoom != _screenZoom)
         {
             _narrowNotes++;
             _narrowNotedZoom = _screenZoom;
-            NewCameraPlugin.Log?.LogInfo($"NVG thermal: the main camera draws the T-7's screen alone, {field:F1} degrees high for the game's {camera.fieldOfView:F1} (needs {2f * Mathf.Atan(_narrowNeeds) * Mathf.Rad2Deg:F1}, zoom {_screenZoom}): {game / _narrowTall:F2} times as fine each way.");
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal: the main camera draws the T-7's screen alone, {field:F1} degrees high for the game's {camera.fieldOfView:F1} (zoom {_screenZoom}): {game / tall:F2} times as fine each way.");
         }
         return field;
     }

@@ -568,7 +568,6 @@ internal static partial class NightVisionEyepieces
             binocular.SetMatrix(EyeInvVpIds[side], inverse);
             binocular.SetVector(EyePosIds[side], new Vector4(eye.x, eye.y, eye.z, eyeBack));
         }
-        NoteNarrowNeeds(camera);
         if (Fisheye.Narrowed(camera))
             ShadeMain(camera, false);   // (its cups' shade with it: ClearDirect has the rest)
         else if (_direct)
