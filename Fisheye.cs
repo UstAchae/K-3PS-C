@@ -171,7 +171,15 @@ internal static class Fisheye
         __instance.gameObject.AddComponent<FisheyeImage>().enabled = false;
     }
 
-    internal static float LastWideField => _widenedField;
+    // The field the camera was last drawn with, where it was ours; 0 the game's own.
+    internal static float LastField => _widenedField > 0f && (Enabled || _narrowFrame >= Time.frameCount - 1) ? _widenedField : 0f;
+
+    // The camera's field narrowed for this frame to what the T-7's screen shows; and the one its frame stands for on
+    // the screen, which the eyes and the eyepieces are laid out by.
+    private static bool _narrow;
+    private static int _narrowFrame = -10;
+    internal static bool Narrowed(Camera camera) => _narrow && _widened != null && ReferenceEquals(camera, _widened);
+    internal static float SeenField(Camera camera) => Narrowed(camera) ? _gameField : camera.fieldOfView;
 
     internal static void LateUpdate()
     {
@@ -194,6 +202,17 @@ internal static class Fisheye
         {
             if (image != null && image.enabled)
                 image.enabled = false;
+            // (The T-7's picture through the main camera: only what its screen shows, NightVisionThermal.cs.)
+            float narrow = camera != null && ours ? NightVisionEyepieces.ThermalNarrowField(camera) : 0f;
+            if (narrow > 0f)
+            {
+                _gameField = camera!.fieldOfView;
+                _widenedField = narrow;
+                camera.fieldOfView = narrow;
+                _widened = camera;
+                _narrow = true;
+                _narrowFrame = Time.frameCount;
+            }
             return;
         }
 
@@ -234,6 +253,8 @@ internal static class Fisheye
     {
         if (_widened == null)
             return view;
+        if (_narrow)
+            return new Vector2(0.5f, 0.5f) + (view - new Vector2(0.5f, 0.5f)) * (Mathf.Tan(_widenedField * 0.5f * Mathf.Deg2Rad) / Mathf.Tan(_gameField * 0.5f * Mathf.Deg2Rad));
         float k = _shape.x, f = _shape.y, halfHeight = _shape.z, aspect = _shape.w;
         Vector2 straight = new Vector2((view.x * 2f - 1f) * aspect, view.y * 2f - 1f);
         float across = straight.magnitude;
@@ -250,6 +271,7 @@ internal static class Fisheye
         if (_widened != null)
             _widened.fieldOfView = _gameField;
         _widened = null;
+        _narrow = false;
     }
 
     private static FisheyeImage? Image(Camera? camera)

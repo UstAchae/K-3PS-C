@@ -287,6 +287,66 @@ internal static partial class NightVisionEyepieces
     private static bool _mainNoisy, _mainStuck, _mainBlurred, _mainPixelated, _mainNoted;
     private static bool MainThermalOn => _mainTaken != null && _mainTaken.On;
 
+    // That frame drew the whole view, at the upscaler's input size, and all but the T-7's screen of it was then black: the
+    // screen had some 55% of its width and 66% of its height (the user's, 2026-12-20: "热成像的清晰度要是能再高些就好了"). The
+    // main camera's field narrowed to the screen instead (about its own forward, so that the game's own steps that go by
+    // the field or the projection stay right), all its pixels go there; zoomed in, to the part the zoom shows, which is
+    // then drawn finer and not only larger. The eyes and the eyepieces keep the game's field (Fisheye.SeenField). The device
+    // itself is not drawn into that frame (it was seen nowhere, and is laid out by the screen).
+    // What is needed is worked out as the eyes are placed and taken for the next frame, with some room about it; kept
+    // while it does, so that the field does not change with every sway.
+    internal static bool ThermalFine = true;
+    private const float NarrowRoom = 1.08f, NarrowLeast = 1.03f, NarrowLoose = 1.2f;
+    private static float _narrowNeeds, _narrowTall;   // tangents of half the height
+    private static int _narrowNeedsFrame = -10;
+    private static int _narrowNotes, _narrowNotedZoom;
+
+    private static void NoteNarrowNeeds(Camera camera)
+    {
+        if (!_device.Thermal || !_thermalOnMain || _device.FieldRect.x <= 0f || _lensNodes.Length == 0)
+            return;
+        Transform view = camera.transform;
+        float zoom = Mathf.Max(_screenZoom, 1f), needs = 0f;
+        float wide = Mathf.Tan(_device.FieldRect.x * 0.5f * Mathf.Deg2Rad) / zoom, tall = Mathf.Tan(_device.FieldRect.y * 0.5f * Mathf.Deg2Rad) / zoom;
+        for (int lens = 0; lens < 2; lens++)
+        {
+            Vector3 axis = view.InverseTransformDirection(-_lensNodes[lens == 0 ? CentreLensA : Mathf.Min(CentreLensB, _lensNodes.Length - 1)].forward);
+            Vector3 up = (Vector3.up - axis * axis.y).normalized, right = Vector3.Cross(up, axis);
+            for (int corner = 0; corner < 4; corner++)
+            {
+                Vector3 at = axis + right * ((corner & 1) == 0 ? -wide : wide) + up * ((corner & 2) == 0 ? -tall : tall);
+                if (at.z <= 0.1f)
+                    return;
+                needs = Mathf.Max(needs, Mathf.Abs(at.y / at.z), Mathf.Abs(at.x / at.z) / camera.aspect);
+            }
+        }
+        _narrowNeeds = needs;
+        _narrowNeedsFrame = Time.frameCount;
+    }
+
+    // The field for the main camera this frame (degrees, its height), or 0: the game's.
+    internal static float ThermalNarrowField(Camera camera)
+    {
+        if (!ThermalFine || !_thermalOnMain || !Active || !MainThermalOn || !_direct || _narrowNeedsFrame < Time.frameCount - 2)
+        {
+            _narrowTall = 0f;
+            return 0f;
+        }
+        if (_narrowTall < _narrowNeeds * NarrowLeast || _narrowTall > _narrowNeeds * NarrowLoose)
+            _narrowTall = _narrowNeeds * NarrowRoom;
+        float game = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        if (_narrowTall >= game * 0.97f)
+            return 0f;
+        float field = 2f * Mathf.Atan(_narrowTall) * Mathf.Rad2Deg;
+        if (_narrowNotes < 4 && _narrowNotedZoom != _screenZoom)
+        {
+            _narrowNotes++;
+            _narrowNotedZoom = _screenZoom;
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal: the main camera draws the T-7's screen alone, {field:F1} degrees high for the game's {camera.fieldOfView:F1} (needs {2f * Mathf.Atan(_narrowNeeds) * Mathf.Rad2Deg:F1}, zoom {_screenZoom}): {game / _narrowTall:F2} times as fine each way.");
+        }
+        return field;
+    }
+
     private static void MainThermalMode(CameraManager? cameras, bool now)
     {
         ThermalVision? main = now ? cameras?.ThermalVision : null;

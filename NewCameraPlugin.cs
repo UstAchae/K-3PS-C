@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "2.0.25";
+    public const string PluginVersion = "2.0.26";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -220,6 +220,11 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
                 null, new ConfigurationManagerAttributes { Order = 0 }));
         thermalAround.SettingChanged += (_, _) => NightVisionEyepieces.ThermalAroundGoes = thermalAround.Value;
         NightVisionEyepieces.ThermalAroundGoes = thermalAround.Value;
+        ConfigEntry<bool> thermalFine = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 画面加细", true,
+            new ConfigDescription("只在「热成像护目镜优化」打开时起作用：主镜头只画 T-7 屏幕里看得到的那一块，同样的像素全用在那里，画面更清楚，放大 2 倍时细节更多。开着鱼眼时不起作用。",
+                null, new ConfigurationManagerAttributes { Order = 0 }));
+        thermalFine.SettingChanged += (_, _) => NightVisionEyepieces.ThermalFine = thermalFine.Value;
+        NightVisionEyepieces.ThermalFine = thermalFine.Value;
         ConfigEntry<string> polarity = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 画面", "白热",
             new ConfigDescription("T-7 目镜里的画面：白热是越热越亮，黑热是越热越暗。也可以用下面的快捷键切换。",
                 new AcceptableValueList<string>("白热", "黑热"), new ConfigurationManagerAttributes { Order = 0 }));

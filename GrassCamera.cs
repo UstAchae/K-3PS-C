@@ -36,8 +36,8 @@ internal static class GrassCamera
             return;
         Transform moved = camera.transform;
         __state = new Kept { Camera = camera, Field = camera.fieldOfView, Position = moved.position, Rotation = moved.rotation };
-        if (Fisheye.Enabled && Fisheye.LastWideField > 0f)
-            camera.fieldOfView = Fisheye.LastWideField;
+        if (Fisheye.LastField > 0f)
+            camera.fieldOfView = Fisheye.LastField;
         moved.SetPositionAndRotation(position, rotation);
     }
 

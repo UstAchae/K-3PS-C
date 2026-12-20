@@ -543,8 +543,8 @@ internal static partial class NightVisionEyepieces
         // in a map, the inverse loses so much to rounding that the lines of sight, and the lenses' picture with them, jump about.
         Matrix4x4 turned = camera.worldToCameraMatrix;
         turned.SetColumn(3, new Vector4(0f, 0f, 0f, 1f));
-        Matrix4x4 projection = Matrix4x4.Perspective(camera.fieldOfView, camera.aspect, EyeNear, LensMapRange);
-        Matrix4x4 inverse = (Matrix4x4.Perspective(camera.fieldOfView, camera.aspect, RayNear, RayFar) * turned).inverse;
+        Matrix4x4 projection = Matrix4x4.Perspective(Fisheye.SeenField(camera), camera.aspect, EyeNear, LensMapRange);
+        Matrix4x4 inverse = (Matrix4x4.Perspective(Fisheye.SeenField(camera), camera.aspect, RayNear, RayFar) * turned).inverse;
         for (int side = 0; side < 2; side++)
         {
             Vector3 shift = side == 0 ? leftShift : rightShift;
@@ -569,7 +569,10 @@ internal static partial class NightVisionEyepieces
             binocular.SetMatrix(EyeInvVpIds[side], inverse);
             binocular.SetVector(EyePosIds[side], new Vector4(eye.x, eye.y, eye.z, eyeBack));
         }
-        if (_direct)
+        NoteNarrowNeeds(camera);
+        if (Fisheye.Narrowed(camera))
+            ShadeMain(camera, false);   // (its cups' shade with it: ClearDirect has the rest)
+        else if (_direct)
             DrawDirect(camera, leftShift, rightShift, split);
         // (The tube the other mod's picture goes into: the device's own first such, or the right eyepiece's.)
         if (_clipOnClaimed)
@@ -762,7 +765,8 @@ internal static partial class NightVisionEyepieces
         float z = Vector3.Dot(to, view.forward);
         if (z <= 1e-4f)
             return 0.5f;
-        return 0.5f + 0.5f * camera.projectionMatrix.m00 * Vector3.Dot(to, view.right) / z;
+        float scale = Fisheye.Narrowed(camera) ? 1f / (Mathf.Tan(Fisheye.SeenField(camera) * 0.5f * Mathf.Deg2Rad) * camera.aspect) : camera.projectionMatrix.m00;
+        return 0.5f + 0.5f * scale * Vector3.Dot(to, view.right) / z;
     }
 
     // Where a transform stands from the head along the world's axes, by the local offsets between them: up from each
