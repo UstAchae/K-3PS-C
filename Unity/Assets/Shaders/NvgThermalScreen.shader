@@ -1,7 +1,7 @@
 // The T-7's screens (NightVisionThermalScreen.cs): what the goggles' own picture (the game's heat, its two passes
 // done, untouched) looks like on the display behind the eyepieces. The display alone: no heat is worked out here.
 // 0: the picture's brightness and its square, over the part of it the screen shows, into a small square with mips.
-// 1: their mean (its last mip) eased into the one kept over frames.
+// 1: their mean and their spread (its last mip) eased into the ones kept over frames.
 // 2: the picture as the screen shows it: its mean brought to the screen's middle, its spread widened by at most
 //    _Screen.y, pressed softly into black and white; white hot or black hot; the screen's own cool white.
 Shader "Justachae/NVG/ThermalScreen" {
@@ -37,6 +37,7 @@ Shader "Justachae/NVG/ThermalScreen" {
    #pragma target 3.0
    float4 frag (v2f_img i) : SV_Target {
     float4 now = tex2Dlod(_MainTex, float4(0.5, 0.5, 0, 6));
+    now.g = sqrt(max(now.g - now.r * now.r, 1e-6));   // (the spread itself: eased as its square it took twice as long to come down)
     if (_ScreenEase >= 1) return now;
     return lerp(tex2Dlod(_ScreenLevel, float4(0.5, 0.5, 0, 0)), now, _ScreenEase);
    }
@@ -49,8 +50,7 @@ Shader "Justachae/NVG/ThermalScreen" {
    #pragma target 3.0
    float4 frag (v2f_img i) : SV_Target {
     float2 level = tex2Dlod(_ScreenLevel, float4(0.5, 0.5, 0, 0)).rg;
-    float spread = sqrt(max(level.g - level.r * level.r, 1e-6));
-    float l = _Screen.x + (bright(i.uv) - level.r) * clamp(_Screen.z / spread, 1, _Screen.y);
+    float l = _Screen.x + (bright(i.uv) - level.r) * clamp(_Screen.z / max(level.g, 1e-3), 1, _Screen.y);
     l = saturate(0.5 + 0.5 * tanh((l - 0.5) * 2) / tanh(1.0));
     if (_Screen.w > 0.5) l = 1 - l;
     float3 c = l * lerp(_ScreenTint.rgb, 1, l * l * 0.6);

@@ -37,8 +37,14 @@ internal static partial class NightVisionEyepieces
     private static RenderTexture? _screenMeasure;
     private static readonly RenderTexture?[] _screenLevels = new RenderTexture?[2];
     private static int _screenLevelNow, _screenFrame = -10;
+    // Just on, the first frames are not yet what the goggles see (the frame the game blacks out, our camera's first ones):
+    // the mean taken from them was far off, and the picture came on dark and rose for five seconds (the user's, 2026-12-20;
+    // on their recording 24 of 255 a second after it came on, 53 after five). For this long the mean is the frame's own.
+    private const float ScreenSettles = 1f;
+    private static float _screenSince;
+    private static int _screenNotes;
     private static Texture2D? _screenMarks;
-    private static bool _screenMarksBlack, _screenNoted;
+    private static bool _screenMarksBlack;
     private static int _screenMarksZoom;
     private static readonly int ScreenAreaId = Shader.PropertyToID("_ScreenArea"), ScreenId = Shader.PropertyToID("_Screen");
     private static readonly int ScreenTintId = Shader.PropertyToID("_ScreenTint"), ScreenEaseId = Shader.PropertyToID("_ScreenEase");
@@ -99,7 +105,10 @@ internal static partial class NightVisionEyepieces
         screen.SetVector(ScreenId, new Vector4(ThermalBlackHot ? ScreenMiddleBlack : ScreenMiddle, ScreenContrast, ScreenSpread, ThermalBlackHot ? 1f : 0f));
         screen.SetVector(ScreenTintId, new Vector4(ScreenWhite.r, ScreenWhite.g, ScreenWhite.b, linear ? 1f : 0f));
         // (Followed only from the frame before; switched on again, the mean as it is now.)
-        screen.SetFloat(ScreenEaseId, _screenFrame >= Time.frameCount - 1 ? 1f - Mathf.Exp(-Time.deltaTime / ScreenFollow) : 1f);
+        if (_screenFrame < Time.frameCount - 1)
+            _screenSince = Time.time;
+        float on = Time.time - _screenSince;
+        screen.SetFloat(ScreenEaseId, on < ScreenSettles ? 1f : 1f - Mathf.Exp(-Time.deltaTime / ScreenFollow));
         Graphics.Blit(picture, _screenMeasure, screen, 0);
         _screenMeasure.GenerateMips();
         screen.SetTexture(ScreenLevelId, _screenLevels[_screenLevelNow]);
@@ -109,16 +118,16 @@ internal static partial class NightVisionEyepieces
         made = RenderTexture.GetTemporary(picture.width, picture.height, 0, RenderTextureFormat.ARGBHalf);
         Graphics.Blit(picture, made, screen, 2);
         _screenFrame = Time.frameCount;
-        if (!_screenNoted)
+        if (_screenNotes < 4 && on >= _screenNotes * 0.5f)
         {
-            _screenNoted = true;
-            NoteScreenLevel(linear);
+            _screenNotes++;
+            NoteScreenLevel(linear, on);
         }
         return made;
     }
 
-    // Once a session, a moment after it comes on: what the mean and the spread were, without holding up a frame.
-    private static void NoteScreenLevel(bool linear)
+    // Once a session, as it comes on and in the second and a half after: what the mean and the spread were, without holding up a frame.
+    private static void NoteScreenLevel(bool linear, float on)
     {
         AsyncGPUReadback.Request(_screenMeasure!, 6, TextureFormat.RGBAFloat, request =>
         {
@@ -126,7 +135,7 @@ internal static partial class NightVisionEyepieces
                 return;
             Vector4 level = request.GetData<Vector4>()[0];
             float spread = Mathf.Sqrt(Mathf.Max(level.y - level.x * level.x, 0f));
-            NewCameraPlugin.Log?.LogInfo($"NVG thermal screen: the game's picture has a mean of {level.x:F3} and a spread of {spread:F3} of the display's range ({(linear ? "linear" : "gamma")} colour); shown about {(ThermalBlackHot ? ScreenMiddleBlack : ScreenMiddle):F2}, contrast times {Mathf.Clamp(ScreenSpread / Mathf.Max(spread, 1e-3f), 1f, ScreenContrast):F2}; {(ThermalBlackHot ? "black" : "white")} hot.");
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal screen, on for {on:F1} s: the game's picture has a mean of {level.x:F3} and a spread of {spread:F3} of the display's range ({(linear ? "linear" : "gamma")} colour); shown about {(ThermalBlackHot ? ScreenMiddleBlack : ScreenMiddle):F2}, contrast times {Mathf.Clamp(ScreenSpread / Mathf.Max(spread, 1e-3f), 1f, ScreenContrast):F2}; {(ThermalBlackHot ? "black" : "white")} hot.");
         });
     }
 
