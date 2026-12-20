@@ -283,6 +283,7 @@ internal static partial class NightVisionEyepieces
     internal static bool ThermalThroughMain = true;
     private static bool _thermalOnMain;
     private static ThermalVision? _mainTaken;
+    private static readonly System.Collections.Generic.List<MotionBlur> _mainBlurHeld = new System.Collections.Generic.List<MotionBlur>();
     private static bool _mainNoisy, _mainStuck, _mainBlurred, _mainPixelated, _mainNoted;
     private static bool MainThermalOn => _mainTaken != null && _mainTaken.On;
 
@@ -301,7 +302,16 @@ internal static partial class NightVisionEyepieces
             _mainTaken = null;
         }
         if (main == null)
+        {
+            GiveMotionBlurBack(_mainBlurHeld);
             return;
+        }
+        // (Nor a post-processing motion blur: another mod's, a shutter of 270 degrees, drew leaves and edges out along
+        // every turn of the head in the goggles' picture, the user's "拖影" of 2026-12-20 (their recording). Our own
+        // camera's picture had it kept off since 2026-11-22, this way through the main camera had not. Each frame, as
+        // the volumes a camera is in change; given back as the goggles go up.)
+        if (cameras?.Camera != null)
+            HoldMotionBlur(cameras.Camera, _mainBlurHeld);
         if (_mainTaken == null)
         {
             _mainTaken = main;
@@ -558,7 +568,8 @@ internal static partial class NightVisionEyepieces
         // how 1.8.186 had it, the last the user found whole, until what went wrong is seen and not guessed.)
         if (camera.TryGetComponent(out PostProcessLayer ownLayer) && ownLayer.antialiasingMode != PostProcessLayer.Antialiasing.None)
             ownLayer.antialiasingMode = PostProcessLayer.Antialiasing.None;
-        HoldMotionBlur(camera);
+        _motionBlurHeld.Clear();
+        HoldMotionBlur(camera, _motionBlurHeld);
         ShowSightGlass(ssaa);
         try
         {
@@ -573,7 +584,7 @@ internal static partial class NightVisionEyepieces
             HideSightGlass();
             camera.ResetProjectionMatrix();
             camera.targetTexture = null;
-            GiveMotionBlurBack();
+            GiveMotionBlurBack(_motionBlurHeld);
         }
     }
 
@@ -639,9 +650,8 @@ internal static partial class NightVisionEyepieces
     private static readonly System.Collections.Generic.List<MotionBlur> _motionBlurHeld = new System.Collections.Generic.List<MotionBlur>();
     private static bool _motionBlurNoted;
 
-    private static void HoldMotionBlur(Camera camera)
+    private static void HoldMotionBlur(Camera camera, System.Collections.Generic.List<MotionBlur> held)
     {
-        _motionBlurHeld.Clear();
         if (!camera.TryGetComponent(out PostProcessLayer layer) || PostProcessManager.instance == null)
             return;
         _thermalVolumes.Clear();
@@ -651,26 +661,29 @@ internal static partial class NightVisionEyepieces
             PostProcessProfile? profile = volume != null ? volume.sharedProfile : null;
             if (volume != null && volume.HasInstantiatedProfile())
                 profile = volume.profile;
-            if (profile == null || !profile.TryGetSettings(out MotionBlur blur) || blur == null || !blur.enabled.value || _motionBlurHeld.Contains(blur))
+            if (profile == null || !profile.TryGetSettings(out MotionBlur blur) || blur == null || !blur.enabled.value)
                 continue;
             blur.enabled.value = false;
-            _motionBlurHeld.Add(blur);
+            if (!held.Contains(blur))
+                held.Add(blur);
         }
-        if (_motionBlurHeld.Count > 0 && !_motionBlurNoted)
+        if (held.Count > 0 && !_motionBlurNoted)
         {
             _motionBlurNoted = true;
-            NewCameraPlugin.Log?.LogInfo($"NVG thermal: a post-processing motion blur ({_motionBlurHeld.Count}) kept off our thermal camera's picture.");
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal: a post-processing motion blur ({held.Count}) kept off the thermal picture ({camera.name}).");
         }
     }
 
-    private static void GiveMotionBlurBack()
+    private static void GiveMotionBlurBack(System.Collections.Generic.List<MotionBlur> held)
     {
-        foreach (MotionBlur blur in _motionBlurHeld)
+        if (held.Count == 0)
+            return;
+        foreach (MotionBlur blur in held)
         {
             if (blur != null)
                 blur.enabled.value = true;
         }
-        _motionBlurHeld.Clear();
+        held.Clear();
     }
 
     // On the main camera the game's SSAA stage gives the thermal frame one more pass of the goggles' own material

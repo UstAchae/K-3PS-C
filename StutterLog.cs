@@ -47,7 +47,7 @@ internal static class StutterLog
     private static readonly List<MethodInfo> ToTime = new List<MethodInfo>();
     private static int _timedTo = -1, _timedWell;
     private static Harmony? _timing;
-    private struct SlowOne { internal Type Of; internal long Took; }
+    private struct SlowOne { internal Type Of; internal long Took; internal string? Step; }
     private static List<SlowOne> _slowNow = new List<SlowOne>(16), _slowLast = new List<SlowOne>(16);
 
     private static void ScriptFrom(out long __state) => __state = Stopwatch.GetTimestamp();
@@ -57,6 +57,17 @@ internal static class StutterLog
         long took = Stopwatch.GetTimestamp() - __state;
         if (took > SlowTicks && _slowNow.Count < 16 && __instance != null)
             _slowNow.Add(new SlowOne { Of = __instance.GetType(), Took = took });
+    }
+
+    // 2.0.25: the steps of a bot coming to life, by name. The stops of 180 to 430 ms lay in one bot's update (365 ms of
+    // 385, 2026-12-20 05:13:51), in none of its usual parts, about when a PMC was given its brain.
+    private static readonly HashSet<MethodInfo> Steps = new HashSet<MethodInfo>();
+
+    private static void StepDone(MethodBase __originalMethod, object __instance, long __state)
+    {
+        long took = Stopwatch.GetTimestamp() - __state;
+        if (took > SlowTicks && _slowNow.Count < 16 && __instance != null)
+            _slowNow.Add(new SlowOne { Of = __instance.GetType(), Took = took, Step = __originalMethod.Name });
     }
 
     private static void FindScripts()
@@ -71,6 +82,13 @@ internal static class StutterLog
                 if (method.Name == name && !method.IsAbstract && !method.ContainsGenericParameters && method.ReturnType == typeof(void)
                     && method.GetMethodBody() != null && seen.Add(method))
                     ToTime.Add(method);
+        }
+        void Step(Type? type, string name)
+        {
+            int from = ToTime.Count;
+            Add(type, name);
+            for (int i = from; i < ToTime.Count; i++)
+                Steps.Add(ToTime[i]);
         }
         var assemblies = new HashSet<Assembly> { typeof(GameWorld).Assembly };
         foreach (BepInEx.PluginInfo plugin in BepInEx.Bootstrap.Chainloader.PluginInfos.Values)
@@ -97,7 +115,14 @@ internal static class StutterLog
         Add(typeof(BotsController), "UpdateByUnity");
         Add(typeof(BotOwner), "UpdateManual");
         foreach (PropertyInfo part in typeof(BotOwner).GetProperties(Own))
+        {
             Add(part.PropertyType, "ManualUpdate");
+            Step(part.PropertyType, "Activate");
+            Step(part.PropertyType, "Init");
+        }
+        Step(typeof(BotOwner), "method_10");
+        Step(typeof(BotOwner), "PreActivate");
+        Step(typeof(BotOwner), "CalcGoal");
         foreach (FieldInfo part in typeof(BotOwner).GetFields(Own))
             Add(part.FieldType, "ManualUpdate");
     }
@@ -116,12 +141,13 @@ internal static class StutterLog
         }
         var before = new HarmonyMethod(AccessTools.Method(typeof(StutterLog), nameof(ScriptFrom))) { priority = Priority.First };
         var after = new HarmonyMethod(AccessTools.Method(typeof(StutterLog), nameof(ScriptDone))) { priority = Priority.Last };
+        var stepDone = new HarmonyMethod(AccessTools.Method(typeof(StutterLog), nameof(StepDone))) { priority = Priority.Last };
         long from = Stopwatch.GetTimestamp();
         while (_timedTo < ToTime.Count && Ms(Stopwatch.GetTimestamp() - from) < 4f)
         {
             try
             {
-                _timing!.Patch(ToTime[_timedTo], before, after);
+                _timing!.Patch(ToTime[_timedTo], before, Steps.Contains(ToTime[_timedTo]) ? stepDone : after);
                 _timedWell++;
             }
             catch (Exception) { }   // (one that cannot be timed is left as it is)
@@ -134,7 +160,7 @@ internal static class StutterLog
     private static void NoteScripts()
     {
         for (int i = 0; i < _slowLast.Count; i++)
-            Noted.Append(i == 0 ? " {" : ", ").Append(_slowLast[i].Of.FullName).Append(' ').Append(Ms(_slowLast[i].Took).ToString("F0"));
+            Noted.Append(i == 0 ? " {" : ", ").Append(_slowLast[i].Of.FullName).Append(_slowLast[i].Step != null ? "." : "").Append(_slowLast[i].Step).Append(' ').Append(Ms(_slowLast[i].Took).ToString("F0"));
         if (_slowLast.Count > 0)
             Noted.Append('}');
     }
