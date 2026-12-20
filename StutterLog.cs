@@ -1,23 +1,143 @@
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Text;
 using Comfort.Common;
 using EFT;
 using UnityEngine;
+using UnityEngine.LowLevel;
 
 namespace EFTNewCamera;
 
 // A record of stutters, to find what makes them (the user's, 2026-12-20: "我上把玩的时候一卡一卡的，是什么原因？"; the game's logs have no
 // frame times). In a raid: each frame that took over twice the usual and over Least is noted with what went on in it; a
-// line every Every seconds. To be taken out once it is known.
+// line every Every seconds. 2.0.19: and which parts of the frame took the time (a time stamp after each step of the
+// engine's loop), the slowest camera, the memory taken: stops of 450 ms were left unexplained. To be taken out once it is known.
 internal static class StutterLog
 {
     private const float Least = 0.035f, Every = 15f;   // seconds
     private const int Most = 12;                       // noted a line
-    private static readonly StringBuilder Noted = new StringBuilder(2048);
-    private static readonly FrameTiming[] Timing = new FrameTiming[1];
+    private static readonly StringBuilder Noted = new StringBuilder(4096);
     private static float _usual, _since, _worst, _sum;
     private static int _frames, _slow, _collections;
     private static float _aroundBefore;
-    private static bool _shownBefore;
+    private static bool _shownBefore, _cursorBefore;
+    private static long _heap;
+
+    // The steps: the time since the stamp before goes to the step just done.
+    private sealed class Stamp { internal string Name = ""; internal long Took, Last; internal void Run() { long now = Stopwatch.GetTimestamp(); Took += now - _at; _at = now; } }
+    private struct StutterMarker { }
+    private static readonly List<Stamp> Stamps = new List<Stamp>();
+    private static long _at;
+    private static readonly Camera?[] _drawing = new Camera?[8];
+    private static readonly long[] _drawingFrom = new long[8];
+    private static int _drawn;
+    private static Camera? _slowest, _slowestLast;
+    private static long _slowestTook, _slowestTookLast;
+
+    private static void FrameStart()
+    {
+        long now = Stopwatch.GetTimestamp();
+        for (int i = 0; i < Stamps.Count; i++)
+        {
+            Stamps[i].Last = Stamps[i].Took;
+            Stamps[i].Took = 0;
+        }
+        if (Stamps.Count > 0)
+            Stamps[0].Last = now - _at;   // (what the engine did between two loops)
+        _at = now;
+        _slowestLast = _slowest;
+        _slowestTookLast = _slowestTook;
+        _slowest = null;
+        _slowestTook = 0;
+        _drawn = 0;
+    }
+
+    private static void CameraFrom(Camera camera)
+    {
+        if (_drawn < _drawing.Length)
+        {
+            _drawing[_drawn] = camera;
+            _drawingFrom[_drawn++] = Stopwatch.GetTimestamp();
+        }
+    }
+
+    private static void CameraDone(Camera camera)
+    {
+        for (int i = _drawn - 1; i >= 0; i--)
+        {
+            if (!ReferenceEquals(_drawing[i], camera))
+                continue;
+            long took = Stopwatch.GetTimestamp() - _drawingFrom[i];
+            _drawn = i;
+            if (took > _slowestTook)
+            {
+                _slowestTook = took;
+                _slowest = camera;
+            }
+            return;
+        }
+    }
+
+    // Once a raid: the stamps put into the engine's loop, unless they still stand there.
+    private static void Install()
+    {
+        PlayerLoopSystem loop = PlayerLoop.GetCurrentPlayerLoop();
+        if (loop.subSystemList == null)
+            return;
+        foreach (PlayerLoopSystem part in loop.subSystemList)
+            if (part.type == typeof(StutterMarker))
+                return;
+        Stamps.Clear();
+        Stamps.Add(new Stamp { Name = "between frames" });
+        var parts = new List<PlayerLoopSystem> { new PlayerLoopSystem { type = typeof(StutterMarker), updateDelegate = FrameStart } };
+        foreach (PlayerLoopSystem was in loop.subSystemList)
+        {
+            PlayerLoopSystem part = was;
+            if (part.subSystemList != null && part.subSystemList.Length > 0)
+            {
+                var steps = new List<PlayerLoopSystem>(part.subSystemList.Length * 2);
+                foreach (PlayerLoopSystem step in part.subSystemList)
+                {
+                    steps.Add(step);
+                    var stamp = new Stamp { Name = (part.type != null ? part.type.Name : "?") + "." + (step.type != null ? step.type.Name : "?") };
+                    Stamps.Add(stamp);
+                    steps.Add(new PlayerLoopSystem { type = typeof(StutterMarker), updateDelegate = stamp.Run });
+                }
+                part.subSystemList = steps.ToArray();
+            }
+            parts.Add(part);
+        }
+        loop.subSystemList = parts.ToArray();
+        PlayerLoop.SetPlayerLoop(loop);
+        _at = Stopwatch.GetTimestamp();
+        Camera.onPreCull -= CameraFrom;
+        Camera.onPreCull += CameraFrom;
+        Camera.onPostRender -= CameraDone;
+        Camera.onPostRender += CameraDone;
+        NewCameraPlugin.Log?.LogInfo($"Stutter record: {Stamps.Count} steps of the engine's loop timed.");
+    }
+
+    private static float Ms(long ticks) => ticks * 1000f / Stopwatch.Frequency;
+
+    private static void NoteSteps()
+    {
+        float above = float.MaxValue;
+        for (int n = 0; n < 3; n++)
+        {
+            Stamp? most = null;
+            foreach (Stamp stamp in Stamps)
+                if (Ms(stamp.Last) < above && (most == null || stamp.Last > most.Last))
+                    most = stamp;
+            if (most == null || Ms(most.Last) < 3f)
+                break;
+            above = Ms(most.Last);
+            Noted.Append(n == 0 ? " [" : ", ").Append(most.Name).Append(' ').Append(above.ToString("F0"));
+        }
+        if (above < float.MaxValue)
+            Noted.Append(']');
+        if (_slowestLast != null && Ms(_slowestTookLast) >= 3f)
+            Noted.Append(" camera ").Append(_slowestLast.name).Append(' ').Append(Ms(_slowestTookLast).ToString("F0"));
+    }
 
     internal static void Update()
     {
@@ -28,23 +148,28 @@ internal static class StutterLog
             _usual = 0f;
             return;
         }
+        if (_usual <= 0f)
+            Install();
         float took = Time.unscaledDeltaTime, now = Time.realtimeSinceStartup;
         int collections = System.GC.CollectionCount(0);
-        FrameTimingManager.CaptureFrameTimings();
+        long heap = System.GC.GetTotalMemory(false);
         if (_frames == 0)
         {
             _since = now;
             _worst = _sum = 0f;
             _slow = 0;
             Noted.Length = 0;
-            _collections = collections;
             if (_usual <= 0f)
+            {
                 _usual = Mathf.Min(took, 0.03f);
+                _collections = collections;
+                _heap = heap;
+            }
         }
         _frames++;
         _sum += took;
         _worst = Mathf.Max(_worst, took);
-        bool shown = NightVisionEyepieces.ThermalGogglesOn;
+        bool shown = NightVisionEyepieces.ThermalGogglesOn, cursor = Cursor.visible;
         float around = NightVisionEyepieces.AroundGone;
         if (took > Least && took > 2f * _usual)
         {
@@ -52,10 +177,13 @@ internal static class StutterLog
             if (_slow <= Most)
             {
                 Noted.Append(" | ").Append(System.DateTime.Now.ToString("HH:mm:ss.fff")).Append(' ').Append((took * 1000f).ToString("F0")).Append("ms");
-                if (FrameTimingManager.GetLatestTimings(1, Timing) > 0)
-                    Noted.Append(" cpu").Append(Timing[0].cpuFrameTime.ToString("F0")).Append(" gpu").Append(Timing[0].gpuFrameTime.ToString("F0"));
+                NoteSteps();
+                if (heap - _heap > 2 << 20)
+                    Noted.Append(" +").Append((heap - _heap) >> 20).Append("MB");
                 if (collections != _collections)
                     Noted.Append(" gc");
+                if (cursor)
+                    Noted.Append(cursor != _cursorBefore ? " menu-opened" : " menu");
                 if (shown != _shownBefore)
                     Noted.Append(" T7-switched");
                 if (around >= 1f != _aroundBefore >= 1f)
@@ -65,11 +193,13 @@ internal static class StutterLog
         else
             _usual = Mathf.Lerp(_usual, took, 0.02f);
         _collections = collections;
+        _heap = heap;
         _shownBefore = shown;
+        _cursorBefore = cursor;
         _aroundBefore = around;
         if (now - _since < Every)
             return;
-        NewCameraPlugin.Log?.LogInfo($"Stutter record: {_frames / _sum:F0} fps, usual {_usual * 1000f:F1} ms, worst {_worst * 1000f:F0}, {_slow} slow; thermal {(shown ? "on" : "off")}, around dark {around:F1}, heap {System.GC.GetTotalMemory(false) >> 20} MB, graphics {UnityEngine.Profiling.Profiler.GetAllocatedMemoryForGraphicsDriver() >> 20} MB{Noted}");
+        NewCameraPlugin.Log?.LogInfo($"Stutter record: {_frames / _sum:F0} fps, usual {_usual * 1000f:F1} ms, worst {_worst * 1000f:F0}, {_slow} slow; thermal {(shown ? "on" : "off")}, around dark {around:F1}, heap {heap >> 20} MB, collecting {UnityEngine.Scripting.GarbageCollector.GCMode}{Noted}");
         _frames = 0;
     }
 }

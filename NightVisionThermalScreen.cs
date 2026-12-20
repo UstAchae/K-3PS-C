@@ -26,7 +26,9 @@ internal static partial class NightVisionEyepieces
     private static int _screenZoom = 1;
     internal static System.Action? ThermalPolarityTurned;   // a key pressed: the setting turned over (NewCameraPlugin)
 
-    private const float ScreenMiddle = 0.5f, ScreenContrast = 3f, ScreenSpread = 0.16f, ScreenFollow = 0.8f;   // the last in seconds
+    // White hot: the mean at the grey of the game's own T-7 (54 of 255 after the screen's curve; the user's, 2026-12-20: the
+    // half grey it had was too white beside vanilla's). Black hot: half grey as before, so that what is hot has dark to go to.
+    private const float ScreenMiddle = 0.263f, ScreenMiddleBlack = 0.5f, ScreenContrast = 3f, ScreenSpread = 0.16f, ScreenFollow = 0.8f;   // the last in seconds
     private static readonly Color ScreenWhite = new Color(0.89f, 0.96f, 1f);   // a faint cool white (the user's, 2026-12-20: 2.0.9's less blue, its blue edge kept)
     private const float ScreenCupLight = 0.25f;     // the screen's light in its eyecup, of a tube's
 
@@ -94,7 +96,7 @@ internal static partial class NightVisionEyepieces
         }
         bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
         screen.SetVector(ScreenAreaId, area);
-        screen.SetVector(ScreenId, new Vector4(ScreenMiddle, ScreenContrast, ScreenSpread, ThermalBlackHot ? 1f : 0f));
+        screen.SetVector(ScreenId, new Vector4(ThermalBlackHot ? ScreenMiddleBlack : ScreenMiddle, ScreenContrast, ScreenSpread, ThermalBlackHot ? 1f : 0f));
         screen.SetVector(ScreenTintId, new Vector4(ScreenWhite.r, ScreenWhite.g, ScreenWhite.b, linear ? 1f : 0f));
         // (Followed only from the frame before; switched on again, the mean as it is now.)
         screen.SetFloat(ScreenEaseId, _screenFrame >= Time.frameCount - 1 ? 1f - Mathf.Exp(-Time.deltaTime / ScreenFollow) : 1f);
@@ -127,7 +129,7 @@ internal static partial class NightVisionEyepieces
                 return;
             Vector4 level = request.GetData<Vector4>()[0];
             float spread = Mathf.Sqrt(Mathf.Max(level.y - level.x * level.x, 0f));
-            NewCameraPlugin.Log?.LogInfo($"NVG thermal screen: the game's picture has a mean of {level.x:F3} and a spread of {spread:F3} of the display's range ({(linear ? "linear" : "gamma")} colour); shown about {ScreenMiddle:F2}, contrast times {Mathf.Clamp(ScreenSpread / Mathf.Max(spread, 1e-3f), 1f, ScreenContrast):F2}; {(ThermalBlackHot ? "black" : "white")} hot.");
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal screen: the game's picture has a mean of {level.x:F3} and a spread of {spread:F3} of the display's range ({(linear ? "linear" : "gamma")} colour); shown about {(ThermalBlackHot ? ScreenMiddleBlack : ScreenMiddle):F2}, contrast times {Mathf.Clamp(ScreenSpread / Mathf.Max(spread, 1e-3f), 1f, ScreenContrast):F2}; {(ThermalBlackHot ? "black" : "white")} hot.");
         });
     }
 
