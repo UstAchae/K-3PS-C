@@ -557,6 +557,21 @@ internal static partial class NightVisionEyepieces
         if (camera.TryGetComponent(out PostProcessLayer ownLayer) && ownLayer.antialiasingMode != PostProcessLayer.Antialiasing.None)
             ownLayer.antialiasingMode = PostProcessLayer.Antialiasing.None;
         HoldMotionBlur(camera);
+        // The glass of the red dot being aimed: the game takes it out of every camera's scene and lays it on the main
+        // camera's frame afterwards, but leaves it in the scene while its own goggles are on (SSAAPropagator.SetThermalVisionOn),
+        // where the heat shows it solid. The main camera's thermal is held off here, so it was out, and the room was seen
+        // through the sight (the user's, 2026-12-20: "发现能看到后面...原版的热成像是看不到的"). In the scene for this render.
+        Renderer? glass = ssaa != null ? ssaa.GetCollimatorRenderer() : null;
+        bool glassOut = glass != null && glass.forceRenderingOff;
+        if (glassOut)
+        {
+            glass!.forceRenderingOff = false;
+            if (!_glassNoted)
+            {
+                _glassNoted = true;
+                NewCameraPlugin.Log?.LogInfo($"NVG thermal: the aimed sight's glass ({glass.name}) put back in our thermal camera's scene, solid as the game's goggles have it.");
+            }
+        }
         try
         {
             camera.Render();
@@ -567,6 +582,8 @@ internal static partial class NightVisionEyepieces
         }
         finally
         {
+            if (glassOut)
+                glass!.forceRenderingOff = true;
             camera.ResetProjectionMatrix();
             camera.targetTexture = null;
             GiveMotionBlurBack();
@@ -579,7 +596,7 @@ internal static partial class NightVisionEyepieces
     // volumes this camera's layer takes, for this render only; the main camera's frame keeps it.
     private static readonly System.Collections.Generic.List<PostProcessVolume> _thermalVolumes = new System.Collections.Generic.List<PostProcessVolume>();
     private static readonly System.Collections.Generic.List<MotionBlur> _motionBlurHeld = new System.Collections.Generic.List<MotionBlur>();
-    private static bool _motionBlurNoted;
+    private static bool _motionBlurNoted, _glassNoted;
 
     private static void HoldMotionBlur(Camera camera)
     {

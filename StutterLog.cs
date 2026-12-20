@@ -28,6 +28,8 @@ internal static class StutterLog
     private struct StutterMarker { }
     private static readonly List<Stamp> Stamps = new List<Stamp>();
     private static long _at;
+    private static bool _ran;          // the stamps still stand in the loop: the game puts its own loop back as a raid loads (2.0.19 and 2.0.20 timed nothing after that)
+    private static int _installs;
     private static readonly Camera?[] _drawing = new Camera?[8];
     private static readonly long[] _drawingFrom = new long[8];
     private static int _drawn;
@@ -37,6 +39,7 @@ internal static class StutterLog
     private static void FrameStart()
     {
         long now = Stopwatch.GetTimestamp();
+        _ran = true;
         for (int i = 0; i < Stamps.Count; i++)
         {
             Stamps[i].Last = Stamps[i].Took;
@@ -78,26 +81,30 @@ internal static class StutterLog
         }
     }
 
-    // Once a raid: the stamps put into the engine's loop, unless they still stand there.
+    // The stamps put into the engine's loop, whenever they no longer run there.
     private static void Install()
     {
         PlayerLoopSystem loop = PlayerLoop.GetCurrentPlayerLoop();
         if (loop.subSystemList == null)
             return;
-        foreach (PlayerLoopSystem part in loop.subSystemList)
-            if (part.type == typeof(StutterMarker))
-                return;
+        if (_installs >= 20)
+            return;
+        _installs++;
         Stamps.Clear();
         Stamps.Add(new Stamp { Name = "between frames" });
         var parts = new List<PlayerLoopSystem> { new PlayerLoopSystem { type = typeof(StutterMarker), updateDelegate = FrameStart } };
         foreach (PlayerLoopSystem was in loop.subSystemList)
         {
+            if (was.type == typeof(StutterMarker))
+                continue;
             PlayerLoopSystem part = was;
             if (part.subSystemList != null && part.subSystemList.Length > 0)
             {
                 var steps = new List<PlayerLoopSystem>(part.subSystemList.Length * 2);
                 foreach (PlayerLoopSystem step in part.subSystemList)
                 {
+                    if (step.type == typeof(StutterMarker))
+                        continue;
                     steps.Add(step);
                     var stamp = new Stamp { Name = (part.type != null ? part.type.Name : "?") + "." + (step.type != null ? step.type.Name : "?") };
                     Stamps.Add(stamp);
@@ -114,7 +121,7 @@ internal static class StutterLog
         Camera.onPreCull += CameraFrom;
         Camera.onPostRender -= CameraDone;
         Camera.onPostRender += CameraDone;
-        NewCameraPlugin.Log?.LogInfo($"Stutter record: {Stamps.Count} steps of the engine's loop timed.");
+        NewCameraPlugin.Log?.LogInfo($"Stutter record: {Stamps.Count} steps of the engine's loop timed (time {_installs}).");
     }
 
     private static float Ms(long ticks) => ticks * 1000f / Stopwatch.Frequency;
@@ -148,7 +155,9 @@ internal static class StutterLog
             _usual = 0f;
             return;
         }
-        if (_usual <= 0f)
+        bool timed = _ran;
+        _ran = false;
+        if (!timed)
             Install();
         float took = Time.unscaledDeltaTime, now = Time.realtimeSinceStartup;
         int collections = System.GC.CollectionCount(0);
@@ -177,7 +186,10 @@ internal static class StutterLog
             if (_slow <= Most)
             {
                 Noted.Append(" | ").Append(System.DateTime.Now.ToString("HH:mm:ss.fff")).Append(' ').Append((took * 1000f).ToString("F0")).Append("ms");
-                NoteSteps();
+                if (timed)
+                    NoteSteps();
+                else
+                    Noted.Append(" [steps not timed]");
                 if (heap - _heap > 2 << 20)
                     Noted.Append(" +").Append((heap - _heap) >> 20).Append("MB");
                 if (collections != _collections)
