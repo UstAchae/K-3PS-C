@@ -78,7 +78,7 @@ internal static partial class NightVisionEyepieces
     }
 
     // Before our camera renders: this frame's command buffer, the last frame's history to read and the other to write.
-    private static void PrepareThermalHold(Camera main, int width, int height)
+    private static void PrepareThermalHold(int width, int height)
     {
         if (_thermalCamera == null || _irLightShader == null)
             return;
@@ -122,7 +122,6 @@ internal static partial class NightVisionEyepieces
         _thermalHold.Blit(BuiltinRenderTextureType.CameraTarget, ThermalFrameId);
         _thermalHold.SetGlobalTexture(ThermalHistoryId, _thermalHistory[read]);
         _thermalHold.Blit(ThermalFrameId, _thermalHistory[write], _thermalHoldMaterial, ThermalHoldPass);
-        DrawThermalNear(_thermalHold, main, width, height);
         // (Last onto the camera's own target, as the game's buffer before this one leaves it.)
         _thermalHold.Blit(_thermalHistory[write], BuiltinRenderTextureType.CameraTarget);
         _thermalHold.ReleaseTemporaryRT(ThermalFrameId);
@@ -150,7 +149,6 @@ internal static partial class NightVisionEyepieces
             camera.nonJitteredProjectionMatrix = plain;
             camera.projectionMatrix = jittered;
         }
-        _thermalNearJitter = new Vector2(-x / _thermalPicture.width, -y / _thermalPicture.height);
         Matrix4x4 view = camera.worldToCameraMatrix, now = plain * view;
         // A history only from the frame right before this one.
         bool follows = _thermalHeldFrame == Time.frameCount - 1;
@@ -532,7 +530,7 @@ internal static partial class NightVisionEyepieces
             _thermalPicture.Create();
         }
 
-        PrepareThermalHold(main, width, height);
+        PrepareThermalHold(width, height);
         if (!_effectsCopied)
             CopyMainEffects(main);
         Camera camera = _thermalCamera;
