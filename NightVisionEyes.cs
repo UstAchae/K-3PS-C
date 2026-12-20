@@ -315,8 +315,9 @@ internal static partial class NightVisionEyepieces
         Transform view = camera.transform;
         Vector3 position = view.position;
         binocular.SetMatrix(NightVisionVpId, camera.nonJitteredProjectionMatrix * camera.worldToCameraMatrix);
+        FollowScreenAxis(view);
         for (int i = 0; i < TubeAxisIds.Length; i++)
-            binocular.SetVector(TubeAxisIds[i], -_lensNodes[i].forward);
+            binocular.SetVector(TubeAxisIds[i], _screenStraight * -_lensNodes[i].forward);
         float half = _device.FieldDegrees * 0.5f;
         binocular.SetVector(TubeFieldId, new Vector4(Mathf.Cos((half + TubeFieldFade) * Mathf.Deg2Rad), Mathf.Cos(half * Mathf.Deg2Rad), 0f, 0f));
         // (A screen's field: a rectangle, level with the camera; NvgEyes.cginc, tubeField.)
@@ -505,8 +506,8 @@ internal static partial class NightVisionEyepieces
         _aimRight = (rightAxis - rightLine) * AimShare(rightAxis, rightLine);
         if (_device.Thermal)
         {
-            PlaceMarks(binocular, 0, leftAxis, leftLine, RadiusOf(leftTube, leftGlass, leftDown), view.up);
-            PlaceMarks(binocular, 1, rightAxis, rightLine, RadiusOf(rightTube, rightGlass, rightDown), view.up);
+            PlaceMarks(binocular, 0, _screenStraight * leftAxis, leftLine, RadiusOf(leftTube, leftGlass, leftDown), view.up);
+            PlaceMarks(binocular, 1, _screenStraight * rightAxis, rightLine, RadiusOf(rightTube, rightGlass, rightDown), view.up);
         }
         binocular.SetVector(EyeAimIds[0], aimLeft);
         binocular.SetVector(EyeAimIds[1], _aimRight);
