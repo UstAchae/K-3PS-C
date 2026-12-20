@@ -103,7 +103,6 @@ internal static class HeadwearTilt
                 Degrees = Mathf.Clamp(SavedFor(_helmetId), 0f, Range);
                 if (_helmetKind != null)
                     _shownByKind[_helmetKind] = Degrees;
-                StraightenSlot(model);
             }
             _model = model;
         }
@@ -117,40 +116,6 @@ internal static class HeadwearTilt
             return;
         Quaternion camera = CameraDirection.Resolve(head.rotation);
         _model.RotateAround(head.position + camera * Vector3.up * SkullMiddle, camera * Vector3.right, -Degrees);
-    }
-
-    // The Team Wendy EXFIL's slot for night vision is modelled turned 0.6 degrees aside (its other parts, the mounts, the
-    // goggles and the 37 slots of the game's other helmets are straight), so what hangs from it looks half a degree left of
-    // the view: the T-7's cross stood left of where the gun aims (the user's, 2026-12-20). Set straight while worn.
-    private const string LeaningHelmet = "helmet_team_wendy_exfil", SlotName = "mod_nvg";
-    private const float LeanMost = 2f;   // degrees; more than this is not that fault
-    private static Transform? _slot;
-    private static Quaternion _slotRest, _slotStraight;
-
-    private static void StraightenSlot(Transform model)
-    {
-        if (model.name.IndexOf(LeaningHelmet, System.StringComparison.OrdinalIgnoreCase) < 0)
-            return;
-        // Once a helmet put on; parents come before what hangs from them, so the first is the helmet's own, not the mount's.
-        foreach (Transform node in model.GetComponentsInChildren<Transform>(true))
-        {
-            if (node.name != SlotName)
-                continue;
-            Vector3 right = node.localRotation * Vector3.right;
-            float lean = Vector3.Angle(right, Vector3.right);
-            if (node.parent != model || lean > LeanMost)
-            {
-                NewCameraPlugin.Log?.LogInfo($"Helmet slot: {model.name}'s, under {node.parent.name}, leans {lean:F2} degrees; left as it is.");
-                return;
-            }
-            _slot = node;
-            _slotRest = node.localRotation;
-            _slotStraight = Quaternion.FromToRotation(right, Vector3.right) * _slotRest;
-            node.localRotation = _slotStraight;
-            NewCameraPlugin.Log?.LogInfo($"Helmet slot: {model.name}'s set straight, {lean:F2} degrees taken out.");
-            return;
-        }
-        NewCameraPlugin.Log?.LogInfo($"Helmet slot: none found on {model.name}.");
     }
 
     // Turned while a key is held; written to the config once let go.
@@ -249,8 +214,5 @@ internal static class HeadwearTilt
         if (_model != null)
             _model.SetLocalPositionAndRotation(_restPosition, _restRotation);
         _model = null;
-        if (_slot != null && _slot.localRotation == _slotStraight)
-            _slot.localRotation = _slotRest;
-        _slot = null;
     }
 }
