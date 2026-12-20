@@ -293,11 +293,16 @@ internal static partial class NightVisionEyepieces
     // the field or the projection stay right), all its pixels go there; zoomed in, to the part the zoom shows, which is
     // then drawn finer and not only larger. The eyes and the eyepieces keep the game's field (Fisheye.SeenField). The device
     // itself is not drawn into that frame (it was seen nowhere, and is laid out by the screen).
-    // What is needed is worked out as the eyes are placed and taken for the next frame, with some room about it; kept
-    // while it does, so that the field does not change with every sway.
+    // What is needed is worked out as the eyes are placed and taken for the next frame, with some room about it. The
+    // field must not step: the upscaler's history (DLSS) has no word of a change of field and lays the last frames over
+    // at their old size, a frame or two 11% too small with doubles (2.0.26 went by the needs of the moment, which a walk
+    // swings by as much: 66 jumps in 105 s of the user's recording, 2026-12-20: "画面一直在角色移动的时候抖"). So it goes by
+    // the most needed in the last seconds, which a walk does not change, and slides where it must change at all.
     internal static bool ThermalFine = true;
-    private const float NarrowRoom = 1.08f, NarrowLeast = 1.03f, NarrowLoose = 1.2f;
+    private const float NarrowRoom = 1.05f, NarrowLeast = 1.01f, NarrowLoose = 1.12f, NarrowHold = 6f, NarrowWidens = 0.1f, NarrowCloses = 0.01f;
     private static float _narrowNeeds, _narrowTall;   // tangents of half the height
+    private static float _narrowMost, _narrowMostAt, _narrowGoal;
+    private static int _narrowZoom;
     private static int _narrowNeedsFrame = -10;
     private static int _narrowNotes, _narrowNotedZoom;
 
@@ -332,8 +337,31 @@ internal static partial class NightVisionEyepieces
             _narrowTall = 0f;
             return 0f;
         }
-        if (_narrowTall < _narrowNeeds * NarrowLeast || _narrowTall > _narrowNeeds * NarrowLoose)
-            _narrowTall = _narrowNeeds * NarrowRoom;
+        float now = Time.unscaledTime, passed = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+        if (_narrowTall <= 0f || _narrowZoom != _screenZoom)
+        {
+            _narrowZoom = _screenZoom;
+            _narrowMost = _narrowNeeds;
+            _narrowMostAt = now;
+            _narrowTall = _narrowGoal = _narrowNeeds * NarrowRoom;
+        }
+        if (_narrowNeeds >= _narrowMost * 0.98f)
+        {
+            // (Again about the most: still the most, by the latest of it.)
+            _narrowMost = Mathf.Max(_narrowMost, _narrowNeeds);
+            _narrowMostAt = now;
+        }
+        else if (now - _narrowMostAt > NarrowHold)
+        {
+            _narrowMost = Mathf.Max(_narrowNeeds, _narrowMost * 0.98f);
+            _narrowMostAt = now - NarrowHold + 1f;
+        }
+        if (_narrowGoal < _narrowMost * NarrowLeast || _narrowGoal > _narrowMost * NarrowLoose)
+            _narrowGoal = _narrowMost * NarrowRoom;
+        _narrowTall = _narrowTall < _narrowGoal
+            ? Mathf.Min(_narrowGoal, _narrowTall * (1f + NarrowWidens * passed))
+            : Mathf.Max(_narrowGoal, _narrowTall * (1f - NarrowCloses * passed));
+        _narrowTall = Mathf.Max(_narrowTall, _narrowNeeds);   // (never less than the screen shows)
         float game = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
         if (_narrowTall >= game * 0.97f)
             return 0f;
