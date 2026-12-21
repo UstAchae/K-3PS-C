@@ -53,6 +53,15 @@ internal static partial class NightVisionEyepieces
                 // (Your own headwear made anew, an eyecup fitted or another helmet: the worn pods' nodes looked for again.)
                 if (wearer.IsYourPlayer && __instance.EquipmentSlot == EquipmentSlot.Headwear)
                     WornPodsStale();
+                // Anyone else's goggle throws the eyepieces' light on their face as yours does, in place of the game's
+                // own: a green point at the eye, 5 cm all round, whatever the tube's phosphor, that lit the goggle too
+                // (the user's, 2026-12-21: "人机带夜视仪的时候，照在脸上的光的表现和我们自己做的不一样"). Their mounts stay the game's.
+                if (!wearer.IsYourPlayer)
+                {
+                    Transform? worn = DeviceNode(model, out Device? theirs);
+                    if (worn != null && theirs != null)
+                        ShowGlow(model.transform, worn, theirs, others: true);
+                }
                 return;
             }
             if (__instance.EquipmentSlot == EquipmentSlot.Headwear)
@@ -241,6 +250,7 @@ internal static partial class NightVisionEyepieces
         internal NightVisionDevice? Switch;
         internal string? Item;
         internal Device Kind = null!;
+        internal bool Others;   // another player's in the raid: lit near the camera only
         // (pod: the pod its lens is on, 0 the left or 1 the right, by where the lens stands across the device.)
         internal readonly List<(Light light, float behind, int pod)> Lights = new List<(Light, float, int)>();
     }
@@ -248,12 +258,14 @@ internal static partial class NightVisionEyepieces
     private static readonly List<ShownGlow> _shownGlows = new List<ShownGlow>();
     private static readonly Dictionary<string, Color> _phosphorOf = new Dictionary<string, Color>();
 
-    private static void ShowGlow(Transform model, Transform body, Device kind)
+    private const float OthersFaceLightReach = 25f;   // m: beyond it a face is some pixels wide, its light left out
+
+    private static void ShowGlow(Transform model, Transform body, Device kind, bool others = false)
     {
         if (kind.Thermal)
             return;
         ForgetGlow(model);
-        var glow = new ShownGlow { Model = model, Body = body, Kind = kind, Switch = body.GetComponentInParent<NightVisionDevice>(true) };
+        var glow = new ShownGlow { Model = model, Body = body, Kind = kind, Others = others, Switch = body.GetComponentInParent<NightVisionDevice>(true) };
         float half = FaceField * 0.5f * Mathf.Deg2Rad;
         for (int i = 0; i < kind.Tubes.Length; i++)
         {
@@ -310,6 +322,10 @@ internal static partial class NightVisionEyepieces
 
     private static void UpdateShownGlows()
     {
+        if (_shownGlows.Count == 0)
+            return;
+        Camera? eye = BodyVisibility.Cameras?.Camera;
+        Vector3 from = eye != null ? eye.transform.position : Vector3.zero;
         for (int i = _shownGlows.Count - 1; i >= 0; i--)
         {
             ShownGlow glow = _shownGlows[i];
@@ -320,6 +336,8 @@ internal static partial class NightVisionEyepieces
             }
             NightVisionComponent? component = glow.Switch != null ? DeviceComponent?.GetValue(glow.Switch) as NightVisionComponent : null;
             bool lit = component != null && component.Togglable != null && component.Togglable.On && glow.Body.gameObject.activeInHierarchy;
+            if (lit && glow.Others)
+                lit = eye != null && (glow.Body.position - from).sqrMagnitude < OthersFaceLightReach * OthersFaceLightReach;
             Color color = Color.white;
             if (lit && !_phosphorOf.TryGetValue(glow.Kind.Node, out color))
             {
