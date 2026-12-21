@@ -93,10 +93,6 @@ internal static partial class NightVisionEyepieces
     // Both halves of the device in one set of G-buffers (DrawDirect); false: each in its own, as up to 2.0.53.
     internal static bool DrawOnce = true;
     private static bool _onceNoted;
-    private static int _directFrame = -10;
-    // (For the probe: the device drawn here lately, and what of it.)
-    internal static bool OnceSeen => _direct && Time.frameCount - _directFrame <= 2;
-    internal static string OnceNote => $"{_device.Node}, {_pieces.Count} parts, clip-on {Interop.EyepieceFusion.ClaimedClipOn ?? "none"}";
     private const int ClosePass = 22;
     private static readonly int DirectOnceId = Shader.PropertyToID("_DirectOnce"), DirectSizeId = Shader.PropertyToID("_DirectSize");
     private const int InsertPass = 0, SurfacePass = 1, EvenPass = 2, MotionPass = 3, StencilBitsPass = 4, PlacesPass = 12;
@@ -642,7 +638,6 @@ internal static partial class NightVisionEyepieces
         // aiming): both are wanted at each pixel then.
         bool once = DrawOnce && _directMaterial.passCount > ClosePass && _blend.Mix <= 0f;
         buffer.SetGlobalFloat(DirectOnceId, once ? 1f : 0f);
-        _directFrame = Time.frameCount;
         if (once && !_onceNoted)
         {
             _onceNoted = true;
