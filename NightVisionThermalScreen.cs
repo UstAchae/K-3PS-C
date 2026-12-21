@@ -118,7 +118,10 @@ internal static partial class NightVisionEyepieces
         Graphics.Blit(_screenMeasure, _screenLevels[_screenLevelNow], screen, 1);
         screen.SetTexture(ScreenLevelId, _screenLevels[_screenLevelNow]);
         made = RenderTexture.GetTemporary(picture.width, picture.height, 0, RenderTextureFormat.ARGBHalf);
-        Graphics.Blit(picture, made, screen, 2);
+        RenderTexture? blurred = ThermalNear(camera, picture);   // (NightVisionDefocus.cs)
+        Graphics.Blit(blurred != null ? blurred : picture, made, screen, 2);
+        if (blurred != null)
+            RenderTexture.ReleaseTemporary(blurred);
         _screenFrame = Time.frameCount;
         if (_screenNotes < 4 && on >= _screenNotes * 0.5f)
         {
@@ -232,7 +235,7 @@ internal static partial class NightVisionEyepieces
     // was right to 0.1 px). So within 5 px of something nearer a pixel has that thing's motion (NvgThermalScreen.shader,
     // passes 3 to 5), once the scene and its motion are drawn and before the upscaler reads them. The heat and the game's
     // drawing of it are as they were.
-    private const int EdgeRowPass = 3, EdgeMotionPass = 4, EdgeBackPass = 5;
+    private const int EdgeRowPass = 3, EdgeMotionPass = 4, EdgeBackPass = 5, PeopleKeepPass = 6;
     private static readonly int NearRowId = Shader.PropertyToID("_ThermalNearRow"), NearMotionId = Shader.PropertyToID("_ThermalNearMotion");
     private static CommandBuffer? _edgeMotion;
     private static Camera? _edgeCamera;
@@ -241,22 +244,27 @@ internal static partial class NightVisionEyepieces
     private static void ThermalEdgeMotion(Camera? camera, bool wanted)
     {
         wanted = wanted && camera != null && _thermalScreenShader != null && (camera.depthTextureMode & DepthTextureMode.MotionVectors) != 0;
-        if (wanted && ReferenceEquals(_edgeCamera, camera))
+        if (wanted && ReferenceEquals(_edgeCamera, camera) && _peopleWas != null && _peopleWas.width == camera!.pixelWidth && _peopleWas.height == camera.pixelHeight)
             return;
         if (_edgeCamera != null && _edgeMotion != null)
             _edgeCamera.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha, _edgeMotion);
         _edgeCamera = null;
         if (!wanted)
             return;
-        if (_edgeMotion == null)
+        bool sized = _peopleWas != null && _peopleWas.width == camera!.pixelWidth && _peopleWas.height == camera.pixelHeight;
+        if (_edgeMotion == null || !sized)
         {
             Material screen = _thermalScreenMaterial ??= new Material(_thermalScreenShader!) { name = "Justachae thermal screen", hideFlags = HideFlags.DontSave };
-            _edgeMotion = new CommandBuffer { name = "Justachae thermal edges' motion" };
+            RenderTexture people = PeopleWas(camera!.pixelWidth, camera.pixelHeight);   // (NightVisionThermalPeople.cs)
+            screen.SetTexture(PeopleWasId, people);
+            _edgeMotion ??= new CommandBuffer { name = "Justachae thermal edges' motion" };
+            _edgeMotion.Clear();
             _edgeMotion.GetTemporaryRT(NearRowId, -1, -1, 0, FilterMode.Point, RenderTextureFormat.RGFloat, RenderTextureReadWrite.Linear);
             _edgeMotion.GetTemporaryRT(NearMotionId, -1, -1, 0, FilterMode.Point, RenderTextureFormat.RGHalf, RenderTextureReadWrite.Linear);
             _edgeMotion.Blit(BuiltinRenderTextureType.None, NearRowId, screen, EdgeRowPass);
             _edgeMotion.Blit(BuiltinRenderTextureType.None, NearMotionId, screen, EdgeMotionPass);
             _edgeMotion.Blit(BuiltinRenderTextureType.None, BuiltinRenderTextureType.MotionVectors, screen, EdgeBackPass);
+            _edgeMotion.Blit(BuiltinRenderTextureType.None, people, screen, PeopleKeepPass);
             _edgeMotion.ReleaseTemporaryRT(NearRowId);
             _edgeMotion.ReleaseTemporaryRT(NearMotionId);
             _edgeMotion.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
@@ -273,6 +281,7 @@ internal static partial class NightVisionEyepieces
     private static void ReleaseThermalScreen()
     {
         ThermalEdgeMotion(null, false);
+        ReleasePeople();
         foreach (RenderTexture? texture in new[] { _screenMeasure, _screenLevels[0], _screenLevels[1] })
         {
             if (texture == null)

@@ -5,7 +5,9 @@
 // 2: the picture as the screen shows it: its mean brought to the screen's middle, its spread widened by at most
 //    _Screen.y, pressed softly into black and white; white hot or black hot; the screen's own cool white.
 // 3, 4, 5: the motion of the band the game's thermal draws about what is near (NightVisionEyepieces.ThermalEdgeMotion):
-//    3 the nearest depth along the row and how far off, 4 the nearest over the rows of those and the motion there, 5 put back.
+//    3 the nearest depth along the row and how far off, 4 the nearest over the rows of those and the motion there, 5 put back; about
+//    people who move (NightVisionThermalPeople.cs) with the upscaler told to forget where something nearer has just left,
+//    and where a person moves and their motion says not. 6 this frame's distances, and the motion given, for the next.
 Shader "Justachae/NVG/ThermalScreen" {
  Properties { _MainTex ("picture", 2D) = "black" {} }
  CGINCLUDE
@@ -106,8 +108,68 @@ Shader "Justachae/NVG/ThermalScreen" {
    #pragma vertex vert_img
    #pragma fragment frag
    #pragma target 4.5
+   Texture2D<float> _CameraDepthTexture;
    Texture2D<float2> _ThermalNearMotion;
-   float4 frag (v2f_img i) : SV_Target { return float4(_ThermalNearMotion.Load(int3(i.pos.xy, 0)), 0, 1); }
+   Texture2D<float4> _PeopleWas;
+   float _PeopleCount;
+   float4 _PeopleFeet[8], _PeopleHeads[8];   // in the camera's frame (x right, y up, z ahead); w of the feet: pixels moved this frame
+   float2 _PeopleTan;
+   float4x4 _PeopleThen;
+   // how far a point is from a person's axis, and how far up it
+   float axis (float3 p, int k, out float up) {
+    float3 a = _PeopleFeet[k].xyz, d = _PeopleHeads[k].xyz - a;
+    up = dot(p - a, d) / max(dot(d, d), 1e-4);
+    return length(p - a - d * saturate(up));
+   }
+   float4 frag (v2f_img i) : SV_Target {
+    int2 at = i.pos.xy, size;
+    float2 m = _ThermalNearMotion.Load(int3(at, 0));
+    if (_PeopleCount < 0.5) return float4(m, 0, 1);
+    _CameraDepthTexture.GetDimensions(size.x, size.y);
+    float2 uv = (at + 0.5) / size, ray = (uv * 2 - 1) * _PeopleTan;
+    // only where the ray passes someone
+    bool about = false;
+    int k;
+    float up;
+    for (k = 0; k < (int)_PeopleCount; k++) {
+     float z = max((_PeopleFeet[k].z + _PeopleHeads[k].z) * 0.5, 0.1);
+     about = about || axis(float3(ray, 1) * z, k, up) < 1.6;
+    }
+    if (!about) return float4(m, 0, 1);
+    float z = LinearEyeDepth(_CameraDepthTexture.Load(int3(at, 0)));
+    int2 then = int2(floor((uv - m) * size));
+    float now = 1e6, was = 1e6;
+    [unroll] for (int y = -4; y <= 4; y += 2)
+     [unroll] for (int x = -4; x <= 4; x += 2) {
+      int2 o = int2(x, y);
+      now = min(now, LinearEyeDepth(_CameraDepthTexture.Load(int3(clamp(at + o, 0, size - 1), 0))));
+      was = min(was, _PeopleWas.Load(int3(clamp(then + o, 0, size - 1), 0)).r);
+     }
+    // (what slopes away moves its nearest by part of a pixel with the camera's jitter)
+    bool left = was < now - 0.06 - 0.002 * now - 0.3 * max(z - now, 0) * (z - now < 1), gone = false, still = false;
+    float3 p = float3(ray, 1) * z, q = float3(ray, 1) * was;
+    float4 c = mul(_PeopleThen, float4(p, 1));
+    float2 stood = uv - (c.xy / max(c.w, 1e-4) * 0.5 + 0.5);   // the motion of what stands still there
+    bool same = length((m - stood) * size) < 0.12;
+    for (k = 0; k < (int)_PeopleCount; k++) {
+     gone = gone || left && axis(q, k, up) < 1.2;
+     still = still || _PeopleFeet[k].w > 0.5 && same && axis(p, k, up) < 0.5 && up > 0.08;
+    }
+    return float4(gone || still ? float2(4, 4) : m, 0, 1);
+   }
+   ENDCG
+  }
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 4.5
+   Texture2D<float> _CameraDepthTexture;
+   Texture2D<float2> _ThermalNearMotion;
+   float4 frag (v2f_img i) : SV_Target {
+    int3 at = int3(i.pos.xy, 0);
+    return float4(LinearEyeDepth(_CameraDepthTexture.Load(at)), _ThermalNearMotion.Load(at), 1);
+   }
    ENDCG
   }
  }

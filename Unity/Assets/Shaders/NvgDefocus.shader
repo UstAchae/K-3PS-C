@@ -29,6 +29,7 @@
 //         frame's size; spread (pass 11) it is _Region: only there is the frame worked on (InRegion), elsewhere the
 //         passes give back at once. The blurred frame is only ever seen through the eyepieces.
 // Pass 20: each depth texel's nearest eye depth of itself and its four diagonal neighbours, for pass 10.
+// Pass 21: the picture less _Other; pass 22: the two together, no less than none (the heat over a tube, HeatNear).
 // Pass 0 is left empty, so the others keep their numbers.
 Shader "Justachae/NVG/Defocus" {
  Properties { _MainTex ("frame", 2D) = "black" {} }
@@ -623,6 +624,27 @@ Shader "Justachae/NVG/Defocus" {
     if (!InRegion(du - _DepthJitter.xy))
      return 1e6;
     return NearestZ(du);
+   }
+   ENDCG
+  }
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 3.5
+   sampler2D _Other;
+   float4 frag (v2f_img i) : SV_Target { return float4(tex2D(_MainTex, i.uv).rgb - tex2D(_Other, i.uv).rgb, 1); }
+   ENDCG
+  }
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 3.5
+   sampler2D _Other;
+   float4 frag (v2f_img i) : SV_Target {
+    float4 o = tex2D(_Other, i.uv);
+    return float4(max(tex2D(_MainTex, i.uv).rgb + o.rgb, 0), o.a);
    }
    ENDCG
   }

@@ -54,6 +54,7 @@ internal static partial class NightVisionEyepieces
         _renderedJitter = new Vector2(jittered.m02 - _renderedProjection.m02, jittered.m12 - _renderedProjection.m12);
         _renderedViewProjection = _renderedProjection * _renderedView;
         _renderedFrame = Time.frameCount;
+        NotePeople(camera);
         NoteScope();
     }
 

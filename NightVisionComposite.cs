@@ -159,7 +159,8 @@ internal static partial class NightVisionEyepieces
             Texture picture = LensPicture(camera, ThroughObjective(camera, ForTube(from, ref tubed), ref focused), ref made);
             picture = EaseGrain(picture, ref made);
             picture = TubesGain(picture, ref dimmed);
-            Texture? fusedPicture = Fused(picture, ref fused);
+            Texture? fusedPicture = Fused(camera, picture, ref fused);
+            ReleaseNearKept();
             ReleaseMask();
             Compose(composite, glow, from, into, picture, fusedPicture);
             if (made != null)
@@ -187,7 +188,7 @@ internal static partial class NightVisionEyepieces
     // Another mod's picture laid into the tube's (EyepieceFusion), on a frame the eyepieces claimed for it: for the
     // tubes it goes into (_fusedTubes), the others keep the tube's own. Null when there is none this frame.
     private static string? _fuseNoted;
-    private static Texture? Fused(Texture picture, ref RenderTexture? fused)
+    private static Texture? Fused(Component camera, Texture picture, ref RenderTexture? fused)
     {
         // (The handler of the device worn: its own mod's, EyepieceFusion.Register; the ENVG-B's the old Fuse.)
         if (Interop.EyepieceFusion.ClaimedFrame != Time.frameCount || _clipOnAway || picture is not RenderTexture i2)
@@ -207,6 +208,11 @@ internal static partial class NightVisionEyepieces
             Interop.EyepieceFusion.Failed(key);
             NewCameraPlugin.Log?.LogError($"NVG fusion: the other mod's picture for {key} failed, its eyepieces show the tube's alone from now on: {e}");
             return null;
+        }
+        if (wrote)
+        {
+            HeatNear(camera, i2, fused);   // (NightVisionDefocus.cs)
+            Interop.EyepieceFusion.DrawOver(key, fused);
         }
         if (wrote && _fuseNoted != key)
         {

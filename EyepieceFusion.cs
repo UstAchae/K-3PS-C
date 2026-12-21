@@ -84,6 +84,32 @@ public static class EyepieceFusion
     }
     private static bool _firstFailed;
 
+    // What a device's display writes over its picture (its readings, its mode's name), added 2.0.61, optional: drawn onto
+    // dest right after its handler returned true and what is near was put out of focus (F12 热成像近处虚化), so that the writing
+    // stays sharp over the gun. A mod that registers it leaves the writing out of its handler. Version still 1.
+    private static readonly Dictionary<string, Action<RenderTexture>> Overlays = new Dictionary<string, Action<RenderTexture>>();
+
+    public static void RegisterOverlay(string deviceNode, Action<RenderTexture> draw)
+    {
+        if (!string.IsNullOrEmpty(deviceNode) && draw != null)
+            Overlays[deviceNode] = draw;
+    }
+
+    internal static void DrawOver(string deviceNode, RenderTexture dest)
+    {
+        if (!Overlays.TryGetValue(deviceNode, out Action<RenderTexture> draw))
+            return;
+        try
+        {
+            draw(dest);
+        }
+        catch (Exception e)
+        {
+            Overlays.Remove(deviceNode);
+            NewCameraPlugin.Log?.LogError($"NVG fusion: the writing of {deviceNode} failed, left out from now on: {e}");
+        }
+    }
+
     internal static void Failed(string deviceNode)
     {
         if (Entries.TryGetValue(deviceNode, out Entry entry) && entry.Fuse != null)

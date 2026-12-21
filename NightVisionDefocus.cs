@@ -39,7 +39,9 @@ internal static partial class NightVisionEyepieces
         Shader.PropertyToID("_Far3") };
 
     // Step 3 the lens's way: false (the frame left to the older blur) without the shader.
-    private static bool DefocusThrough(Camera view, RenderTexture frame, ref RenderTexture? made)
+    // tube false: another picture through a lens of the same kind (the thermal's, ThermalNear below): no vials' discs, and
+    // the tube's grain not eased by it.
+    private static bool DefocusThrough(Camera view, RenderTexture frame, ref RenderTexture? made, bool tube = true)
     {
         if (_defocus == null)
             return false;
@@ -76,7 +78,8 @@ internal static partial class NightVisionEyepieces
         RenderTexture? regionLens = null, region = null, regionWide = null;
         defocus.SetFloat(UseRegionId, 0f);
         SetCones(view, defocus, pixelsPerRadian);
-        if (_eyesFrame == Time.frameCount && _glassMaps[0] != null && _glassMaps[1] != null)
+        // (Not for the T-7: its frame is its screen's own field, not the eyes'.)
+        if (!_device.Thermal && _eyesFrame == Time.frameCount && _glassMaps[0] != null && _glassMaps[1] != null)
         {
             int regionWidth = Mathf.Max(width / 4, 1), regionHeight = Mathf.Max(height / 4, 1);
             regionLens = Temporary(regionWidth, regionHeight);
@@ -206,12 +209,34 @@ internal static partial class NightVisionEyepieces
         defocus.SetTexture(MaskFId, Texture2D.blackTexture);
         defocus.SetTexture(SeamId, seam);
         Graphics.Blit(frame, made, defocus, 5);
-        AddTritium(view, made);
-        ReleaseMask();
-        _blurMask = Temporary(width, height);
-        defocus.SetTexture(CoverId, masksBlurred);
-        Graphics.Blit(frame, _blurMask, defocus, 6);
-        defocus.SetTexture(CoverId, Texture2D.blackTexture);
+        if (tube)
+        {
+            AddTritium(view, made);
+            ReleaseMask();
+            _blurMask = Temporary(width, height);
+            defocus.SetTexture(CoverId, masksBlurred);
+            Graphics.Blit(frame, _blurMask, defocus, 6);
+            defocus.SetTexture(CoverId, Texture2D.blackTexture);
+        }
+        if (tube && HeatFollows)
+        {
+            // The heat laid over this tube is blurred next (HeatNear) by the very same nearness: all of it but the
+            // colours' own kept until then.
+            RenderTexture.ReleaseTemporary(thickBlurred);
+            RenderTexture.ReleaseTemporary(thickWide);
+            RenderTexture.ReleaseTemporary(qColor);
+            foreach (RenderTexture? kept in new[] { masksBlurred, masksWide, seam, qRad, closed, scopeSoft, regionLens, region, regionWide })
+                if (kept != null)
+                    NearKept.Add(kept);
+            _nearKeptScale = scale;
+            for (int level = 0; level < DefocusLevels; level++)
+            {
+                RenderTexture.ReleaseTemporary(_levelFar[level]);
+                _levelFar[level] = null;
+            }
+            NoteDefocus(width, height, scale, region != null);
+            return true;
+        }
         foreach (int id in TunerTextureIds)
             defocus.SetTexture(id, Texture2D.blackTexture);
         RenderTexture.ReleaseTemporary(thickBlurred);
@@ -246,12 +271,143 @@ internal static partial class NightVisionEyepieces
             RenderTexture.ReleaseTemporary(_levelFar[level]);
             _levelFar[level] = null;
         }
+        NoteDefocus(width, height, scale, region != null);
+        return true;
+    }
+
+    private static void NoteDefocus(int width, int height, float scale, bool region)
+    {
         if (!_defocusNoted)
         {
             _defocusNoted = true;
-            NewCameraPlugin.Log?.LogInfo($"NVG objective: defocus by bands of nearness (each blurred 0.35 x its radius, shown as against a table), depth jitter-corrected and gathered over frames ({width}x{height} grid, a 1/{DefocusScale} of the frame, scale {scale:F2}; {(region != null ? "about the eyepieces" : "all over the frame")}, within the tubes' fields {(_device.FieldRect.x <= 0f)}).");
+            NewCameraPlugin.Log?.LogInfo($"NVG objective: defocus by bands of nearness (each blurred 0.35 x its radius, shown as against a table), depth jitter-corrected and gathered over frames ({width}x{height} grid, a 1/{DefocusScale} of the frame, scale {scale:F2}; {(region ? "about the eyepieces" : "all over the frame")}, within the tubes' fields {(_device.FieldRect.x <= 0f)}).");
         }
-        return true;
+    }
+
+    // ---- the thermal's own lens (2.0.61, the user's: "夜视仪的近处模糊给 T-7 和热融合也用上"): as the tubes' objective.
+    internal static bool ThermalNearOn = true;          // F12 热成像近处虚化
+    private static readonly System.Collections.Generic.List<RenderTexture> NearKept = new System.Collections.Generic.List<RenderTexture>();
+    private static float _nearKeptScale;
+    private static bool _heatNoted, _thermalNearNoted;
+    private static readonly int OtherId = Shader.PropertyToID("_Other");
+    private const int LessPass = 21, MorePass = 22;
+
+    // Another mod's heat is laid into the tube's picture this frame, and blurred.
+    private static bool HeatFollows => ThermalNearOn && Interop.EyepieceFusion.ClaimedFrame == Time.frameCount && !_clipOnAway
+        && Interop.EyepieceFusion.HandlerOf(_fusionKey) != null;
+
+    // A fusion's picture with its heat as its lens gives it. The tube's picture under it has been through its own
+    // objective; only what the heat added to it (or took) is blurred here, so nothing is blurred twice.
+    private static void HeatNear(Component camera, RenderTexture tube, RenderTexture fused)
+    {
+        if (!ThermalNearOn || _defocus == null || !AtObjective(camera, out Camera view))
+            return;
+        Material defocus = _defocus;
+        RenderTexture heat = RenderTexture.GetTemporary(fused.width, fused.height, 0, RenderTextureFormat.ARGBHalf);
+        heat.filterMode = FilterMode.Bilinear;
+        heat.wrapMode = TextureWrapMode.Clamp;
+        defocus.SetTexture(OtherId, tube);
+        Graphics.Blit(fused, heat, defocus, LessPass);
+        RenderTexture? blurred = null;
+        if (NearKept.Count > 0)
+            blurred = DefocusKept(heat, _nearKeptScale, defocus);
+        else
+            DefocusThrough(view, heat, ref blurred, false);   // (the tubes' own blur switched off)
+        if (blurred != null)
+        {
+            defocus.SetTexture(OtherId, tube);
+            Graphics.Blit(blurred, fused, defocus, MorePass);
+            RenderTexture.ReleaseTemporary(blurred);
+            if (!_heatNoted)
+            {
+                _heatNoted = true;
+                NewCameraPlugin.Log?.LogInfo($"NVG fusion: the heat out of focus near, over the tube's own ({fused.width}x{fused.height}; {(NearKept.Count > 0 ? "by the tube's nearness" : "alone")}).");
+            }
+        }
+        RenderTexture.ReleaseTemporary(heat);
+        defocus.SetTexture(OtherId, Texture2D.blackTexture);
+        ReleaseNearKept();
+    }
+
+    // DefocusThrough's colours alone, by the nearness it has just made for this frame.
+    private static RenderTexture DefocusKept(RenderTexture frame, float scale, Material defocus)
+    {
+        int width = Mathf.Max(frame.width / DefocusScale, 1), height = Mathf.Max(frame.height / DefocusScale, 1);
+        RenderTexture qColor = Temporary(width, height), farQuarter = Temporary(width, height), thickBlurred = Temporary(width, height);
+        Graphics.Blit(frame, qColor, defocus, 9);
+        Graphics.Blit(frame, farQuarter, defocus, 3);
+        for (int level = 0; level < DefocusLevels; level++)
+        {
+            _levelFar[level] = BlurWide(farQuarter, DefocusFillSigmas[level] * scale, defocus);
+            defocus.SetTexture(FarIds[level], _levelFar[level]);
+        }
+        RenderTexture.ReleaseTemporary(farQuarter);
+        defocus.SetTexture(QColorId, qColor);
+        Graphics.Blit(Texture2D.blackTexture, thickBlurred);
+        for (int band = 0; band < DefocusBandMiddles.Length; band++)
+        {
+            float middle = DefocusBandMiddles[band] * scale;
+            defocus.SetVector(BandHatId, new Vector3(band == 0 ? -1f : DefocusBandMiddles[band - 1] * scale, middle,
+                band == DefocusBandMiddles.Length - 1 ? 1e6f : DefocusBandMiddles[band + 1] * scale));
+            defocus.SetFloat(EncInId, band == DefocusEncBand ? 1f : 0f);
+            RenderTexture layer = Layer(0, width, height, defocus);
+            RenderTexture layerBlurred = Blur(layer, Mathf.Max(DefocusBlurPerRadius * middle, scale), defocus);
+            Graphics.Blit(layerBlurred, thickBlurred, defocus, 16);
+            RenderTexture.ReleaseTemporary(layer);
+            RenderTexture.ReleaseTemporary(layerBlurred);
+        }
+        RenderTexture thickWide = Blur(thickBlurred, DefocusShareSigma * scale, defocus);
+        defocus.SetTexture(LThickBId, thickBlurred);
+        defocus.SetTexture(LThickWId, thickWide);
+        RenderTexture made = RenderTexture.GetTemporary(frame.width, frame.height, 0, frame.format);
+        Graphics.Blit(frame, made, defocus, 5);
+        for (int level = 0; level < DefocusLevels; level++)
+        {
+            defocus.SetTexture(FarIds[level], Texture2D.blackTexture);
+            RenderTexture.ReleaseTemporary(_levelFar[level]);
+            _levelFar[level] = null;
+        }
+        RenderTexture.ReleaseTemporary(qColor);
+        RenderTexture.ReleaseTemporary(thickBlurred);
+        RenderTexture.ReleaseTemporary(thickWide);
+        return made;
+    }
+
+    // At the end of every frame's steps, whether the heat was laid or not.
+    private static void ReleaseNearKept()
+    {
+        if (NearKept.Count == 0)
+            return;
+        foreach (RenderTexture kept in NearKept)
+            RenderTexture.ReleaseTemporary(kept);
+        NearKept.Clear();
+        Material? defocus = _defocus;
+        if (defocus == null)
+            return;
+        foreach (int id in TunerTextureIds)
+            defocus.SetTexture(id, Texture2D.blackTexture);
+        foreach (int id in NearKeptIds)
+            defocus.SetTexture(id, Texture2D.blackTexture);
+        defocus.SetFloat(UseRegionId, 0f);
+        defocus.SetFloat(UseConeId, 0f);
+    }
+    private static readonly int[] NearKeptIds = { LThickWId, MaskWId, ScopeSoftId, RegionLensId, RegionId, RegionWideId, GlassAId, GlassBId };
+
+    // The T-7's picture through its lens, before its display (the game's thermal through the main camera: the frame and the
+    // depth are of the same field, whatever that is); null when it is left as it is.
+    private static RenderTexture? ThermalNear(Component camera, Texture picture)
+    {
+        if (!ThermalNearOn || !_thermalOnMain || _defocus == null || _body == null || picture is not RenderTexture frame || _renderedFrame != Time.frameCount
+            || !camera.TryGetComponent(out Camera view) || (_body.TransformPoint(_objectiveFront) - _renderedFrom).magnitude > MaxEyeDistance)
+            return null;
+        RenderTexture? blurred = null;
+        DefocusThrough(view, frame, ref blurred, false);
+        if (!_thermalNearNoted && blurred != null)
+        {
+            _thermalNearNoted = true;
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal: what is near out of focus, as through the tubes' objective ({frame.width}x{frame.height}, field {view.fieldOfView:F1}).");
+        }
+        return blurred;
     }
 
 
