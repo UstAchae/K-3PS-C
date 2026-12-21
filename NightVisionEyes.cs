@@ -688,7 +688,14 @@ internal static partial class NightVisionEyepieces
         Vector2 glassCentre = centre;
         float glassRadius = radius;
         var coneCentre = new Vector2(_fusionCone.x * aspect, _fusionCone.y);
-        if (_clipOnClaimed)
+        if (_awayView && _fusionCone.z > 0f)
+        {
+            // From outside (the free camera, 2.0.60): its field about its tube's axis at its full size, shown through that
+            // tube's glass alone (Compose), as whatever stands behind an eyepiece sees it.
+            centre = coneCentre;
+            radius = _fusionCone.z;
+        }
+        else if (_clipOnClaimed)
         {
             // A clip-on's circle (1.9.7): in the middle of its own tube's eyepiece as that eye sees it, and its field's
             // share of what that eyepiece shows of the tube's (30 of 40 degrees: three quarters of the glass where the

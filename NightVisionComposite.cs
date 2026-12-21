@@ -348,7 +348,9 @@ internal static partial class NightVisionEyepieces
                 : new Vector4(field.x, field.y, share.x * field.z / field.w, share.y * field.z);
         composite.SetVector(FusedRectId, rect);
         // In whatever lens only while the eyepieces are one round field: apart, in its own tubes alone.
-        composite.SetFloat(FusedShareId, 1f - _fieldApart);
+        // (Nor from outside, 2.0.60: the eyepieces are then seen apart, and an ECOTI's circle stood in the other side's glass; the
+        // user's, 2026-12-21: "ECOTI 的区域怎么跑到另一边的目镜上了？")
+        composite.SetFloat(FusedShareId, _awayView ? 0f : 1f - _fieldApart);
         SetThermalMarks(composite);
         composite.SetFloat(SceneOffId, !_device.Thermal ? 0f : _thermalOnMain ? 1f : Mathf.SmoothStep(0f, 1f, _aroundGone));
         // The glow worked out only when it is shown.
