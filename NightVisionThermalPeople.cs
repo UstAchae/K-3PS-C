@@ -31,7 +31,7 @@ internal static partial class NightVisionEyepieces
     private static readonly Vector3[] _personNow = new Vector3[PersonBones];
     private static readonly int PeopleCountId = Shader.PropertyToID("_PeopleCount"), PeopleFeetId = Shader.PropertyToID("_PeopleFeet"),
         PeopleHeadsId = Shader.PropertyToID("_PeopleHeads"), PeopleTanId = Shader.PropertyToID("_PeopleTan"), PeopleThenId = Shader.PropertyToID("_PeopleThen"),
-        PeopleWasId = Shader.PropertyToID("_PeopleWas");
+        PeopleWasId = Shader.PropertyToID("_PeopleWas"), PeopleReachId = Shader.PropertyToID("_PeopleReach");
     private static RenderTexture? _peopleWas;     // last frame's distance of each pixel (r), and the motion given there (gb)
     private static Matrix4x4 _peopleVpWas;
     private static int _peopleFrame = -10, _peopleRaid;
@@ -112,6 +112,8 @@ internal static partial class NightVisionEyepieces
             }
         }
         screen.SetFloat(PeopleCountId, follows ? count : 0f);
+        // (Four pixels for the thermal, whose dark rims reach that far; the tubes' picture has none.)
+        screen.SetFloat(PeopleReachId, _edgeRims ? 4f : 1f);
         screen.SetVectorArray(PeopleFeetId, _peopleFeet);
         screen.SetVectorArray(PeopleHeadsId, _peopleHeads);
         screen.SetVector(PeopleTanId, new Vector4(1f / _renderedProjection.m00, 1f / _renderedProjection.m11, 0f, 0f));

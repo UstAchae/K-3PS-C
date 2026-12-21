@@ -114,6 +114,7 @@ Shader "Justachae/NVG/ThermalScreen" {
    float _PeopleCount;
    float4 _PeopleFeet[8], _PeopleHeads[8];   // in the camera's frame (x right, y up, z ahead); w of the feet: pixels moved this frame
    float2 _PeopleTan;
+   float _PeopleReach;   // pixels about a person that still count as them: 4 for the thermal (its dark rims), 1 for the tubes
    float4x4 _PeopleThen;
    // how far a point is from a person's axis, and how far up it
    float axis (float3 p, int k, out float up) {
@@ -141,7 +142,7 @@ Shader "Justachae/NVG/ThermalScreen" {
     float now = 1e6, was = 1e6;
     [unroll] for (int y = -4; y <= 4; y += 2)
      [unroll] for (int x = -4; x <= 4; x += 2) {
-      int2 o = int2(x, y);
+      int2 o = int2(float2(x, y) * _PeopleReach * 0.25);
       now = min(now, LinearEyeDepth(_CameraDepthTexture.Load(int3(clamp(at + o, 0, size - 1), 0))));
       was = min(was, _PeopleWas.Load(int3(clamp(then + o, 0, size - 1), 0)).r);
      }

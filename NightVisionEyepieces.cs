@@ -541,6 +541,11 @@ internal static partial class NightVisionEyepieces
         _thermalOnMain = ThermalThroughMain && thermal && on && _flip >= 0.999f && _device.Sealed && !_seenFromOutside;
         HoldMainThermal(cameras, thermal && worn && !_thermalOnMain);
         MainThermalMode(cameras, _thermalOnMain);
+        // (Nor over the tubes' picture: it comes after the upscaler and reads the same motion, so where the upscaler is told
+        // to forget a person who has gone it drew that strip out, slantwise, over them: a dark band behind whoever ran, the
+        // user's video of 2026-12-21 13:25, with another mod's motion blur on. Given back above, taken again each frame.)
+        if (!thermal && on && cameras?.Camera != null)
+            HoldMotionBlur(cameras.Camera, _mainBlurHeld);
         ThermalEdgeMotion(cameras?.Camera, thermal ? _thermalOnMain && MainThermalOn : on, thermal);
         KeepThermalGlow(thermalDevice);
         UpdateThermalScreen(thermal && on);

@@ -804,7 +804,7 @@ internal static partial class NightVisionEyepieces
         if (held.Count > 0 && !_motionBlurNoted)
         {
             _motionBlurNoted = true;
-            NewCameraPlugin.Log?.LogInfo($"NVG thermal: a post-processing motion blur ({held.Count}) kept off the thermal picture ({camera.name}).");
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal: a post-processing motion blur ({held.Count}) kept off the goggles' picture ({camera.name}).");
         }
     }
 
