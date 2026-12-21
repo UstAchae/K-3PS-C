@@ -242,7 +242,9 @@ internal static partial class NightVisionEyepieces
 
     // The eyepieces' light on the face of such a model, as on the player's own (NightVisionFaceLight): a spot light
     // behind each lens of its own, its cookie the lens's disc spread by the field, lit while the goggle is switched on;
-    // in the phosphor's colour the player last saw it in (BRNVG's, or the game's filter's), else the goggle's own.
+    // in the phosphor's colour of the picture chosen: BRNVG's, as set for that very item, else the goggle's own, which the
+    // game's filter takes. (Until 2.0.52 the colour last seen through the goggle: none after a start, and green in the
+    // overview where BRNVG shows it white; the user's, 2026-12-21.)
     // (Restored as 1.8.2 had it, 1.9.21.)
     private sealed class ShownGlow
     {
@@ -250,6 +252,8 @@ internal static partial class NightVisionEyepieces
         internal NightVisionDevice? Switch;
         internal string? Item;
         internal Device Kind = null!;
+        internal Color Colour = Color.white;
+        internal float ColourUntil;   // looked up again then (the picture chosen, BRNVG's settings)
         internal bool Others;   // another player's in the raid: lit near the camera only
         // (pod: the pod its lens is on, 0 the left or 1 the right, by where the lens stands across the device.)
         internal readonly List<(Light light, float behind, int pod)> Lights = new List<(Light, float, int)>();
@@ -296,6 +300,50 @@ internal static partial class NightVisionEyepieces
         _shownGlows.Add(glow);
     }
 
+    private static Color ShownPhosphor(Device kind, NightVisionComponent component)
+    {
+        Color color = component.Template.Color;
+        if (Picture == PictureBrnvg && !kind.Fusion && BodyVisibility.NightRendererType != null)
+        {
+            if (BrnvgPhosphor(component.Item.TemplateId.ToString()) is Color set)
+                color = set;
+            else if (_phosphorOf.TryGetValue(kind.Node, out Color seen))
+                color = seen;   // (an item BRNVG has no settings of its own for: as last seen)
+        }
+        float brightest = Mathf.Max(color.r, Mathf.Max(color.g, color.b));
+        return brightest > 1e-4f ? color / brightest : Color.white;
+    }
+
+    private static bool _brnvgSettingsResolved;
+    private static FieldInfo? _brnvgData, _brnvgConfig;
+    private static PropertyInfo? _brnvgValues, _brnvgRed, _brnvgGreen, _brnvgBlue;
+
+    // The phosphor BRNVG has set for an item (AssetHelper.NvgData, read only); null where it has none.
+    private static Color? BrnvgPhosphor(string template)
+    {
+        if (!_brnvgSettingsResolved)
+        {
+            _brnvgSettingsResolved = true;
+            Assembly? brnvg = BodyVisibility.NightRendererType?.Assembly;
+            _brnvgData = brnvg?.GetType("BorkelRNVG.Helpers.AssetHelper")?.GetField("NvgData", BindingFlags.Public | BindingFlags.Static);
+            _brnvgConfig = brnvg?.GetType("BorkelRNVG.Models.NvgData")?.GetField("NightVisionConfig");
+            _brnvgValues = _brnvgConfig?.FieldType.GetProperty("Values");
+            _brnvgRed = _brnvgValues?.PropertyType.GetProperty("PhosphorRed");
+            _brnvgGreen = _brnvgValues?.PropertyType.GetProperty("PhosphorGreen");
+            _brnvgBlue = _brnvgValues?.PropertyType.GetProperty("PhosphorBlue");
+            bool found = _brnvgData != null && _brnvgRed != null && _brnvgGreen != null && _brnvgBlue != null;
+            NewCameraPlugin.Log?.LogInfo("Face light: " + (found ? "the phosphor as BRNVG has it set for each goggle" : "BRNVG's phosphor settings not found: the goggles' own colour"));
+        }
+        if (_brnvgRed == null || _brnvgGreen == null || _brnvgBlue == null)
+            return null;
+        object? entry = _brnvgData?.GetValue(null) is System.Collections.IDictionary all && all.Contains(template) ? all[template] : null;
+        object? config = entry != null ? _brnvgConfig!.GetValue(entry) : null;
+        object? values = config != null ? _brnvgValues!.GetValue(config) : null;
+        if (values == null)
+            return null;
+        return new Color((float)_brnvgRed.GetValue(values), (float)_brnvgGreen.GetValue(values), (float)_brnvgBlue.GetValue(values));
+    }
+
     private static void ForgetGlow(Transform model)
     {
         for (int i = _shownGlows.Count - 1; i >= 0; i--)
@@ -338,13 +386,12 @@ internal static partial class NightVisionEyepieces
             bool lit = component != null && component.Togglable != null && component.Togglable.On && glow.Body.gameObject.activeInHierarchy;
             if (lit && glow.Others)
                 lit = eye != null && (glow.Body.position - from).sqrMagnitude < OthersFaceLightReach * OthersFaceLightReach;
-            Color color = Color.white;
-            if (lit && !_phosphorOf.TryGetValue(glow.Kind.Node, out color))
+            if (lit && Time.unscaledTime >= glow.ColourUntil)
             {
-                Color own = component!.Template.Color;
-                float brightest = Mathf.Max(own.r, Mathf.Max(own.g, own.b));
-                color = brightest > 1e-4f ? own / brightest : Color.white;
+                glow.ColourUntil = Time.unscaledTime + 2f;
+                glow.Colour = ShownPhosphor(glow.Kind, component!);
             }
+            Color color = glow.Colour;
             // The game's own green glow off: the eyepieces' light is ours (as on the worn goggle: KeepGlow).
             if (glow.Switch != null && glow.Switch._light != null && glow.Switch._light.enabled)
                 glow.Switch._light.enabled = false;
