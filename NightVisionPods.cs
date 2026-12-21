@@ -332,9 +332,9 @@ internal static partial class NightVisionEyepieces
         }
         int state = PodState(item);
         int was = state;
-        if (PodLeftKey.IsDown())
+        if (!ClipOnLink.TakesModeArrows && PodLeftKey.IsDown())
             state ^= 1;
-        if (PodRightKey.IsDown())
+        if (!ClipOnLink.TakesModeArrows && PodRightKey.IsDown())
             state ^= 2;
         if (state != was)
             SavePodState(item, state);

@@ -57,7 +57,7 @@ internal static partial class NightVisionEyepieces
     {
         if (!shown || Cursor.visible)
             return;
-        if (PressedNow(ThermalNextKey) || PressedNow(ThermalPreviousKey))
+        if (!ClipOnLink.TakesModeArrows && (PressedNow(ThermalNextKey) || PressedNow(ThermalPreviousKey)))
             ThermalPolarityTurned?.Invoke();
         if (ClipOnLink.TakesArrows)
             return;   // aiming through a night-vision clip-on: the arrows turn its gain knob
