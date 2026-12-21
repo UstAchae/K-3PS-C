@@ -454,6 +454,7 @@ internal static partial class NightVisionEyepieces
         InstallEyepieceImage(harmony);
         InstallIr(harmony);
         InstallThermal(harmony);
+        InstallMotionBack(harmony);
         InstallPreviewMounts(harmony);
         InstallPods(harmony);
         TrackAmbientLights();
@@ -546,7 +547,9 @@ internal static partial class NightVisionEyepieces
         // user's video of 2026-12-21 13:25, with another mod's motion blur on. Given back above, taken again each frame.)
         if (!thermal && on && cameras?.Camera != null)
             HoldMotionBlur(cameras.Camera, _mainBlurHeld);
-        ThermalEdgeMotion(cameras?.Camera, thermal ? _thermalOnMain && MainThermalOn : on, thermal);
+        bool goggles = thermal ? _thermalOnMain && MainThermalOn : on;
+        bool plain = !goggles && !(thermal && on) && PlainTrails(cameras?.Camera);
+        ThermalEdgeMotion(cameras?.Camera, goggles || plain, thermal && !plain, plain);
         KeepThermalGlow(thermalDevice);
         UpdateThermalScreen(thermal && on);
         FollowAround(thermal && on && powered && _device.Sealed && !_thermalOnMain && !_seenFromOutside);

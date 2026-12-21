@@ -1,4 +1,6 @@
+using System.Reflection;
 using BepInEx.Configuration;
+using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -241,14 +243,65 @@ internal static partial class NightVisionEyepieces
     private static Camera? _edgeCamera;
     private static bool _edgeNoted, _edgeRims, _edgePlainNoted;
 
+    // Without any device too: the game's DLSS leaves the same trail behind people in the plain picture (the user's test,
+    // 2026-12-21: gone with DLSS off, not with the motion blur off). There the game's motion is put back as soon as the
+    // upscaler has read it (giveBack): the player's own motion blur comes after it and must not read "forget".
+    private static bool _edgeGives, _edgeGiveNoted;
+    private static RenderTexture? _motionKept;          // the game's motion as it was, this frame
+
+    private static bool PlainTrails(Camera? camera) =>
+        camera != null && camera.TryGetComponent(out SSAA stage) && stage.IsUsingDLSS();
+
+    private static void InstallMotionBack(Harmony harmony)
+    {
+        MethodInfo? upscale = AccessTools.Method(typeof(SSAAImpl), nameof(SSAAImpl.RenderImage), new[] { typeof(RenderTexture), typeof(RenderTexture), typeof(bool), typeof(CommandBuffer) });
+        if (upscale != null)
+            harmony.Patch(upscale, postfix: new HarmonyMethod(typeof(NightVisionEyepieces).GetMethod(nameof(MotionBackPostfix), BindingFlags.NonPublic | BindingFlags.Static)));
+    }
+
+    private static void MotionBackPostfix(SSAAImpl __instance, RenderTexture destination, CommandBuffer externalCommandBuffer)
+    {
+        if (!_edgeGives || _edgeCamera == null || _motionKept == null || externalCommandBuffer == null || __instance.gameObject != _edgeCamera.gameObject)
+            return;
+        externalCommandBuffer.Blit(_motionKept, BuiltinRenderTextureType.MotionVectors);
+        externalCommandBuffer.SetRenderTarget(destination);
+        if (!_edgeGiveNoted)
+        {
+            _edgeGiveNoted = true;
+            NewCameraPlugin.Log?.LogInfo("Plain picture: where a person has just gone DLSS is told to forget them; the game's motion put back after it.");
+        }
+    }
+
+    private static RenderTexture MotionKept(int width, int height)
+    {
+        if (_motionKept != null && _motionKept.width == width && _motionKept.height == height)
+            return _motionKept;
+        ReleaseMotionKept();
+        _motionKept = new RenderTexture(width, height, 0, RenderTextureFormat.RGHalf, RenderTextureReadWrite.Linear)
+        {
+            name = "Justachae motion kept", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave,
+        };
+        _motionKept.Create();
+        return _motionKept;
+    }
+
+    private static void ReleaseMotionKept()
+    {
+        if (_motionKept == null)
+            return;
+        _motionKept.Release();
+        Object.Destroy(_motionKept);
+        _motionKept = null;
+    }
+
     //
     // Without the rims for the tubes' picture (rims false): the same upscaler left other people's old places dark on the
     // snow beside them, seen through a fusion most of all, the heat keeping to the man and the tubes' picture of him
     // trailing (the user's video, 2026-12-21 13:14: "热融合的拖影还在"). There only the people's step runs.
-    private static void ThermalEdgeMotion(Camera? camera, bool wanted, bool rims)
+    private static void ThermalEdgeMotion(Camera? camera, bool wanted, bool rims, bool giveBack = false)
     {
         wanted = wanted && camera != null && _thermalScreenShader != null && (camera.depthTextureMode & DepthTextureMode.MotionVectors) != 0;
-        if (wanted && ReferenceEquals(_edgeCamera, camera) && _edgeRims == rims && _peopleWas != null && _peopleWas.width == camera!.pixelWidth && _peopleWas.height == camera.pixelHeight)
+        if (wanted && ReferenceEquals(_edgeCamera, camera) && _edgeRims == rims && _edgeGives == giveBack && _peopleWas != null && _peopleWas.width == camera!.pixelWidth && _peopleWas.height == camera.pixelHeight)
             return;
         if (_edgeCamera != null && _edgeMotion != null)
             _edgeCamera.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha, _edgeMotion);
@@ -256,7 +309,7 @@ internal static partial class NightVisionEyepieces
         if (!wanted)
             return;
         bool sized = _peopleWas != null && _peopleWas.width == camera!.pixelWidth && _peopleWas.height == camera.pixelHeight;
-        if (_edgeMotion == null || !sized || _edgeRims != rims)
+        if (_edgeMotion == null || !sized || _edgeRims != rims || _edgeGives != giveBack)
         {
             Material screen = _thermalScreenMaterial ??= new Material(_thermalScreenShader!) { name = "Justachae thermal screen", hideFlags = HideFlags.DontSave };
             RenderTexture people = PeopleWas(camera!.pixelWidth, camera.pixelHeight);   // (NightVisionThermalPeople.cs)
@@ -264,24 +317,33 @@ internal static partial class NightVisionEyepieces
             _edgeMotion ??= new CommandBuffer { name = "Justachae thermal edges' motion" };
             _edgeMotion.Clear();
             _edgeRims = rims;
+            _edgeGives = giveBack;
             _edgeMotion.GetTemporaryRT(NearRowId, -1, -1, 0, FilterMode.Point, RenderTextureFormat.RGFloat, RenderTextureReadWrite.Linear);
-            _edgeMotion.GetTemporaryRT(NearMotionId, -1, -1, 0, FilterMode.Point, RenderTextureFormat.RGHalf, RenderTextureReadWrite.Linear);
+            RenderTexture? kept = giveBack ? MotionKept(camera.pixelWidth, camera.pixelHeight) : null;
+            if (kept == null)
+                _edgeMotion.GetTemporaryRT(NearMotionId, -1, -1, 0, FilterMode.Point, RenderTextureFormat.RGHalf, RenderTextureReadWrite.Linear);
             if (rims)
             {
                 _edgeMotion.Blit(BuiltinRenderTextureType.None, NearRowId, screen, EdgeRowPass);
                 _edgeMotion.Blit(BuiltinRenderTextureType.None, NearMotionId, screen, EdgeMotionPass);
+            }
+            else if (kept != null)
+            {
+                _edgeMotion.Blit(BuiltinRenderTextureType.MotionVectors, kept);
+                _edgeMotion.SetGlobalTexture(NearMotionId, kept);
             }
             else
                 _edgeMotion.Blit(BuiltinRenderTextureType.MotionVectors, NearMotionId);
             _edgeMotion.Blit(BuiltinRenderTextureType.None, BuiltinRenderTextureType.MotionVectors, screen, EdgeBackPass);
             _edgeMotion.Blit(BuiltinRenderTextureType.None, people, screen, PeopleKeepPass);
             _edgeMotion.ReleaseTemporaryRT(NearRowId);
-            _edgeMotion.ReleaseTemporaryRT(NearMotionId);
+            if (kept == null)
+                _edgeMotion.ReleaseTemporaryRT(NearMotionId);
             _edgeMotion.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
         }
         _edgeCamera = camera;
         camera!.AddCommandBuffer(CameraEvent.AfterForwardAlpha, _edgeMotion);
-        if (!rims && !_edgePlainNoted)
+        if (!rims && !giveBack && !_edgePlainNoted)
         {
             _edgePlainNoted = true;
             NewCameraPlugin.Log?.LogInfo("NVG tubes: where a person has just gone the upscaler is told to forget them.");
@@ -297,6 +359,7 @@ internal static partial class NightVisionEyepieces
     {
         ThermalEdgeMotion(null, false, true);
         ReleasePeople();
+        ReleaseMotionKept();
         foreach (RenderTexture? texture in new[] { _screenMeasure, _screenLevels[0], _screenLevels[1] })
         {
             if (texture == null)
