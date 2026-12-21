@@ -309,16 +309,6 @@ Shader "Justachae/NVG/Direct" {
   #endif
  }
 
- // Through a lens on this side of the line between the eyes: the left eye's left of it, the right's right (drawn first).
- bool throughOwnLens (float2 uv) {
-  return uv.x < _DirectSplit ? within(_DirectLens0, uv, _EyeInvVP0, _EyeAim0) : within(_DirectLens1, uv, _EyeInvVP1, _EyeAim1);
- }
- #if defined(UNITY_REVERSED_Z)
- #define FAR_CLIP 0
- #else
- #define FAR_CLIP 1
- #endif
-
  ENDCG
  SubShader {
   Pass {
@@ -858,70 +848,6 @@ Shader "Justachae/NVG/Direct" {
     if (ownerRight(i.pos.xy) == (_DirectHalf > 0.5))
      discard;
     return 0;
-   }
-   ENDCG
-  }
-  // 23 to 26: the device drawn by its own materials straight into the main camera's G-buffer, ahead of the scene
-  // (NightVisionDirect.cs, DrawFirst): no G-buffers of its own and nothing put in after.
-  // 23: what is seen through a lens closed to it beforehand, by a depth nothing is before, and marked in the stencil.
-  Pass {
-   Cull Off ZWrite On ZTest Always ColorMask 0
-   Stencil { Ref 64 WriteMask 64 Comp Always Pass Replace }
-   CGPROGRAM
-   #pragma vertex vert
-   #pragma fragment frag
-   #pragma target 3.5
-   float4 frag (v2f i) : SV_Target {
-    if (!throughOwnLens(i.screen.xy / i.screen.w))
-     discard;
-    return 0;
-   }
-   ENDCG
-  }
-  // 24: and opened again for the scene, to be drawn there behind it: by the mark.
-  Pass {
-   Cull Off ZWrite On ZTest Always ColorMask 0
-   Stencil { Ref 64 ReadMask 64 Comp Equal Pass Zero }
-   CGPROGRAM
-   #pragma vertex farVert
-   #pragma fragment frag
-   float4 farVert (float4 v : POSITION) : SV_POSITION { return float4(v.xy, FAR_CLIP, 1); }
-   float4 frag () : SV_Target { return 0; }
-   ENDCG
-  }
-  // 25: the stencil the game leaves under the device (its lamps and its decals go by it), wherever anything of it was drawn.
-  Pass {
-   Cull Off ZWrite Off ZTest Greater ColorMask 0
-   Stencil { Ref [_DirectStencilRef] WriteMask 255 Comp Always Pass Replace }
-   CGPROGRAM
-   #pragma vertex farVert
-   #pragma fragment frag
-   float4 farVert (float4 v : POSITION) : SV_POSITION { return float4(v.xy, FAR_CLIP, 1); }
-   float4 frag () : SV_Target { return 0; }
-   ENDCG
-  }
-  // 26: its motion, as pass 3's, where the frame's depth is its own.
-  Pass {
-   Cull Back ZWrite Off ZTest Always
-   CGPROGRAM
-   #pragma vertex motionVert
-   #pragma fragment frag
-   #pragma target 3.5
-   float4x4 _DirectNowVP, _DirectOldVP, _DirectOldM;
-   struct m2f { float4 pos : SV_POSITION; float4 screen : TEXCOORD0; float4 now : TEXCOORD1; float4 old : TEXCOORD2; };
-   m2f motionVert (float4 v : POSITION) {
-    m2f o;
-    o.pos = UnityObjectToClipPos(v);
-    o.screen = ComputeScreenPos(o.pos);
-    o.now = mul(_DirectNowVP, mul(unity_ObjectToWorld, v));
-    o.old = mul(_DirectOldVP, mul(_DirectOldM, v));
-    return o;
-   }
-   float4 frag (m2f i) : SV_Target {
-    float scene = SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, i.screen.xy / i.screen.w);
-    if (abs(scene - i.pos.z) > max(scene * 0.002, 0.0000003))
-     discard;
-    return float4((i.now.xy / i.now.w - i.old.xy / i.old.w) * 0.5, 0, 1);
    }
    ENDCG
   }

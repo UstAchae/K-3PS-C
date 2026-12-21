@@ -892,6 +892,10 @@ internal static partial class NightVisionEyepieces
         RenderTexture.active = active;
     }
 
+    // Both eyes' views side by side and whole: each lens map then drawn by its own half.
+    private static bool SideBySideNow => !_device.Thermal && !_device.Monocular && !_awayView
+        && _blend.Mix <= 0f && _sideGone[0] <= 0f && _sideGone[1] <= 0f;
+
     // Which tube each pixel looks into: the device's own opaque meshes drawn black, then a card over each eyecup's
     // opening, just above its rim, on which each line of sight is followed to the lenses (NvgLensMask.shader).
     // Everything as it stands from the eye (the eye at zero, its view turned but not moved; see NightVisionPrecise).
@@ -952,7 +956,7 @@ internal static partial class NightVisionEyepieces
         buffer.ClearRenderTarget(true, true, Color.clear);
         buffer.SetViewProjectionMatrices(view, projection);
         // (Each eye's own half and a little past the line between them, all that is looked up of it with the eyes' views side by
-        // side; the whole frame of both before 2.0.56.)
+        // side; the whole frame of both before 2.0.57.)
         if (to > from)
             buffer.EnableScissorRect(new Rect(from, 0f, to - from, target.height));
         // Meshes at their transforms as they are now: a renderer hidden from the main camera keeps the pose it had
