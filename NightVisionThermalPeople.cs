@@ -6,7 +6,7 @@ using UnityEngine.Rendering;
 
 namespace EFTNewCamera;
 
-// Other people through the T-7 left themselves behind (the user's video, 2026-12-21: a teammate turning some way off, each
+// Other people through the T-7, and through the tubes, left themselves behind (the user's video, 2026-12-21: a teammate turning some way off, each
 // frame's gun and legs still there a second after). The game's upscaler keeps the last frames' picture by the motion it is
 // given; replayed on the same library, a man whose motion is missing trails just so in a picture as dark as the thermal's,
 // and one whose motion is right all but does not. So about people who move the upscaler is told to forget (a motion off
@@ -107,7 +107,7 @@ internal static partial class NightVisionEyepieces
                 }
                 _peopleNear[slot] = away;
                 Vector3 low = _renderedView.MultiplyPoint3x4(feet), high = _renderedView.MultiplyPoint3x4(_personNow[0] + new Vector3(0f, 0.15f, 0f));
-                _peopleFeet[slot] = new Vector4(low.x, low.y, -low.z, most);
+                _peopleFeet[slot] = new Vector4(low.x, low.y, -low.z, _edgeRims ? most : 0f);   // (0: only where they left is forgotten)
                 _peopleHeads[slot] = new Vector4(high.x, high.y, -high.z, 0f);
             }
         }

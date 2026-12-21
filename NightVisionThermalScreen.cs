@@ -239,12 +239,16 @@ internal static partial class NightVisionEyepieces
     private static readonly int NearRowId = Shader.PropertyToID("_ThermalNearRow"), NearMotionId = Shader.PropertyToID("_ThermalNearMotion");
     private static CommandBuffer? _edgeMotion;
     private static Camera? _edgeCamera;
-    private static bool _edgeNoted;
+    private static bool _edgeNoted, _edgeRims, _edgePlainNoted;
 
-    private static void ThermalEdgeMotion(Camera? camera, bool wanted)
+    //
+    // Without the rims for the tubes' picture (rims false): the same upscaler left other people's old places dark on the
+    // snow beside them, seen through a fusion most of all, the heat keeping to the man and the tubes' picture of him
+    // trailing (the user's video, 2026-12-21 13:14: "热融合的拖影还在"). There only the people's step runs.
+    private static void ThermalEdgeMotion(Camera? camera, bool wanted, bool rims)
     {
         wanted = wanted && camera != null && _thermalScreenShader != null && (camera.depthTextureMode & DepthTextureMode.MotionVectors) != 0;
-        if (wanted && ReferenceEquals(_edgeCamera, camera) && _peopleWas != null && _peopleWas.width == camera!.pixelWidth && _peopleWas.height == camera.pixelHeight)
+        if (wanted && ReferenceEquals(_edgeCamera, camera) && _edgeRims == rims && _peopleWas != null && _peopleWas.width == camera!.pixelWidth && _peopleWas.height == camera.pixelHeight)
             return;
         if (_edgeCamera != null && _edgeMotion != null)
             _edgeCamera.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha, _edgeMotion);
@@ -252,17 +256,23 @@ internal static partial class NightVisionEyepieces
         if (!wanted)
             return;
         bool sized = _peopleWas != null && _peopleWas.width == camera!.pixelWidth && _peopleWas.height == camera.pixelHeight;
-        if (_edgeMotion == null || !sized)
+        if (_edgeMotion == null || !sized || _edgeRims != rims)
         {
             Material screen = _thermalScreenMaterial ??= new Material(_thermalScreenShader!) { name = "Justachae thermal screen", hideFlags = HideFlags.DontSave };
             RenderTexture people = PeopleWas(camera!.pixelWidth, camera.pixelHeight);   // (NightVisionThermalPeople.cs)
             screen.SetTexture(PeopleWasId, people);
             _edgeMotion ??= new CommandBuffer { name = "Justachae thermal edges' motion" };
             _edgeMotion.Clear();
+            _edgeRims = rims;
             _edgeMotion.GetTemporaryRT(NearRowId, -1, -1, 0, FilterMode.Point, RenderTextureFormat.RGFloat, RenderTextureReadWrite.Linear);
             _edgeMotion.GetTemporaryRT(NearMotionId, -1, -1, 0, FilterMode.Point, RenderTextureFormat.RGHalf, RenderTextureReadWrite.Linear);
-            _edgeMotion.Blit(BuiltinRenderTextureType.None, NearRowId, screen, EdgeRowPass);
-            _edgeMotion.Blit(BuiltinRenderTextureType.None, NearMotionId, screen, EdgeMotionPass);
+            if (rims)
+            {
+                _edgeMotion.Blit(BuiltinRenderTextureType.None, NearRowId, screen, EdgeRowPass);
+                _edgeMotion.Blit(BuiltinRenderTextureType.None, NearMotionId, screen, EdgeMotionPass);
+            }
+            else
+                _edgeMotion.Blit(BuiltinRenderTextureType.MotionVectors, NearMotionId);
             _edgeMotion.Blit(BuiltinRenderTextureType.None, BuiltinRenderTextureType.MotionVectors, screen, EdgeBackPass);
             _edgeMotion.Blit(BuiltinRenderTextureType.None, people, screen, PeopleKeepPass);
             _edgeMotion.ReleaseTemporaryRT(NearRowId);
@@ -271,7 +281,12 @@ internal static partial class NightVisionEyepieces
         }
         _edgeCamera = camera;
         camera!.AddCommandBuffer(CameraEvent.AfterForwardAlpha, _edgeMotion);
-        if (!_edgeNoted)
+        if (!rims && !_edgePlainNoted)
+        {
+            _edgePlainNoted = true;
+            NewCameraPlugin.Log?.LogInfo("NVG tubes: where a person has just gone the upscaler is told to forget them.");
+        }
+        if (rims && !_edgeNoted)
         {
             _edgeNoted = true;
             NewCameraPlugin.Log?.LogInfo("NVG thermal: the rims the game's thermal draws about what is near have its motion (5 px), ahead of the upscaler.");
@@ -280,7 +295,7 @@ internal static partial class NightVisionEyepieces
 
     private static void ReleaseThermalScreen()
     {
-        ThermalEdgeMotion(null, false);
+        ThermalEdgeMotion(null, false, true);
         ReleasePeople();
         foreach (RenderTexture? texture in new[] { _screenMeasure, _screenLevels[0], _screenLevels[1] })
         {
