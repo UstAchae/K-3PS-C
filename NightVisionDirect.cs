@@ -108,6 +108,7 @@ internal static partial class NightVisionEyepieces
     private const int LensClosePass = 23, LensOpenPass = 24, FirstStencilPass = 25, FirstMotionPass = 26, FirstPlacesPass = 27;
     private static CommandBuffer? _directFirst;
     private static string? _firstNoted;
+    private static bool _grassNoted;
     // Not while the two eyes' views lie one over the other (a monocular aiming: both are wanted at each pixel), nor from
     // outside, nor the thermal goggles, which have their own way.
     private static bool AheadNow => DrawFirst && !_device.Thermal && !_awayView && _blend.Mix <= 0f;
@@ -627,6 +628,20 @@ internal static partial class NightVisionEyepieces
             main.AddCommandBuffer(CameraEvent.BeforeImageEffectsOpaque, _directMotion);
             foreach (CommandBuffer b in opaqueEffects)
                 main.AddCommandBuffer(CameraEvent.BeforeImageEffectsOpaque, b);
+            // Ahead of the grass: the game writes its depth here first and then draws it only where the depth is just that.
+            // After it, our lenses opened for the scene (LensOpenPass) wiped that depth, and no grass at all was drawn with
+            // any goggle on (2.0.58 to 2.0.64, the user's: "周围的草都没画").
+            main.RemoveCommandBuffer(CameraEvent.BeforeGBuffer, _directFirst);
+            CommandBuffer[] beforeScene = main.GetCommandBuffers(CameraEvent.BeforeGBuffer);
+            main.RemoveCommandBuffers(CameraEvent.BeforeGBuffer);
+            main.AddCommandBuffer(CameraEvent.BeforeGBuffer, _directFirst);
+            foreach (CommandBuffer b in beforeScene)
+                main.AddCommandBuffer(CameraEvent.BeforeGBuffer, b);
+            if (!_grassNoted)
+            {
+                _grassNoted = true;
+                NewCameraPlugin.Log?.LogInfo($"NVG device: drawn ahead of {beforeScene.Length} other(s) before the scene ({string.Join(", ", System.Array.ConvertAll(beforeScene, b => b.name))}).");
+            }
             _arrangedCount = main.commandBufferCount;
         }
         _directMaterial ??= new Material(_directShader) { name = "Justachae NVG device in the main camera", hideFlags = HideFlags.DontSave };
