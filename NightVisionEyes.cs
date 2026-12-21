@@ -609,7 +609,7 @@ internal static partial class NightVisionEyepieces
         {
             // (A clip-on's: its own tube's eyepiece, from that eyepiece's eye.)
             bool clipLeft = _device.Monocular ? monocularLeft : (_clipTube < CentreLensB) == (leftTube == CentreLensA);
-            FusionField(camera, clipLeft ? leftTube : rightTube, position + (clipLeft ? leftShift : rightShift));
+            FusionField(camera, clipLeft ? leftTube : rightTube, position + (clipLeft ? leftShift : rightShift), clipLeft);
         }
         else
             FusionField(camera, _device.FusionTubes != null && _device.FusionTubes.Length > 0 ? _device.FusionTubes[0] : a <= b ? CentreLensB : CentreLensA, position + rightShift);
@@ -652,7 +652,7 @@ internal static partial class NightVisionEyepieces
     // narrowest of what the eye looks through (lens, eyecup throat, lip) nor cut by the tube's field: which of those
     // was narrowest changed with the eye (aimed or not, eyecups on or off), and the rectangle grew and shrank against
     // the eyepiece. Where the cup's lip or throat hides some of it, it is hidden there like the rest of the picture.
-    private static void FusionField(Camera camera, int rightLens, Vector3 eye)
+    private static void FusionField(Camera camera, int rightLens, Vector3 eye, bool clipLeft = false)
     {
         if (!_device.Fusion && !_clipOnClaimed || Interop.EyepieceFusion.ClaimedFrame != Time.frameCount || rightLens >= _lensNodes.Length)
             return;
@@ -722,6 +722,25 @@ internal static partial class NightVisionEyepieces
             Vector2 onScreen = Vector2.Lerp(ownCentre, coneCentre, atAxis);
             radius = Mathf.Min(_fusionCone.z, _clipShare * seen);
             centre = onScreen - (glassCentre - coneCentre) * _fieldApart;
+            // (2.0.59) Aiming, as the F-PANO's rectangle on every goggle (the user's, 2026-12-21: "以 F-PANO 为准"): about
+            // the axis with the aiming eye the clip-on's own, and with the gun on the other shoulder its own size still,
+            // a set way over toward its own tube, the sight still before it. By the glasses alone the PVS-31A's went
+            // 0.22 of the height over, off the sight, the GPNVG-18's hardly at all, both smaller. Eased with the aim and
+            // the change of shoulders; not with the eyepieces apart, nor one swung away, nor on a monocular.
+            if (!_device.Monocular)
+            {
+                float aimed = CameraPosition.ViewAimed * (1f - _fieldApart) * (1f - Mathf.Max(_sideGone[0], _sideGone[1]))
+                    * (1f - Mathf.Max(PodGone(CentreLensA), PodGone(CentreLensB)));
+                if (aimed > 0f)
+                {
+                    float own1 = clipLeft ? -1f : 1f;
+                    float otherEye = 0.5f * (1f - own1 * CameraPosition.AimSide);
+                    var aimedCentre = new Vector2(coneCentre.x + own1 * otherEye * AimedOver * 0.5f * projection.m11, coneCentre.y);
+                    float aimedRadius = Mathf.Min(_fusionCone.z, _clipShare * Mathf.Min(glassRadius, field));
+                    centre = Vector2.Lerp(centre, aimedCentre, aimed);
+                    radius = Mathf.Lerp(radius, aimedRadius, aimed);
+                }
+            }
         }
         else if (_fusionCone.z > 0f)
         {
@@ -756,6 +775,9 @@ internal static partial class NightVisionEyepieces
             NewCameraPlugin.Log?.LogInfo($"NVG fusion: the field given {Interop.EyepieceFusion.FieldInMainUv}: the glass as its eye sees it ({glassCentre.x / aspect:F3}, {glassCentre.y:F3}) radius {glassRadius:F3} (rim {rim * 1000f:F1} mm, {(glass - eye).magnitude * 1000f:F0} mm from the eye), the tube's own field ({_fusionCone.x:F3}, {_fusionCone.y:F3}) radius {_fusionCone.z:F3}.");
         }
     }
+    // Aiming with the other eye, how far over toward its own tube a clip-on's circle stands: the tangent of 6.7 degrees, the
+    // F-PANO's own, measured on the user's two pictures of it (0.125 of the height at a field of 50 degrees).
+    private const float AimedOver = 0.117f;
     private static string? _fusionFieldNoted;
     private static int _fusionFieldFrame = -10;
     private static Vector3 _fusionCone;   // the tube's own field this frame: its centre (uv) and radius (of the height)
