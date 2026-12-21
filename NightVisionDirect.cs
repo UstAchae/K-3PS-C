@@ -90,10 +90,28 @@ internal static partial class NightVisionEyepieces
     private static Camera? _directCamera;
     private static int _arrangedCount = -1;
     private static bool _direct;
+    private static int _directFrame = -10;
+    // (For the probe: the device drawn here lately, and what of it.)
+    internal static bool OnceSeen => _direct && Time.frameCount - _directFrame <= 2;
+    internal static string OnceNote => $"{_device.Node}, {_pieces.Count} parts, clip-on {Interop.EyepieceFusion.ClaimedClipOn ?? "none"}";
     // Both halves of the device in one set of G-buffers (DrawDirect); false: each in its own, as up to 2.0.53.
     internal static bool DrawOnce = true;
     private static bool _onceNoted;
     private const int ClosePass = 22;
+    // The two halves, pressed together, drawn by the game's own materials straight into the main camera's G-buffer ahead of the
+    // scene (the user's, 2026-12-21: "直接以挤压后的夜视仪为真实来画光"): what the housing covers of the scene is then not worked
+    // out at all, and the device needs no G-buffers of its own, no putting in, no putting in again after the decals (they go
+    // by the stencil, NvgDirect.shader pass 25). By its true offsets from the eye, not its place in the world: it does not
+    // shake far out in a map. The halves meet in a line, no strip. Tried on the GPNVG-18 first.
+    internal static bool DrawFirst = true;
+    private const int LensClosePass = 23, LensOpenPass = 24, FirstStencilPass = 25, FirstMotionPass = 26;
+    private const string FirstDevice = "nvg_l3_gpnvg-18_anvis_LOD0";
+    private static CommandBuffer? _directFirst;
+    private static bool _firstNoted;
+    // Both eyes' views side by side, whole, and nothing between: what the drawing ahead of the scene and the lens maps'
+    // halves (NightVisionEyes.cs) go by.
+    private static bool SideBySideNow => DrawFirst && _device.Node == FirstDevice && !_device.Sealed && !_device.Thermal && !_awayView
+        && _blend.Mix <= 0f && _sideGone[0] <= 0f && _sideGone[1] <= 0f;
     private static readonly int DirectOnceId = Shader.PropertyToID("_DirectOnce"), DirectSizeId = Shader.PropertyToID("_DirectSize");
     private const int InsertPass = 0, SurfacePass = 1, EvenPass = 2, MotionPass = 3, StencilBitsPass = 4, PlacesPass = 12;
     private static readonly int ShadeLeftCupId = Shader.PropertyToID("_ShadeLeftCup");
@@ -374,7 +392,7 @@ internal static partial class NightVisionEyepieces
         _goggleShiftOld = _goggleShiftNow;
     }
 
-    private static void DrawMotion(CommandBuffer buffer, Camera main, Matrix4x4 turned, Matrix4x4 projection, Vector3 leftShift, Vector3 rightShift, bool once, float stripFrom, float stripTo)
+    private static void DrawMotion(CommandBuffer buffer, Camera main, Matrix4x4 turned, Matrix4x4 projection, Vector3 leftShift, Vector3 rightShift, bool once, float stripFrom, float stripTo, int pass = MotionPass)
     {
         Matrix4x4 nowVP = main.nonJitteredProjectionMatrix * turned;
         // After a gap there is no last frame to go by: as if it had not moved.
@@ -411,7 +429,7 @@ internal static partial class NightVisionEyepieces
                 buffer.SetGlobalMatrix(DirectOldM, fromOldEye * old);
                 buffer.SetGlobalMatrix(DirectOldMSame, fromEye * old);
                 for (int s = 0; seen && s < piece.Mesh.subMeshCount; s++)
-                    buffer.DrawMesh(piece.Mesh, fromEye * piece.FromCamera, _directMaterial!, s, MotionPass);
+                    buffer.DrawMesh(piece.Mesh, fromEye * piece.FromCamera, _directMaterial!, s, pass);
             }
             if (once && seen)
                 buffer.DisableScissorRect();
@@ -516,6 +534,7 @@ internal static partial class NightVisionEyepieces
         _directAgain?.Clear();
         _directEnd?.Clear();
         _directMotion?.Clear();
+        _directFirst?.Clear();
     }
 
     private static readonly int DirectOverId = Shader.PropertyToID("_DirectOver"),
@@ -571,11 +590,13 @@ internal static partial class NightVisionEyepieces
         _directAgain ??= new CommandBuffer { name = "Justachae NVG device after the decals" };
         _directEnd ??= new CommandBuffer { name = "Justachae NVG device's fade evened" };
         _directMotion ??= new CommandBuffer { name = "Justachae NVG device's motion" };
+        _directFirst ??= new CommandBuffer { name = "Justachae NVG device ahead of the scene" };
         CommandBuffer buffer = _directBuffer;
         buffer.Clear();
         _directAgain.Clear();
         _directEnd.Clear();
         _directMotion.Clear();
+        _directFirst.Clear();
         if (_directShader == null)
             return;
         if (_directCamera != main)
@@ -586,7 +607,9 @@ internal static partial class NightVisionEyepieces
                 _directCamera.RemoveCommandBuffer(CameraEvent.BeforeLighting, _directAgain);
                 _directCamera.RemoveCommandBuffer(CameraEvent.AfterImageEffectsOpaque, _directEnd);
                 _directCamera.RemoveCommandBuffer(CameraEvent.BeforeImageEffectsOpaque, _directMotion);
+                _directCamera.RemoveCommandBuffer(CameraEvent.BeforeGBuffer, _directFirst);
             }
+            main.AddCommandBuffer(CameraEvent.BeforeGBuffer, _directFirst);
             main.AddCommandBuffer(CameraEvent.AfterGBuffer, buffer);
             _directCamera = main;
             _arrangedCount = -1;
@@ -623,6 +646,14 @@ internal static partial class NightVisionEyepieces
         Vector3 place = main.transform.position;
         Matrix4x4 turned = main.worldToCameraMatrix;
         turned.SetColumn(3, new Vector4(0f, 0f, 0f, 1f));
+        _directFrame = Time.frameCount;
+        // (Two eyes' guns apart, TwoEyes.cs: only as the blend has them, never with the halves side by side; asked all the same.)
+        if (SideBySideNow && _directMaterial.passCount > FirstMotionPass && _lensMaps[0] != null && _lensMaps[1] != null
+            && TwoEyes.GunHere(main.transform.rotation, out _, out _, out _) == null)
+        {
+            DrawAhead(main, place, turned, leftShift, rightShift, split, width, height);
+            return;
+        }
         // The main camera's view with a near plane of the device's own, to a far plane past all of it; the jitter and the
         // fisheye's field as they are.
         float near = DirectNear;
@@ -804,6 +835,66 @@ internal static partial class NightVisionEyepieces
         if (once)
             buffer.DisableScissorRect();
         buffer.ReleaseTemporaryRT(DirectLitNow);
+    }
+
+    // The device ahead of the scene (DrawFirst).
+    private static void DrawAhead(Camera main, Vector3 place, Matrix4x4 turned, Vector3 leftShift, Vector3 rightShift, float split, int width, int height)
+    {
+        CommandBuffer buffer = _directFirst!;
+        Material material = _directMaterial!, composite = _binocularMaterial!;
+        float line = Mathf.Round(split * width);
+        if (!_firstNoted)
+        {
+            _firstNoted = true;
+            NewCameraPlugin.Log?.LogInfo($"NVG device: drawn pressed together straight into the frame, ahead of the scene ({_device.Node}, {_pieces.Count} parts, met at {split:F2}, {width}x{height}, stencil {_stencilRef:F0}).");
+        }
+        for (int side = 0; side < 2; side++)
+        {
+            buffer.SetGlobalTexture(DirectLens[side], _lensMaps[side]!);
+            material.SetMatrix(EyeInvVpIds[side], composite.GetMatrix(EyeInvVpIds[side]));
+            material.SetVector(EyeAimIds[side], composite.GetVector(EyeAimIds[side]));
+        }
+        for (int i = 0; i < TubeAxisIds.Length; i++)
+            material.SetVector(TubeAxisIds[i], composite.GetVector(TubeAxisIds[i]));
+        material.SetVector(TubeFieldId, composite.GetVector(TubeFieldId));
+        material.SetVector(TubeRectId, composite.GetVector(TubeRectId));
+        material.SetVector(TubeUpId, composite.GetVector(TubeUpId));
+        material.SetFloat(DirectStencilRefId, _stencilRef);
+        buffer.SetGlobalFloat(DirectSplit, line / width);
+        buffer.SetGlobalVector(DirectOverId, Vector4.zero);
+        buffer.SetGlobalVector(DirectInset, new Vector4(DirectInsetPixels / Mathf.Max(Screen.width, 1), DirectInsetPixels / Mathf.Max(Screen.height, 1), 0f, 0f));
+
+        buffer.SetRenderTarget(_mainGBuffer, BuiltinRenderTextureType.CameraTarget);
+        // What is seen through the lenses closed to the device, opened again for the scene after it.
+        buffer.DrawMesh(_directQuad!, Matrix4x4.identity, material, 0, LensClosePass);
+        // (By the camera's own near and far planes: its depth is then the frame's as it is.)
+        buffer.SetViewProjectionMatrices(turned, main.projectionMatrix);
+        buffer.SetGlobalVector(CameraPlaceId, new Vector4(0f, 0f, 0f, 1f));
+        for (int half = 0; half < 2; half++)
+        {
+            buffer.EnableScissorRect(half == 0 ? new Rect(0f, 0f, line, height) : new Rect(line, 0f, width - line, height));
+            foreach (Piece piece in _pieces)
+            {
+                Matrix4x4 fromEye = Matrix4x4.Translate(-PieceShift(piece.Renderer.transform, half, leftShift, rightShift));
+                piece.Renderer.GetPropertyBlock(_pieceBlock);
+                int count = Mathf.Min(piece.Materials.Length, piece.Mesh.subMeshCount);
+                for (int s = 0; s < count; s++)
+                {
+                    if (piece.Passes[s] >= 0)
+                        buffer.DrawMesh(piece.Mesh, fromEye * piece.FromCamera, piece.Materials[s], s, piece.Passes[s], _pieceBlock);
+                }
+            }
+        }
+        buffer.DisableScissorRect();
+        buffer.SetGlobalVector(CameraPlaceId, new Vector4(place.x, place.y, place.z, 1f));
+        buffer.SetViewProjectionMatrices(main.worldToCameraMatrix, main.projectionMatrix);
+        buffer.DrawMesh(_directQuad!, Matrix4x4.identity, material, 0, LensOpenPass);
+        buffer.DrawMesh(_directQuad!, Matrix4x4.identity, material, 0, FirstStencilPass);
+        if ((main.depthTextureMode & DepthTextureMode.MotionVectors) != 0)
+            DrawMotion(_directMotion!, main, turned, main.projectionMatrix, leftShift, rightShift, true, line, line, FirstMotionPass);
+        // (The guns' part of it as DrawDirect leaves it with no gun apart.)
+        DrawGun(_directBuffer!, main, place, turned, main.projectionMatrix, width, height);
+        DrawGunMotion(_directMotion!, main, turned, main.projectionMatrix, false, false);
     }
 
     // The bare eye's gun (and its hands and arms), drawn from that eye into G-buffers of its own, as the device is; put into

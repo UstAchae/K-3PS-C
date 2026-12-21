@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "2.0.55";
+    public const string PluginVersion = "2.0.56";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -720,6 +720,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         HeadwearTilt.UpdateShown();
         NightVisionEyepieces.UpdatePreviewMounts();
         Fisheye.LateUpdate();
+        NightVisionOnceProbe.Tick();
     }
 }
 

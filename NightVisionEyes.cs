@@ -577,7 +577,14 @@ internal static partial class NightVisionEyepieces
             // through it. With the glass's map cleared too, the lenses were holes while the device was down and off: switched off
             // while aiming, the game left it down for a couple of seconds before flipping it up, and the room showed in both
             // lenses as through open tubes (a flash), until the device flipped away.
-            DrawLensMap(lensMap, glassMap, position, shift, turned, projection);
+            // (Side by side, each eye's is looked up as far as the line between them and the strip they are eased over.)
+            float mapFrom = 0f, mapTo = 0f;
+            if (_direct && SideBySideNow)
+            {
+                mapFrom = side == 0 ? 0f : Mathf.Clamp(Mathf.Floor((pictureSplit - Overscan * 0.5f) * lensMap.width) - 8f, 0f, lensMap.width - 1f);
+                mapTo = side == 0 ? Mathf.Clamp(Mathf.Ceil((pictureSplit + Overscan * 0.5f) * lensMap.width) + 8f, 1f, lensMap.width) : lensMap.width;
+            }
+            DrawLensMap(lensMap, glassMap, position, shift, turned, projection, mapFrom, mapTo);
             if (!Active)
                 ClearLensMap(lensMap);
             Transform lens = _lensNodes[side == 0 ? (a <= b ? CentreLensA : CentreLensB) : (a <= b ? CentreLensB : CentreLensA)];
@@ -888,7 +895,7 @@ internal static partial class NightVisionEyepieces
     // Which tube each pixel looks into: the device's own opaque meshes drawn black, then a card over each eyecup's
     // opening, just above its rim, on which each line of sight is followed to the lenses (NvgLensMask.shader).
     // Everything as it stands from the eye (the eye at zero, its view turned but not moved; see NightVisionPrecise).
-    private static void DrawLensMap(RenderTexture target, RenderTexture glass, Vector3 cameraPlace, Vector3 shift, Matrix4x4 view, Matrix4x4 projection)
+    private static void DrawLensMap(RenderTexture target, RenderTexture glass, Vector3 cameraPlace, Vector3 shift, Matrix4x4 view, Matrix4x4 projection, float from = 0f, float to = 0f)
     {
         _lensMapMaterial ??= new Material(_lensMaskShader) { name = "Justachae NVG lens map", hideFlags = HideFlags.DontSave };
         _card ??= CardMesh();
@@ -944,6 +951,10 @@ internal static partial class NightVisionEyepieces
         buffer.SetRenderTarget(_lensTargets, target.depthBuffer);
         buffer.ClearRenderTarget(true, true, Color.clear);
         buffer.SetViewProjectionMatrices(view, projection);
+        // (Each eye's own half and a little past the line between them, all that is looked up of it with the eyes' views side by
+        // side; the whole frame of both before 2.0.56.)
+        if (to > from)
+            buffer.EnableScissorRect(new Rect(from, 0f, to - from, target.height));
         // Meshes at their transforms as they are now: a renderer hidden from the main camera keeps the pose it had
         // when last drawn, a frame behind the device.
         foreach (Renderer blocker in Blockers())
@@ -968,6 +979,8 @@ internal static partial class NightVisionEyepieces
             Matrix4x4 card = Matrix4x4.TRS(middle, Quaternion.LookRotation(normal, _body.forward), new Vector3(size.x, size.y, 1f));
             buffer.DrawMesh(_card, card, _lensMapMaterial, 0, 1);
         }
+        if (to > from)
+            buffer.DisableScissorRect();
         Graphics.ExecuteCommandBuffer(buffer);
     }
 
