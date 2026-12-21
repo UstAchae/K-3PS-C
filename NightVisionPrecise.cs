@@ -29,7 +29,7 @@ internal static partial class NightVisionEyepieces
             return false;
         if (!NewCameraSwitch.AtEyes(camera))
         {
-            _awayView = !_device.Thermal;
+            _awayView = !_device.Thermal || _seenFromOutside;
             if (_awayView && !_awayNoted)
             {
                 _awayNoted = true;

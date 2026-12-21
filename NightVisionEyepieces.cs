@@ -536,13 +536,15 @@ internal static partial class NightVisionEyepieces
             _phosphorOf[_device.Node] = PhosphorColor();
         _split = _flip;
         // (All the way down and on: the main camera's own thermal draws the picture, NightVisionThermal.cs.)
-        _thermalOnMain = ThermalThroughMain && thermal && on && _flip >= 0.999f && _device.Sealed;
+        // (Looked at by a free camera: our own camera's, NightVisionThermal.cs.)
+        FollowOutside(player, thermal && on);
+        _thermalOnMain = ThermalThroughMain && thermal && on && _flip >= 0.999f && _device.Sealed && !_seenFromOutside;
         HoldMainThermal(cameras, thermal && worn && !_thermalOnMain);
         MainThermalMode(cameras, _thermalOnMain);
         ThermalEdgeMotion(cameras?.Camera, _thermalOnMain && MainThermalOn);
         KeepThermalGlow(thermalDevice);
         UpdateThermalScreen(thermal && on);
-        FollowAround(thermal && on && powered && _device.Sealed && !_thermalOnMain);
+        FollowAround(thermal && on && powered && _device.Sealed && !_thermalOnMain && !_seenFromOutside);
         if (thermal && on && !_thermalOnMain && _thermalNoted != _body)
         {
             _thermalNoted = _body;

@@ -102,6 +102,8 @@ internal static partial class NightVisionEyepieces
         // (Before anything here reads the camera's projection: with the surroundings dark it sees no further than the device
         // this frame, NightVisionThermal.cs; by how the last frame stood.)
         SkipMainScene(camera);
+        if (NewCameraSwitch.CarriedOff(camera))
+            _carriedOffFrame = Time.frameCount;
         // Once the device's mount is set for this frame: the camera has been placed by now. The device drawn into the
         // main camera by this mod (NightVisionDirect.cs), its lenses left open, so the lenses' picture is made from the
         // scene behind them; drawn with the eye at the origin, so it does not shake far out in a map.

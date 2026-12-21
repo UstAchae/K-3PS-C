@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "2.0.61";
+    public const string PluginVersion = "2.0.62";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -741,6 +741,9 @@ internal static class NewCameraSwitch
     // camera places itself after this mod does).
     internal static bool AtEyes(Camera camera) => _poseFrame == Time.frameCount && (camera.transform.position - _posePosition).sqrMagnitude < 1e-6f;
     private static Quaternion _poseRotation;
+
+    // Placed by this mod this frame and carried off by something else since: a free camera.
+    internal static bool CarriedOff(Camera camera) => _poseFrame == Time.frameCount && (camera.transform.position - _posePosition).sqrMagnitude > 1e-4f;
 
     // Where this mod has the camera for this player (last placed: this frame, or the one before if not yet this one).
     internal static bool CameraOf(Player player, out Vector3 position, out Quaternion rotation)

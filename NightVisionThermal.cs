@@ -307,6 +307,29 @@ internal static partial class NightVisionEyepieces
     // frames at a time, no lag, no blocks; the game's mask off. Put back as they were when the goggles go up.
     // (F12 热成像护目镜优化, on by default; off, our own camera's picture as before 1.9.25: the user's, 2026-11-26.)
     internal static bool ThermalThroughMain = true;
+
+    // The T-7 looked at by a free camera (the user's, 2026-12-21, with a picture of two plain grey discs in black: "T-7 按 F7
+    // 后切到自由视角里面看不见东西"). The main camera draws the goggles' picture, and out there it draws it from behind the
+    // goggles: their own back, and nothing else. So from outside the main camera has the scene as the bare eye sees it,
+    // our own camera, from the same place and without the goggles, the picture for their glasses (as with
+    // 热成像护目镜优化 off), and nothing goes dark about them.
+    private static bool _seenFromOutside, _outsideNoted;
+    private static int _outsideFrames;
+
+    private static void FollowOutside(EFT.Player player, bool shown)
+    {
+        // (Told by the frame before; two in a row, so that no single odd frame turns the picture over.)
+        bool now = shown && (player.PointOfView == EPointOfView.FreeCamera || _carriedOffFrame >= Time.frameCount - 1);
+        _outsideFrames = now ? _outsideFrames + 1 : 0;
+        _seenFromOutside = _outsideFrames >= 2;
+        if (_seenFromOutside && !_outsideNoted)
+        {
+            _outsideNoted = true;
+            NewCameraPlugin.Log?.LogInfo("NVG thermal: the goggles looked at from outside: their picture by our own camera, the scene about them as the bare eye sees it.");
+        }
+    }
+
+    private static int _carriedOffFrame = -10;
     private static bool _thermalOnMain;
     private static ThermalVision? _mainTaken;
     private static readonly System.Collections.Generic.List<MotionBlur> _mainBlurHeld = new System.Collections.Generic.List<MotionBlur>();
