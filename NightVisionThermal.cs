@@ -206,6 +206,7 @@ internal static partial class NightVisionEyepieces
         __instance.IsFpsStuck = false;
         __instance.IsMotionBlurred = false;
         __instance.IsPixelated = false;
+        __instance.UnsharpRadiusBlur = 0f;
     }
 
     // The game switching the main camera's thermal while the eyepieces have the goggles: noted, and kept off.
@@ -334,6 +335,7 @@ internal static partial class NightVisionEyepieces
     private static ThermalVision? _mainTaken;
     private static readonly System.Collections.Generic.List<MotionBlur> _mainBlurHeld = new System.Collections.Generic.List<MotionBlur>();
     private static bool _mainNoisy, _mainStuck, _mainBlurred, _mainPixelated, _mainNoted;
+    private static float _mainUnsharp;
     private static bool MainThermalOn => _mainTaken != null && _mainTaken.On;
 
     // That frame drew the whole view, at the upscaler's input size, and all but the T-7's screen of it was then black: the
@@ -430,6 +432,7 @@ internal static partial class NightVisionEyepieces
             _mainTaken.IsFpsStuck = _mainStuck;
             _mainTaken.IsMotionBlurred = _mainBlurred;
             _mainTaken.IsPixelated = _mainPixelated;
+            _mainTaken.UnsharpRadiusBlur = _mainUnsharp;
             // (Its mask back if the game still has it on with nobody holding it off: this mod switched off in the menu.)
             if (_mainTaken.On && _mainTaken != _heldOff && _mainTaken.TextureMask != null)
                 _mainTaken.TextureMask.enabled = true;
@@ -453,11 +456,16 @@ internal static partial class NightVisionEyepieces
             _mainStuck = main.IsFpsStuck;
             _mainBlurred = main.IsMotionBlurred;
             _mainPixelated = main.IsPixelated;
+            _mainUnsharp = main.UnsharpRadiusBlur;
         }
         main.IsNoisy = false;
         main.IsFpsStuck = false;
         main.IsMotionBlurred = false;
         main.IsPixelated = false;
+        // Nor the game's sharpening of the heat (the user's, 2026-12-21: a white rim about a person, "把这个去掉"). Measured
+        // on the game's own shader (its pass 2): five pixels either side of every edge pushed apart by a quarter of the
+        // step, light outside a dark man and dark within. With a radius of 0 the heat goes through as it is.
+        main.UnsharpRadiusBlur = 0f;
         if (main.TextureMask != null && main.TextureMask.enabled)
             main.TextureMask.enabled = false;
         if (!_mainNoted && main.On)
@@ -632,7 +640,7 @@ internal static partial class NightVisionEyepieces
             // true at 635 blocks, stuck true: not the goggles' own values.)
             _thermal.IsPixelated = false;
             _thermal.ChromaticAberrationThermalShift = source.ChromaticAberrationThermalShift;
-            _thermal.UnsharpRadiusBlur = source.UnsharpRadiusBlur;
+            _thermal.UnsharpRadiusBlur = 0f;   // (no rims about things: MainThermalMode)
             _thermal.UnsharpBias = source.UnsharpBias;
         }
         if (!_thermal.On)

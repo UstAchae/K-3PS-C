@@ -237,8 +237,10 @@ internal static partial class NightVisionEyepieces
     // was right to 0.1 px). So within 5 px of something nearer a pixel has that thing's motion (NvgThermalScreen.shader,
     // passes 3 to 5), once the scene and its motion are drawn and before the upscaler reads them. The heat and the game's
     // drawing of it are as they were.
-    private const int EdgeRowPass = 3, EdgeMotionPass = 4, EdgeBackPass = 5, PeopleKeepPass = 6;
-    private static readonly int NearRowId = Shader.PropertyToID("_ThermalNearRow"), NearMotionId = Shader.PropertyToID("_ThermalNearMotion");
+    // (2.0.68: the game's sharpening is off in the goggles' picture, so there are no rims and nothing beside the gun is
+    // given its motion any more, passes 3 and 4 unused: it would be the wrong one for what lies behind.)
+    private const int EdgeBackPass = 5, PeopleKeepPass = 6;
+    private static readonly int NearMotionId = Shader.PropertyToID("_ThermalNearMotion");
     private static CommandBuffer? _edgeMotion;
     private static Camera? _edgeCamera;
     private static bool _edgeNoted, _edgeRims, _edgePlainNoted;
@@ -318,16 +320,10 @@ internal static partial class NightVisionEyepieces
             _edgeMotion.Clear();
             _edgeRims = rims;
             _edgeGives = giveBack;
-            _edgeMotion.GetTemporaryRT(NearRowId, -1, -1, 0, FilterMode.Point, RenderTextureFormat.RGFloat, RenderTextureReadWrite.Linear);
             RenderTexture? kept = giveBack ? MotionKept(camera.pixelWidth, camera.pixelHeight) : null;
             if (kept == null)
                 _edgeMotion.GetTemporaryRT(NearMotionId, -1, -1, 0, FilterMode.Point, RenderTextureFormat.RGHalf, RenderTextureReadWrite.Linear);
-            if (rims)
-            {
-                _edgeMotion.Blit(BuiltinRenderTextureType.None, NearRowId, screen, EdgeRowPass);
-                _edgeMotion.Blit(BuiltinRenderTextureType.None, NearMotionId, screen, EdgeMotionPass);
-            }
-            else if (kept != null)
+            if (kept != null)
             {
                 _edgeMotion.Blit(BuiltinRenderTextureType.MotionVectors, kept);
                 _edgeMotion.SetGlobalTexture(NearMotionId, kept);
@@ -336,7 +332,6 @@ internal static partial class NightVisionEyepieces
                 _edgeMotion.Blit(BuiltinRenderTextureType.MotionVectors, NearMotionId);
             _edgeMotion.Blit(BuiltinRenderTextureType.None, BuiltinRenderTextureType.MotionVectors, screen, EdgeBackPass);
             _edgeMotion.Blit(BuiltinRenderTextureType.None, people, screen, PeopleKeepPass);
-            _edgeMotion.ReleaseTemporaryRT(NearRowId);
             if (kept == null)
                 _edgeMotion.ReleaseTemporaryRT(NearMotionId);
             _edgeMotion.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
@@ -351,7 +346,7 @@ internal static partial class NightVisionEyepieces
         if (rims && !_edgeNoted)
         {
             _edgeNoted = true;
-            NewCameraPlugin.Log?.LogInfo("NVG thermal: the rims the game's thermal draws about what is near have its motion (5 px), ahead of the upscaler.");
+            NewCameraPlugin.Log?.LogInfo("NVG thermal: the game's sharpening of the heat off (no rims about things); where a person has just gone the upscaler is told to forget them.");
         }
     }
 
