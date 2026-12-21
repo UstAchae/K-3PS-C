@@ -90,10 +90,6 @@ internal static partial class NightVisionEyepieces
     private static Camera? _directCamera;
     private static int _arrangedCount = -1;
     private static bool _direct;
-    private static int _directFrame = -10;
-    // (For the probe: the device drawn here lately, and what of it.)
-    internal static bool OnceSeen => _direct && Time.frameCount - _directFrame <= 2;
-    internal static string OnceNote => $"{_device.Node}, {_pieces.Count} parts, clip-on {Interop.EyepieceFusion.ClaimedClipOn ?? "none"}";
     // Both halves of the device in one set of G-buffers (DrawDirect); false: each in its own, as up to 2.0.53.
     internal static bool DrawOnce = true;
     private static bool _onceNoted;
@@ -660,7 +656,6 @@ internal static partial class NightVisionEyepieces
         Vector3 place = main.transform.position;
         Matrix4x4 turned = main.worldToCameraMatrix;
         turned.SetColumn(3, new Vector4(0f, 0f, 0f, 1f));
-        _directFrame = Time.frameCount;
         // (Two eyes' guns apart, TwoEyes.cs: only as the blend has them, never with the halves side by side; asked all the same.)
         if (AheadNow && _directMaterial.passCount > FirstPlacesPass && _lensMaps[0] != null && _lensMaps[1] != null
             && TwoEyes.GunHere(main.transform.rotation, out _, out _, out _) == null)

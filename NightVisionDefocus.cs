@@ -225,9 +225,15 @@ internal static partial class NightVisionEyepieces
             RenderTexture.ReleaseTemporary(thickBlurred);
             RenderTexture.ReleaseTemporary(thickWide);
             RenderTexture.ReleaseTemporary(qColor);
-            foreach (RenderTexture? kept in new[] { masksBlurred, masksWide, seam, qRad, closed, scopeSoft, regionLens, region, regionWide })
-                if (kept != null)
-                    NearKept.Add(kept);
+            KeepNear(masksBlurred);
+            KeepNear(masksWide);
+            KeepNear(seam);
+            KeepNear(qRad);
+            KeepNear(closed);
+            KeepNear(scopeSoft);
+            KeepNear(regionLens);
+            KeepNear(region);
+            KeepNear(regionWide);
             _nearKeptScale = scale;
             for (int level = 0; level < DefocusLevels; level++)
             {
@@ -273,6 +279,12 @@ internal static partial class NightVisionEyepieces
         }
         NoteDefocus(width, height, scale, region != null);
         return true;
+    }
+
+    private static void KeepNear(RenderTexture? kept)
+    {
+        if (kept != null)
+            NearKept.Add(kept);
     }
 
     private static void NoteDefocus(int width, int height, float scale, bool region)
