@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "2.0.66";
+    public const string PluginVersion = "2.0.67";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -192,10 +192,10 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
                 null, new ConfigurationManagerAttributes { Order = 0 }));
         leadKey.SettingChanged += (_, _) => TwoEyes.LeadKey = leadKey.Value;
         TwoEyes.LeadKey = leadKey.Value;
-        ConfigEntry<bool> nearBlur = SettingsLayout.Bind(Config, "头戴式成像装备", "近处虚化", true,
+        ConfigEntry<bool> nearBlur = SettingsLayout.Bind(Config, "头戴式成像装备", "近处虚化", false,
             new ConfigDescription("夜视仪的物镜对焦在远处，近处的手、枪和机瞄是虚的，越近越虚，几米外是清楚的，和真实夜视仪的物镜一样。原版夜视和 Borkel's Realistic NVGs 的画面都会这样，热成像另见「热成像近处虚化」。关掉后目镜里近处也是清楚的。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
-        ConfigEntry<bool> thermalNear = SettingsLayout.Bind(Config, "头戴式成像装备", "热成像近处虚化", true,
+        ConfigEntry<bool> thermalNear = SettingsLayout.Bind(Config, "头戴式成像装备", "热成像近处虚化", false,
             new ConfigDescription("和「近处虚化」一样的效果，用在热成像上：T-7（要打开「热成像护目镜优化」），以及 ENVG-B、F-PANO、ECOTI 的热融合。热融合时只虚化热像这一层，不会和夜视画面自己的虚化叠加。关掉后热像里近处也是清楚的。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
         thermalNear.SettingChanged += (_, _) => NightVisionEyepieces.ThermalNearOn = thermalNear.Value;
@@ -215,7 +215,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         gameLensCompress.SettingChanged += (_, _) => NightVisionEyepieces.GameLensCompress = gameLensCompress.Value;
         NightVisionEyepieces.GameLensGain = gameLensGain.Value;
         NightVisionEyepieces.GameLensCompress = gameLensCompress.Value;
-        ConfigEntry<bool> thermalThroughMain = SettingsLayout.Bind(Config, "头戴式成像装备", "热成像护目镜优化", false,
+        ConfigEntry<bool> thermalThroughMain = SettingsLayout.Bind(Config, "头戴式成像装备", "热成像护目镜优化", true,
             new ConfigDescription("关：T-7 翻下后，目镜里是热成像，目镜以外能看到周围的景象；周围还会不会自动变黑，见「T-7 周围自动变黑」。开：只画热成像，目镜以外是黑的；画面更清晰，帧数更高。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
         thermalThroughMain.SettingChanged += (_, _) => NightVisionEyepieces.ThermalThroughMain = thermalThroughMain.Value;
@@ -559,7 +559,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         ConfigEntry<float> cant = SettingsLayout.Bind(Config, section, "倾斜（度）", 20f,
             new ConfigDescription("胸口抵肩时，枪绕着瞄准线转多少度，正数是枪的上面往左倒（向内），负数往右。", new AcceptableValueRange<float>(-60f, 60f)));
         ConfigEntry<float> leanCant = SettingsLayout.Bind(Config, section, "探头时额外倾斜（度）", 15f,
-            new ConfigDescription("胸口抵肩时按 Q／E 探头，枪再往探头的那一侧绕瞄准线多转多少度（往右探头时枪的上面往右倒，往左探头时往左倒）。这是完全探头时的值，探一半就转一半。0 是不额外转。", new AcceptableValueRange<float>(0f, 45f)));
+            new ConfigDescription("胸口抵肩时按 Q／E 探头，枪往探头的那一侧倒多少度。姿势本来就往这一侧歪的（默认往左歪，按 Q），在姿势上再多转这么多；歪向另一侧的（按 E），先把姿势本身的角度转回来，再往这一侧转这么多，所以最后枪的上面从竖直往右倒这么多。这是完全探头时的值，探一半就转一半。", new AcceptableValueRange<float>(0f, 45f)));
         ConfigEntry<float> leanShift = SettingsLayout.Bind(Config, section, "探头时水平移动（米）", 0.05f,
             new ConfigDescription("胸口抵肩时按 Q／E 探头，枪再往探头的那一侧水平移动多少。这是完全探头时的值，探一半就移一半。0 是不额外移动。", new AcceptableValueRange<float>(0f, 0.2f)));
         // Two decimals: the slider's value rounded to hundredths of a second.

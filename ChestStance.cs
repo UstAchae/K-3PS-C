@@ -298,8 +298,11 @@ internal static class ChestStance
     internal static Quaternion Canted(EFT.Animations.ProceduralWeaponAnimation animation, Quaternion turn, Quaternion view, float weight)
     {
         Vector3 forward = view * Vector3.forward;
-        // Leaning right, the top goes right (the cant is top to the left); leaning left, further left.
-        float cant = Cant - LeanCant * LeanShare();
+        // Leaning, the top goes to that side: LeanCant further where the stance is canted that way already; where it is
+        // canted the other way, its own angle back first and LeanCant on top (the user's, 2026-12-21: "额外的角度加上姿势本身的
+        // 旋转角度"), so that it ends LeanCant past upright. (The cant is top to the left.)
+        float lean = LeanShare();
+        float cant = Cant - lean * (LeanCant + Mathf.Max(lean > 0f ? Cant : -Cant, 0f));
         Transform? weapon = animation.HandsContainer?.Weapon;
         if (weapon == null)
             return Quaternion.AngleAxis(cant * weight, forward) * turn;
