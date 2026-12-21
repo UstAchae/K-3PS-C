@@ -373,9 +373,11 @@ internal static partial class NightVisionEyepieces
         // The eyes by where the eyepieces stand down before them, whether or not a pod has swung one away.
         Vector3 placeA = FromCamera(_lensRest[CentreLensA], position).GetColumn(3), placeB = FromCamera(_lensRest[CentreLensB], position).GetColumn(3);
         float a = Vector3.Dot(placeA, right), b = Vector3.Dot(placeB, right);
-        NoteEyes(a + CameraPosition.Horizontal, b + CameraPosition.Horizontal);
+        // (From outside nothing of the player's eyes is learned.)
+        if (!_awayView)
+            NoteEyes(a + CameraPosition.Horizontal, b + CameraPosition.Horizontal);
         // Which side a monocular's eye is (TwoEyes.cs): its lens across from the head's middle.
-        if (_device.Monocular)
+        if (_device.Monocular && !_awayView)
             TwoEyes.SeeLens(a + CameraPosition.Horizontal);
         // A monocular is before one eye only: over the other eye's half the device fades out toward the edge. Which eye, by where its lens
         // is from the head's middle, not from the camera: gone over to the aiming eye, the camera is right behind a lens before that eye.
@@ -385,12 +387,13 @@ internal static partial class NightVisionEyepieces
         // the way away, the game draws the device (LensesOn).
         bool podMono = PodMonocular(out int lone);
         // (Which side the bare eye is, for its gun and sight while it aims: TwoEyes.cs.)
-        if (podMono)
+        if (podMono && !_awayView)
             TwoEyes.SeeLens((lone == CentreLensA ? a : b) + CameraPosition.Horizontal);
         // A monocular (the PVS-14) as the others (the user's, 2026-11-18: the camera went over to its eyepiece, which no other
         // goggle does): the camera where it is, its eye's half from that eye brought in toward its eyepiece by the set
         // share, the other eye's half from that eye, as far the other side of the head's middle, brought in alike.
-        bool monocularHalves = _device.Monocular && _direct;
+        bool fromEyes = _direct && !_awayView;
+        bool monocularHalves = _device.Monocular && fromEyes;
         bool asMonocular = _device.Monocular && !monocularHalves;
         binocular.SetFloat(LensClearId, LensReflections ? 0f : 1f);
         binocular.SetVector(EyeSpanId, new Vector4(1f, 1f, 0f, 0f));
@@ -403,13 +406,13 @@ internal static partial class NightVisionEyepieces
         Vector3 back = seen * Vector3.forward * ScopePullback;
         // A goggle before one eye, the bare eye aiming: how the two eyes' views of the device are laid together, all of it
         // from TwoEyes.Device (TwoEyesBlend.cs); nothing of it is worked out here.
-        _blend = TwoEyes.Device(_direct, _device.Monocular);
+        _blend = _awayView ? TwoEyes.DeviceAway : TwoEyes.Device(_direct, _device.Monocular);
         float eyesOwn = _blend.Apart;
         _goggleEyeRight = _device.Monocular ? a + CameraPosition.Horizontal > 0f : podMono && (lone == CentreLensA) != (a <= b);
         binocular.SetVector(BareOverId, new Vector4(_blend.BareBeforePicture, _goggleEyeRight ? 0f : 1f, _blend.PictureShare, 1f));
         binocular.SetFloat(FeatherId, HalfFeather);
         float comesIn = Mathf.Lerp(EyeShift, 1f, eyesOwn) * _split;
-        Vector3 EyeShiftOf(float lens) => _direct && !asMonocular ? right * (lens * comesIn) - back : Vector3.zero;
+        Vector3 EyeShiftOf(float lens) => fromEyes && !asMonocular ? right * (lens * comesIn) - back : Vector3.zero;
         Vector3 leftShift = EyeShiftOf(a <= b ? a : b), rightShift = EyeShiftOf(a <= b ? b : a);
         // An eyepiece swung away on its pod (the ENVG-B's): that side is no longer brought in toward the middle, it goes
         // back to how the camera itself sees the device, as far as its own eyepiece has swung (each side by its own pod:
@@ -419,8 +422,8 @@ internal static partial class NightVisionEyepieces
         // halves, the rest from the camera in both, so the halves show the same thing where they meet (each half whole
         // from its own side, parts of the device were missing between the eyepiece left and the one swung up).
         int leftTube = a <= b ? CentreLensA : CentreLensB, rightTube = a <= b ? CentreLensB : CentreLensA;
-        _sideGone[0] = _direct ? PodGone(leftTube) : 0f;
-        _sideGone[1] = _direct ? PodGone(rightTube) : 0f;
+        _sideGone[0] = fromEyes ? PodGone(leftTube) : 0f;
+        _sideGone[1] = fromEyes ? PodGone(rightTube) : 0f;
         for (int side = 0; side < 2; side++)
         {
             int tube = side == 0 ? leftTube : rightTube;
@@ -455,9 +458,9 @@ internal static partial class NightVisionEyepieces
         // camera went in past the lens's mouth and the lenses had nothing to show from there (the tube's inside, the
         // scene beyond its far end). Held back along the tube's axis to EyeClear in front of the eyepiece's mouth.
         Transform leftLens = _lensRest[a <= b ? CentreLensA : CentreLensB], rightLens = _lensRest[a <= b ? CentreLensB : CentreLensA];
-        if (!monocularHalves || monocularLeft)
+        if (!_awayView && (!monocularHalves || monocularLeft))
             leftShift = KeptClear(leftLens, position, leftShift);
-        if (!monocularHalves || !monocularLeft)
+        if (!_awayView && (!monocularHalves || !monocularLeft))
             rightShift = KeptClear(rightLens, position, rightShift);
         // The bare eye leading: its view from where the goggle eye's is drawn, out to its own place with the aim. (From
         // that eye's place as held clear of its eyepiece, here: taken before that, 1.8.142, the bare eye's view was drawn
@@ -516,7 +519,9 @@ internal static partial class NightVisionEyepieces
         // two 111 to 125 degrees apart for 126 to 129 together: on the threshold, apart 0.4 to 0.9 as the head moved, the
         // lines turned 9 to 20 degrees in the log of 2026-11-25, and each half's field stood in over the other's: the
         // user's, "夜视仪画面周围有什么东西把画面挡住了", arcs along the top and bottom of the picture.)
-        _fieldApart = _device.Monocular || _device.Thermal ? 0f
+        // (Nor from outside: each point of a glass shows what lies straight behind it, turned it showed the frame where the
+        // goggle itself is.)
+        _fieldApart = _device.Monocular || _device.Thermal || _awayView ? 0f
             : together > 1e-4f ? Mathf.SmoothStep(0f, 1f, (Vector3.Angle(leftDownLine, rightDownLine) * Mathf.Deg2Rad / together - 0.8f) / 0.2f) * (1f - podAway)
                 * (1f - Mathf.SmoothStep(0f, 1f, (together * Mathf.Rad2Deg - ApartWidest) / ApartWidestFade)) : 0f;
         // (Only with the device down and its eyepieces before the eyes: flipping up, an eyepiece's axis turns away from the

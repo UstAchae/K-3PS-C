@@ -11,16 +11,32 @@ internal static partial class NightVisionEyepieces
 {
     private static readonly Dictionary<Transform, Matrix4x4> _rootsFromCamera = new Dictionary<Transform, Matrix4x4>();
     private static bool _precise;
+    // The camera close to the goggle but not at the player's eyes (another mod's free camera, to look at it from outside):
+    // the goggle is still taken out of the scene and drawn back round its lenses, as for the eyes, but as that camera itself
+    // sees it, nothing brought together for two eyes. (Left in the scene, it stood in its own eyepieces' picture; the
+    // user's, 2026-12-21, for showing the mod.)
+    private static bool _awayView, _awayNoted;
 
-    // The device as it stands from the camera this frame; false away from the player's eyes, where the camera's place from the
-    // head is not known.
+    // The device as it stands from the camera this frame; false where the camera's place from the
+    // head is not known. Away from the player's eyes, by the places in the world (FromCamera).
     private static bool PrepareRelative(Camera camera)
     {
         _precise = false;
+        _awayView = false;
         _rootsFromCamera.Clear();
         Transform? head = NewCameraSwitch.PoseHead;
-        if (head == null || !NewCameraSwitch.AtEyes(camera) || _body == null)
+        if (head == null || _body == null)
             return false;
+        if (!NewCameraSwitch.AtEyes(camera))
+        {
+            _awayView = !_device.Thermal;
+            if (_awayView && !_awayNoted)
+            {
+                _awayNoted = true;
+                NewCameraPlugin.Log?.LogInfo($"NVG eyepieces: {_device.Node} looked at from outside ({(_body.position - camera.transform.position).magnitude * 100f:F0} cm off): left out of its own eyepieces' picture.");
+            }
+            return _awayView;
+        }
         Transform root = DeviceSlot();
         Vector3? fromHead = FromHead(head, root);
         if (fromHead == null)

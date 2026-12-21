@@ -102,6 +102,9 @@ internal static partial class TwoEyes
         }
     }
 
+    // Seen by a camera that is neither eye: one view of the device, the eyepieces' picture whole.
+    internal static DeviceBlend DeviceAway => new DeviceBlend(0f, 0f, 1f, 0f, 0f, 0f, 1f);
+
     // direct: the device is drawn into the main camera's frame (the usual way); monocular: a goggle of one tube.
     internal static DeviceBlend Device(bool direct, bool monocular)
     {
