@@ -90,6 +90,15 @@ internal static partial class NightVisionEyepieces
     private static Camera? _directCamera;
     private static int _arrangedCount = -1;
     private static bool _direct;
+    // Both halves of the device in one set of G-buffers (DrawDirect); false: each in its own, as up to 2.0.53.
+    internal static bool DrawOnce = true;
+    private static bool _onceNoted;
+    private static int _directFrame = -10;
+    // (For the probe: the device drawn here lately, and what of it.)
+    internal static bool OnceSeen => _direct && Time.frameCount - _directFrame <= 2;
+    internal static string OnceNote => $"{_device.Node}, {_pieces.Count} parts, clip-on {Interop.EyepieceFusion.ClaimedClipOn ?? "none"}";
+    private const int ClosePass = 22;
+    private static readonly int DirectOnceId = Shader.PropertyToID("_DirectOnce"), DirectSizeId = Shader.PropertyToID("_DirectSize");
     private const int InsertPass = 0, SurfacePass = 1, EvenPass = 2, MotionPass = 3, StencilBitsPass = 4, PlacesPass = 12;
     private static readonly int ShadeLeftCupId = Shader.PropertyToID("_ShadeLeftCup");
     private static readonly List<Renderer> _slotRenderers = new List<Renderer>();
@@ -369,7 +378,7 @@ internal static partial class NightVisionEyepieces
         _goggleShiftOld = _goggleShiftNow;
     }
 
-    private static void DrawMotion(CommandBuffer buffer, Camera main, Matrix4x4 turned, Matrix4x4 projection, Vector3 leftShift, Vector3 rightShift)
+    private static void DrawMotion(CommandBuffer buffer, Camera main, Matrix4x4 turned, Matrix4x4 projection, Vector3 leftShift, Vector3 rightShift, bool once, float stripFrom, float stripTo)
     {
         Matrix4x4 nowVP = main.nonJitteredProjectionMatrix * turned;
         // After a gap there is no last frame to go by: as if it had not moved.
@@ -391,6 +400,10 @@ internal static partial class NightVisionEyepieces
         for (int half = 0; half < 2; half++)
         {
             buffer.SetGlobalFloat(DirectHalf, half);
+            float sideFrom = once && half == 1 ? stripFrom : 0f, sideTo = once && half == 0 ? stripTo : main.pixelWidth;
+            bool seen = sideTo - sideFrom >= 1f;
+            if (once && seen)
+                buffer.EnableScissorRect(new Rect(sideFrom, 0f, sideTo - sideFrom, main.pixelHeight));
             foreach (Piece piece in _pieces)
             {
                 // (Each part from where it is drawn, PieceShift, and from where it was last frame.)
@@ -401,9 +414,11 @@ internal static partial class NightVisionEyepieces
                 Matrix4x4 old = _oldPieces.TryGetValue(piece.Renderer, out Matrix4x4 was) ? was : piece.FromCamera;
                 buffer.SetGlobalMatrix(DirectOldM, fromOldEye * old);
                 buffer.SetGlobalMatrix(DirectOldMSame, fromEye * old);
-                for (int s = 0; s < piece.Mesh.subMeshCount; s++)
+                for (int s = 0; seen && s < piece.Mesh.subMeshCount; s++)
                     buffer.DrawMesh(piece.Mesh, fromEye * piece.FromCamera, _directMaterial!, s, MotionPass);
             }
+            if (once && seen)
+                buffer.DisableScissorRect();
         }
         buffer.SetViewProjectionMatrices(main.worldToCameraMatrix, main.projectionMatrix);
         buffer.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
@@ -620,16 +635,42 @@ internal static partial class NightVisionEyepieces
         projection.m23 = -2f * DirectFar * near / (DirectFar - near);
         buffer.SetGlobalVector(DirectPlanes, new Vector4(1f / near, 1f / DirectFar, 1f / main.nearClipPlane, 1f / main.farClipPlane));
 
+        float strip = Mathf.Max(Overscan * (1f - Mathf.Clamp01(Mathf.Max(_sideGone[0], _sideGone[1]) * AgreeBy)), 0.0005f);
+        // The model pressed together (the user's, 2026-12-21: "直接把夜视仪模型做成能让两个镜筒挤压在一起的样子"): each half stands
+        // moved by its eye's shift anyway, so the two are drawn into ONE set of G-buffers, each pixel closed beforehand to the
+        // half it is not (NvgDirect.shader, pass 22). Not while the two eyes' views lie one over the other (a monocular
+        // aiming): both are wanted at each pixel then.
+        bool once = DrawOnce && _directMaterial.passCount > ClosePass && _blend.Mix <= 0f;
+        buffer.SetGlobalFloat(DirectOnceId, once ? 1f : 0f);
+        _directFrame = Time.frameCount;
+        if (once && !_onceNoted)
+        {
+            _onceNoted = true;
+            NewCameraPlugin.Log?.LogInfo($"NVG device: both halves drawn into one set of G-buffers, pressed together at {split:F2} of the frame ({_device.Node}, {_pieces.Count} parts, {width}x{height}).");
+        }
+        buffer.SetGlobalVector(DirectSizeId, new Vector4(width, height, 0f, 0f));
+        buffer.SetGlobalFloat(DirectSplit, split);
+        buffer.SetGlobalFloat(DirectStrip, strip);
+        // Each half's side of the frame, the strip with it, in whole pixels.
+        float stripFrom = Mathf.Clamp(Mathf.Floor((split - strip * 0.5f) * width) - 1f, 0f, width), stripTo = Mathf.Clamp(Mathf.Ceil((split + strip * 0.5f) * width) + 1f, 0f, width);
         for (int half = 0; half < 2; half++)
         {
             int[] ids = half == 0 ? DirectLeft : DirectRight;
             int depth = half == 0 ? DirectLeftDepth : DirectRightDepth;
             Vector3 shift = half == 0 ? leftShift : rightShift;
+            int into = once ? 0 : half;
             for (int t = 0; t < 4; t++)
-                _directTargets[half][t] = DirectTexture(_directTextures[half], t, width, height, 0, DirectFormats[t], t < 2 ? RenderTextureReadWrite.sRGB : RenderTextureReadWrite.Linear, "Justachae NVG device " + half + " " + t);
+                _directTargets[half][t] = DirectTexture(_directTextures[into], t, width, height, 0, DirectFormats[t], t < 2 ? RenderTextureReadWrite.sRGB : RenderTextureReadWrite.Linear, "Justachae NVG device " + half + " " + t);
             RenderTexture depthTexture = DirectTexture(_directDepths, half, width, height, 32, RenderTextureFormat.Depth, RenderTextureReadWrite.Linear, "Justachae NVG device depth " + half);
             buffer.SetRenderTarget(_directTargets[half], depthTexture);
-            buffer.ClearRenderTarget(true, true, Color.clear);
+            buffer.ClearRenderTarget(true, !once || half == 0, Color.clear);
+            Rect side = half == 0 ? new Rect(0f, 0f, stripTo, height) : new Rect(stripFrom, 0f, width - stripFrom, height);
+            if (once && side.width >= 1f)
+            {
+                buffer.EnableScissorRect(side);
+                buffer.SetGlobalFloat(DirectHalf, half);
+                buffer.DrawMesh(_directQuad, Matrix4x4.identity, _directMaterial, 0, ClosePass);
+            }
             // From where this eye truly stands: the view direction a material works out comes from the camera's place, which the
             // view matrix alone leaves where the main camera is. (Far out in a map a place in the world is kept only to some tens
             // of micrometres: the device is drawn with the eye at the origin, by its true offsets, or it shook.)
@@ -637,6 +678,8 @@ internal static partial class NightVisionEyepieces
             buffer.SetGlobalVector(CameraPlaceId, new Vector4(0f, 0f, 0f, 1f));
             foreach (Piece piece in _pieces)
             {
+                if (once && side.width < 1f)
+                    break;
                 Matrix4x4 fromEye = Matrix4x4.Translate(-PieceShift(piece.Renderer.transform, half, leftShift, rightShift));
                 piece.Renderer.GetPropertyBlock(_pieceBlock);
                 int count = Mathf.Min(piece.Materials.Length, piece.Mesh.subMeshCount);
@@ -647,19 +690,19 @@ internal static partial class NightVisionEyepieces
                     buffer.DrawMesh(piece.Mesh, fromEye * piece.FromCamera, piece.Materials[s], s, piece.Passes[s], _pieceBlock);
                 }
             }
+            if (once && side.width >= 1f)
+                buffer.DisableScissorRect();
             for (int t = 0; t < 4; t++)
-                buffer.SetGlobalTexture(ids[t], _directTextures[half][t]!);
+                buffer.SetGlobalTexture(ids[t], _directTextures[into][t]!);
             buffer.SetGlobalTexture(depth, depthTexture);
         }
 
         // The camera's place given back before anything else is drawn.
         buffer.SetGlobalVector(CameraPlaceId, new Vector4(place.x, place.y, place.z, 1f));
 
-        buffer.SetGlobalFloat(DirectSplit, split);
         buffer.SetGlobalFloat(DirectSeeThroughId, 0f);   // (solid: the F12 setting for it is gone, 1.9.38)
         // The strip the halves are eased into each other over closes as they come to agree (each pixel of it is one
-        // half's or the other's, and what differs between them shows there as stripes while it moves).
-        buffer.SetGlobalFloat(DirectStrip, Mathf.Max(Overscan * (1f - Mathf.Clamp01(Mathf.Max(_sideGone[0], _sideGone[1]) * AgreeBy)), 0.0005f));
+        // half's or the other's, and what differs between them shows there as stripes while it moves): set above.
         // (TwoEyes.Device: how far the two eyes' views are laid one over the other, how much of each is seen, and how much
         // of the bare eye's stands within the goggle eye's eyepiece.)
         buffer.SetGlobalVector(DirectOverId, new Vector4(_blend.Mix, _blend.GoggleShare, _blend.BareShare, _blend.BareBeforePicture));
@@ -747,17 +790,24 @@ internal static partial class NightVisionEyepieces
         // carried from frame to frame by the motion (the reflections, the upscaler) drifted over it like mist.
         bool motionVectors = (main.depthTextureMode & DepthTextureMode.MotionVectors) != 0;
         if (motionVectors)
-            DrawMotion(_directMotion, main, turned, projection, leftShift, rightShift);
+            DrawMotion(_directMotion, main, turned, projection, leftShift, rightShift, once, stripFrom, stripTo);
         // (The bare eye's gun's own motion whether or not the camera keeps motion vectors.)
         DrawGunMotion(_directMotion, main, turned, projection, gun, motionVectors);
         // Once all is lit: the fade.
         buffer = _directEnd;
         buffer.SetGlobalVector(DirectTexel, new Vector4(1f / Mathf.Max(width, 1), 1f / Mathf.Max(height, 1), 0f, 0f));
+        // (Only the strip fades, but for a monocular's two views: the rest of the frame is left alone.)
+        if (once && stripTo - stripFrom < 1f)
+            return;
+        if (once)
+            buffer.EnableScissorRect(new Rect(Mathf.Max(stripFrom - 4f, 0f), 0f, Mathf.Min(stripTo + 4f, width) - Mathf.Max(stripFrom - 4f, 0f), height));
         buffer.GetTemporaryRT(DirectLitNow, width, height, 0, FilterMode.Point, RenderTextureFormat.DefaultHDR);
         buffer.Blit(BuiltinRenderTextureType.CameraTarget, DirectLitNow);
         buffer.SetGlobalTexture(DirectLitNow, DirectLitNow);
         buffer.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
         buffer.DrawMesh(_directQuad, Matrix4x4.identity, _directMaterial, 0, EvenPass);
+        if (once)
+            buffer.DisableScissorRect();
         buffer.ReleaseTemporaryRT(DirectLitNow);
     }
 

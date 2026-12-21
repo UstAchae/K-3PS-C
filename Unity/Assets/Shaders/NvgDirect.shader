@@ -86,12 +86,14 @@ Shader "Justachae/NVG/Direct" {
       && open(map, uv + float2(d.x, -d.y), fields) && open(map, uv + float2(-d.x, d.y), fields);
  }
 
- // Drawn there.
+ // Drawn there. (_DirectOnce: a pixel that is the other half's is closed to this half's depth by a value at the very near
+ // plane, pass 22: nothing drawn there either.)
+ float _DirectOnce;
  bool shown (float raw) {
   #if defined(UNITY_REVERSED_Z)
-  return raw > 0;
+  return raw > 0 && !(_DirectOnce > 0.5 && raw >= 1);
   #else
-  return raw < 1;
+  return raw < 1 && !(_DirectOnce > 0.5 && raw <= 0);
   #endif
  }
 
@@ -161,6 +163,15 @@ Shader "Justachae/NVG/Direct" {
   return c * 16 > grid[y * 4 + x];
  }
 
+ // _DirectOnce: both halves in one set of G-buffers, the model as if pressed together at the line between them. Each pixel is
+ // one half's or the other's before anything is drawn (pass 22 closes it to the other), across the strip by the same pattern
+ // the halves are eased by. By the texel of the device's textures, the same where they are drawn and where they are read.
+ float4 _DirectSize;   // of them, in pixels
+ bool ownerRight (float2 texel) {
+  float x = (floor(texel.x) + 0.5) / _DirectSize.x;
+  return kept(floor(texel), smoothstep(_DirectSplit - _DirectStrip * 0.5, _DirectSplit + _DirectStrip * 0.5, x));
+ }
+
  // Whether this pixel has the device, and whose: each pixel one eye's whole, more of them the other's across the strip. Evened over
  // the pattern once all is lit (pass 2), that is the two eyes' lit pictures eased into each other, as the eyes' cameras were.
  float _DirectSeeThrough;   // the device seen through, all over (F12): 0 solid
@@ -216,6 +227,11 @@ Shader "Justachae/NVG/Direct" {
 
  bool pick (float2 pixel, float2 uv, float rawL, float rawR, out float toRight) {
   float c = coverage(uv, rawL, rawR, toRight);
+  if (_DirectOnce > 0.5) {
+   bool right = ownerRight(uv * _DirectSize.xy);
+   toRight = right ? 1 : 0;
+   return c > 0 && shown(right ? rawR : rawL);
+  }
   if (c <= 0)
    return false;
   // A G-buffer has no see-through. Across a monocular's fade every other pixel has the device, whole, the eyes' halves mixed in by
@@ -277,6 +293,15 @@ Shader "Justachae/NVG/Direct" {
  // texture is made. Either eye's: across the strip each pixel may be the one's or the other's.
  bool notCovered (float2 uv, float rawL, float rawR) {
   float scene = SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, uv);
+  if (_DirectOnce > 0.5) {
+   #if defined(UNITY_REVERSED_Z)
+   float none = 0;
+   #else
+   float none = 1;
+   #endif
+   if (!shown(rawL)) rawL = none;
+   if (!shown(rawR)) rawR = none;
+  }
   #if defined(UNITY_REVERSED_Z)
   return max(mainDepth(inverseDepth(rawL)), mainDepth(inverseDepth(rawR))) >= scene - 0.001;
   #else
@@ -356,8 +381,31 @@ Shader "Justachae/NVG/Direct" {
     float2 uv = i.screen.xy / i.screen.w;
     float toRight;
     float rawL = SAMPLE_DEPTH_TEXTURE(_DirectLD, uv), rawR = SAMPLE_DEPTH_TEXTURE(_DirectRD, uv);
-    float c = coverage(uv, rawL, rawR, toRight);
     float t = smoothstep(_DirectSplit - _DirectStrip * 0.5, _DirectSplit + _DirectStrip * 0.5, uv.x);
+    // (_DirectOnce: a pixel of the strip has its own half's depth only. Where that half has nothing and the other has, the
+    // fade is evened all the same: by the nearest of either about it.)
+    if (_DirectOnce > 0.5 && t > 0 && t < 1) {
+     #if defined(UNITY_REVERSED_Z)
+     float nearL = 0, nearR = 0;
+     #else
+     float nearL = 1, nearR = 1;
+     #endif
+     for (int v = -2; v < 2; v++)
+      for (int u = -2; u < 2; u++) {
+       float4 at = float4(uv + float2(u, v) * _DirectTexel.xy, 0, 0);
+       float l = SAMPLE_DEPTH_TEXTURE_LOD(_DirectLD, at), r = SAMPLE_DEPTH_TEXTURE_LOD(_DirectRD, at);
+       #if defined(UNITY_REVERSED_Z)
+       if (shown(l)) nearL = max(nearL, l);
+       if (shown(r)) nearR = max(nearR, r);
+       #else
+       if (shown(l)) nearL = min(nearL, l);
+       if (shown(r)) nearR = min(nearR, r);
+       #endif
+      }
+     rawL = nearL;
+     rawR = nearR;
+    }
+    float c = coverage(uv, rawL, rawR, toRight);
     bool strip = t > 0 && t < 1, fading = fadingAt(uv);
     // (The bare eye's view of the device laid over the goggle eye's, _DirectOver: seen through anywhere in the frame, kept at
     // some pixels and left out at others there too; left as it was, the pattern showed, most of all where the leaning frame
@@ -784,6 +832,22 @@ Shader "Justachae/NVG/Direct" {
     if (!bare && !hidden)
      discard;
     return tex2Dlod(_GunMotionCopy, float4(uv + float2(_DirectGunTexel.x, 0), 0, 0));
+   }
+   ENDCG
+  }
+  // 22: before a half of the device is drawn (_DirectOnce): the pixels that are the other half's closed to it, by a depth nothing
+  // is before. Its own left as cleared.
+  Pass {
+   Cull Off ZWrite On ZTest Always ColorMask 0
+   CGPROGRAM
+   #pragma vertex vert
+   #pragma fragment frag
+   #pragma target 3.5
+   float _DirectHalf;
+   float4 frag (v2f i) : SV_Target {
+    if (ownerRight(i.pos.xy) == (_DirectHalf > 0.5))
+     discard;
+    return 0;
    }
    ENDCG
   }
