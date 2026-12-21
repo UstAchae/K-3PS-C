@@ -688,14 +688,9 @@ internal static partial class NightVisionEyepieces
         Vector2 glassCentre = centre;
         float glassRadius = radius;
         var coneCentre = new Vector2(_fusionCone.x * aspect, _fusionCone.y);
-        if (_awayView && _fusionCone.z > 0f)
-        {
-            // From outside (the free camera, 2.0.60): its field about its tube's axis at its full size, shown through that
-            // tube's glass alone (Compose), as whatever stands behind an eyepiece sees it.
-            centre = coneCentre;
-            radius = _fusionCone.z;
-        }
-        else if (_clipOnClaimed)
+        // (From outside, the free camera, 2.0.60: by its own glass alone, never about the middle of the two; Compose shows it in
+        // that glass alone.)
+        if (_clipOnClaimed)
         {
             // A clip-on's circle (1.9.7): in the middle of its own tube's eyepiece as that eye sees it, and its field's
             // share of what that eyepiece shows of the tube's (30 of 40 degrees: three quarters of the glass where the
@@ -723,7 +718,7 @@ internal static partial class NightVisionEyepieces
             // (The overlap's middle along the line from the glass's middle to the axis.)
             Vector2 ownCentre = glassCentre + toAxis * (0.5f * (Mathf.Max(-glassRadius, off - field) + Mathf.Min(glassRadius, off + field)));
             float both = off < glassRadius ? Mathf.Min(field, Mathf.Sqrt(glassRadius * glassRadius - off * off)) : 0f;
-            float atAxis = _device.Monocular ? 0f
+            float atAxis = _device.Monocular || _awayView ? 0f
                 : Mathf.SmoothStep(0f, 1f, (both - own) / Mathf.Max(own, 1e-4f) / 0.3f + 0.5f) * (1f - _fieldApart);
             float seen = Mathf.Lerp(own, both, atAxis);
             Vector2 onScreen = Vector2.Lerp(ownCentre, coneCentre, atAxis);
@@ -734,7 +729,7 @@ internal static partial class NightVisionEyepieces
             // a set way over toward its own tube, the sight still before it. By the glasses alone the PVS-31A's went
             // 0.22 of the height over, off the sight, the GPNVG-18's hardly at all, both smaller. Eased with the aim and
             // the change of shoulders; not with the eyepieces apart, nor one swung away, nor on a monocular.
-            if (!_device.Monocular)
+            if (!_device.Monocular && !_awayView)
             {
                 float aimed = CameraPosition.ViewAimed * (1f - _fieldApart) * (1f - Mathf.Max(_sideGone[0], _sideGone[1]))
                     * (1f - Mathf.Max(PodGone(CentreLensA), PodGone(CentreLensB)));
@@ -756,7 +751,7 @@ internal static partial class NightVisionEyepieces
             Vector2 shown = Vector2.Lerp(coneCentre, glassCentre, _fieldApart);
             radius = Mathf.Min(glassRadius, _fusionCone.z);
             centre = glassCentre + Vector2.ClampMagnitude(shown - glassCentre, Mathf.Max(glassRadius - radius, 0f));
-            if (_device.FusionTubes != null)
+            if (_device.FusionTubes != null && !_awayView)
             {
                 // (2.0.35) The F-PANO's: in the middle as soon as its two eyepieces are one picture, as a clip-on's circle
                 // above and by the same measure. Its 60 degrees kept the glass the narrower much longer than the
