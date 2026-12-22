@@ -16,6 +16,8 @@ internal static partial class NightVisionEyepieces
 {
     private const int HdrEquivPass = 12, HdrMeasurePass = 13;
     private static RenderTexture? _thermalHdr, _frameMeasure, _hdrMeasure, _hdrEquiv;
+    private static readonly RenderTexture?[] _frameLevels = new RenderTexture?[2], _hdrLevels = new RenderTexture?[2];
+    private static int _hdrLevelNow;
     private static int _hdrFrame = -10;
     private static int _hdrFlip = -1;   // -1 not yet known
     private static bool _hdrAsking, _hdrNoted;
@@ -60,6 +62,11 @@ internal static partial class NightVisionEyepieces
         {
             _frameMeasure = ScreenTexture(64, true);
             _hdrMeasure = ScreenTexture(64, true);
+            for (int k = 0; k < 2; k++)
+            {
+                _frameLevels[k] = ScreenTexture(1, false);
+                _hdrLevels[k] = ScreenTexture(1, false);
+            }
         }
         Graphics.Blit(picture, _frameMeasure, screen, 0);
         _frameMeasure.GenerateMips();
@@ -83,8 +90,15 @@ internal static partial class NightVisionEyepieces
             };
             _hdrEquiv.Create();
         }
-        screen.SetTexture(ScreenFrameMeasureId, _frameMeasure);
-        screen.SetTexture(ScreenHdrMeasureId, _hdrMeasure);
+        // (Eased as the screen's own level is, pass 1 from last frame's; the screen sets its own after this.)
+        int was = _hdrLevelNow;
+        _hdrLevelNow = 1 - _hdrLevelNow;
+        screen.SetTexture(ScreenLevelId, _frameLevels[was]);
+        Graphics.Blit(_frameMeasure, _frameLevels[_hdrLevelNow], screen, 1);
+        screen.SetTexture(ScreenLevelId, _hdrLevels[was]);
+        Graphics.Blit(_hdrMeasure, _hdrLevels[_hdrLevelNow], screen, 1);
+        screen.SetTexture(ScreenFrameMeasureId, _frameLevels[_hdrLevelNow]);
+        screen.SetTexture(ScreenHdrMeasureId, _hdrLevels[_hdrLevelNow]);
         screen.SetFloat(ScreenHdrFlipId, _hdrFlip);
         Graphics.Blit(_thermalHdr, _hdrEquiv, screen, HdrEquivPass);
         if (!_hdrNoted)
@@ -146,7 +160,7 @@ internal static partial class NightVisionEyepieces
 
     private static void ReleaseHdr(bool all)
     {
-        foreach (RenderTexture? t in all ? new[] { _thermalHdr, _frameMeasure, _hdrMeasure, _hdrEquiv } : new[] { _thermalHdr })
+        foreach (RenderTexture? t in all ? new[] { _thermalHdr, _frameMeasure, _hdrMeasure, _hdrEquiv, _frameLevels[0], _frameLevels[1], _hdrLevels[0], _hdrLevels[1] } : new[] { _thermalHdr })
         {
             if (t == null)
                 continue;
@@ -155,7 +169,7 @@ internal static partial class NightVisionEyepieces
         }
         _thermalHdr = null;
         if (all)
-            _frameMeasure = _hdrMeasure = _hdrEquiv = null;
+            _frameMeasure = _hdrMeasure = _hdrEquiv = _frameLevels[0] = _frameLevels[1] = _hdrLevels[0] = _hdrLevels[1] = null;
         _hdrFrame = -10;
     }
 }

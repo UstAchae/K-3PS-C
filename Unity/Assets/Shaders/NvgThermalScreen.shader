@@ -341,8 +341,10 @@ Shader "Justachae/NVG/ThermalScreen" {
    sampler2D _ScreenFrameMeasure, _ScreenHdrMeasure;
    float _ScreenHdrFlip;
    float4 frag (v2f_img i) : SV_Target {
-    float4 d = tex2Dlod(_ScreenFrameMeasure, float4(0.5, 0.5, 0, 6)), h = tex2Dlod(_ScreenHdrMeasure, float4(0.5, 0.5, 0, 6));
-    float sd = sqrt(max(d.g - d.r * d.r, 0)), sh = sqrt(max(h.g - h.r * h.r, 0));
+    // (Their mean and spread eased over frames by pass 1, as the screen's own: measured fresh each frame they jumped
+    //  by a tenth from one frame to the next, the whole screen flickering; 2.0.81.)
+    float4 d = tex2Dlod(_ScreenFrameMeasure, float4(0.5, 0.5, 0, 0)), h = tex2Dlod(_ScreenHdrMeasure, float4(0.5, 0.5, 0, 0));
+    float sd = d.g, sh = h.g;
     float2 uv = _ScreenHdrFlip > 0.5 ? float2(i.uv.x, 1 - i.uv.y) : i.uv;
     float l = dot(tex2Dlod(_MainTex, float4(uv, 0, 0)).rgb, float3(0.299, 0.587, 0.114));
     // (Its own 16-bit steps, a 1/8000 of the range, widened by the screen to a third of a level: spread over one step
