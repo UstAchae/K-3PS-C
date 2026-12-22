@@ -113,7 +113,9 @@ internal static partial class NightVisionEyepieces
             _screenSince = Time.time;
         float on = Time.time - _screenSince;
         screen.SetFloat(ScreenEaseId, on < ScreenSettles ? 1f : 1f - Mathf.Exp(-Time.deltaTime / ScreenFollow));
-        picture = HdrScreenPicture(screen, picture);   // (NightVisionThermalHdr.cs)
+        // (2.0.80-2.0.82 read the 16-bit picture here, mapped by one straight line: it lost the grass in the darks; held off
+        // in 2.0.83 until a measured curve is proven offline.)
+        // picture = HdrScreenPicture(screen, picture);   // (NightVisionThermalHdr.cs)
         Graphics.Blit(picture, _screenMeasure, screen, 0);
         _screenMeasure.GenerateMips();
         screen.SetTexture(ScreenLevelId, _screenLevels[_screenLevelNow]);
@@ -266,7 +268,7 @@ internal static partial class NightVisionEyepieces
         if (upscale != null)
             harmony.Patch(upscale, postfix: new HarmonyMethod(typeof(NightVisionEyepieces).GetMethod(nameof(HaloPostfix), BindingFlags.NonPublic | BindingFlags.Static)) { priority = Priority.First });
         InstallCapture(harmony);
-        InstallHdr(harmony);
+        // InstallHdr(harmony);   // (held off in 2.0.83 with the 16-bit screen picture)
     }
 
     private static void MotionBackPostfix(SSAAImpl __instance, RenderTexture destination, CommandBuffer externalCommandBuffer)
