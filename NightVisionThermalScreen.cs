@@ -113,6 +113,7 @@ internal static partial class NightVisionEyepieces
             _screenSince = Time.time;
         float on = Time.time - _screenSince;
         screen.SetFloat(ScreenEaseId, on < ScreenSettles ? 1f : 1f - Mathf.Exp(-Time.deltaTime / ScreenFollow));
+        picture = HdrScreenPicture(screen, picture);   // (NightVisionThermalHdr.cs)
         Graphics.Blit(picture, _screenMeasure, screen, 0);
         _screenMeasure.GenerateMips();
         screen.SetTexture(ScreenLevelId, _screenLevels[_screenLevelNow]);
@@ -265,6 +266,7 @@ internal static partial class NightVisionEyepieces
         if (upscale != null)
             harmony.Patch(upscale, postfix: new HarmonyMethod(typeof(NightVisionEyepieces).GetMethod(nameof(HaloPostfix), BindingFlags.NonPublic | BindingFlags.Static)) { priority = Priority.First });
         InstallCapture(harmony);
+        InstallHdr(harmony);
     }
 
     private static void MotionBackPostfix(SSAAImpl __instance, RenderTexture destination, CommandBuffer externalCommandBuffer)
@@ -440,6 +442,7 @@ internal static partial class NightVisionEyepieces
 
     private static void ReleaseThermalScreen()
     {
+        ReleaseHdr(true);
         ReleaseFollowed();
         ThermalEdgeMotion(null, false, true);
         ReleasePeople();

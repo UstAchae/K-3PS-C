@@ -10,6 +10,7 @@
 //    and where a person moves and their motion says not. 6 this frame's distances, and the motion given, for the next.
 // 7: a person who moves, drawn by their own renderers against the scene's depth (their pixels exactly: the mask passes 5
 //    and 6 read).
+// 12, 13: the screen from the 16-bit picture (see the passes).
 // 9, 10, 11: the broad brightness put back under the upscaler (see the passes).
 // 8: the picture followed in time, as the fusion's full heat follows its own: last frame's picture fetched from where the
 //    game's motion says this point was, held within this frame's 3 x 3 neighbourhood, blended in. The upscaler's own
@@ -323,6 +324,49 @@ Shader "Justachae/NVG/ThermalScreen" {
    float4 frag(v2f_img i) : SV_Target
    {
     return float4((tex2D(_HaloScene, i.uv) - tex2D(_HaloMade, i.uv)).rgb, 0);
+   }
+   ENDCG
+  }
+
+  // 12: the T-7's own picture before the game's tone mapping (16-bit; _MainTex) put in the terms of the 8-bit one after
+  //     it, which the screen measured until 2.0.80: its mean and spread matched to that one's (measured, this frame,
+  //     over the screen's part: _ScreenFrameMeasure, _ScreenHdrMeasure, last mip), so the screen shows what it did,
+  //     without the 8-bit steps its contrast widened into bands on the snow. _ScreenHdrFlip 1: the two upside down.
+  // 13: as 0 for the 16-bit picture: its plain brightness.
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 3.0
+   sampler2D _ScreenFrameMeasure, _ScreenHdrMeasure;
+   float _ScreenHdrFlip;
+   float4 frag (v2f_img i) : SV_Target {
+    float4 d = tex2Dlod(_ScreenFrameMeasure, float4(0.5, 0.5, 0, 6)), h = tex2Dlod(_ScreenHdrMeasure, float4(0.5, 0.5, 0, 6));
+    float sd = sqrt(max(d.g - d.r * d.r, 0)), sh = sqrt(max(h.g - h.r * h.r, 0));
+    float2 uv = _ScreenHdrFlip > 0.5 ? float2(i.uv.x, 1 - i.uv.y) : i.uv;
+    float l = dot(tex2Dlod(_MainTex, float4(uv, 0, 0)).rgb, float3(0.299, 0.587, 0.114));
+    // (Its own 16-bit steps, a 1/8000 of the range, widened by the screen to a third of a level: spread over one step
+    //  of noise, new each frame, so that they make no band either.)
+    float ulp = exp2(floor(log2(max(l, 1e-4))) - 10);
+    float2 p = i.uv * _ScreenParams.xy + frac(_Time.y * float2(37.1, 91.7)) * 517;
+    float n = frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) + frac(sin(dot(p, float2(39.346, 11.135))) * 24634.6345) - 1;
+    l += n * ulp;
+    float v = saturate(d.r + (l - h.r) * (sd / max(sh, 1e-6)));
+    float3 c = v.xxx;
+    return float4(_ScreenTint.w > 0.5 ? GammaToLinearSpace(c) : c, 1);
+   }
+   ENDCG
+  }
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 3.0
+   float raw (float2 uv) { return dot(tex2Dlod(_MainTex, float4(uv, 0, 0)).rgb, float3(0.299, 0.587, 0.114)); }
+   float4 frag (v2f_img i) : SV_Target {
+    float2 at = 0.5 + (i.uv * 2 - 1) * _ScreenArea.xy, o = _ScreenArea.xy / 128;
+    float a = raw(at + float2(-o.x, -o.y)), b = raw(at + float2(o.x, -o.y)), c = raw(at + float2(-o.x, o.y)), d = raw(at + o);
+    return float4((a + b + c + d) * 0.25, (a * a + b * b + c * c + d * d) * 0.25, 0, 1);
    }
    ENDCG
   }
