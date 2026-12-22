@@ -17,7 +17,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
-    public const string PluginVersion = "2.1.0";
+    public const string PluginVersion = "2.1.1";
 
     internal static BepInEx.Logging.ManualLogSource? Log;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
@@ -31,17 +31,17 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         Color color = GUI.color;
         GUILayout.BeginVertical();
         GUILayout.BeginHorizontal();
-        if (GUILayout.Toggle(!sharp, FisheyeLight, GUI.skin.button, GUILayout.ExpandWidth(true)) && sharp)
+        if (GUILayout.Toggle(!sharp, Lang.T(FisheyeLight), GUI.skin.button, GUILayout.ExpandWidth(true)) && sharp)
             entry.BoxedValue = FisheyeLight;
         GUI.color = new Color(1f, 0.35f, 0.3f);
-        if (GUILayout.Toggle(sharp, FisheyeSharp + "（极吃性能）", GUI.skin.button, GUILayout.ExpandWidth(true)) && !sharp)
+        if (GUILayout.Toggle(sharp, Lang.T(FisheyeSharp) + Lang.T("（极吃性能）"), GUI.skin.button, GUILayout.ExpandWidth(true)) && !sharp)
             entry.BoxedValue = FisheyeSharp;
         GUILayout.EndHorizontal();
         _warning ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, wordWrap = true };
         GUI.color = sharp ? new Color(1f, 0.35f, 0.3f) : new Color(1f, 0.8f, 0.3f);
-        GUILayout.Label(sharp
+        GUILayout.Label(Lang.T(sharp
             ? "【警告】高清正在开启：按更高的分辨率渲染，帧数会大幅下降，显存占用大增，没有上限保护。清晰度补偿大于 1 是真正的超采样，开销按平方增长。显存不够时游戏会卡住好几秒甚至更久。卡顿就换回省性能，或调低下面的清晰度补偿。"
-            : "高清画面中心更清楚，但极吃性能和显存，配置不够不要开。", _warning);
+            : "高清画面中心更清楚，但极吃性能和显存，配置不够不要开。"), _warning);
         GUI.color = color;
         GUILayout.EndVertical();
     }
@@ -599,11 +599,11 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
     private void BindSwaySet(string section, string when, AimArms.SwayAmounts target, float sway, float headFollowDefault, float breathDefault)
     {
         ConfigEntry<float> swayAmount = BindAmount(section, "摆动", sway,
-            when + "：枪和手臂快的晃动（转视角时的甩动、走路、手上动作等）带来的平移和转动。0 是瞄具钉在眼前不动，1 是游戏原样。");
+            Lang.T(when) + Lang.T("：枪和手臂快的晃动（转视角时的甩动、走路、手上动作等）带来的平移和转动。0 是瞄具钉在眼前不动，1 是游戏原样。"));
         ConfigEntry<float> headFollow = BindAmount(section, "跟随头部", headFollowDefault,
-            when + "：瞄准方向跟着头的晃动（呼吸、走路颠簸、姿势带来的偏角）走多少，镜头和枪一起跟。0 是只认鼠标方向（探头的歪斜照样保留），1 是完全跟着头。");
+            Lang.T(when) + Lang.T("：瞄准方向跟着头的晃动（呼吸、走路颠簸、姿势带来的偏角）走多少，镜头和枪一起跟。0 是只认鼠标方向（探头的歪斜照样保留），1 是完全跟着头。"));
         ConfigEntry<float> breath = BindAmount(section, "呼吸", breathDefault,
-            when + "：手臂和枪跟着慢晃（多半是呼吸）转多少。摆动滑条只管快的晃动，这个管更慢的那部分。0 是不跟着转，1 是游戏原样。");
+            Lang.T(when) + Lang.T("：手臂和枪跟着慢晃（多半是呼吸）转多少。摆动滑条只管快的晃动，这个管更慢的那部分。0 是不跟着转，1 是游戏原样。"));
         void Refresh()
         {
             target.GunMove = swayAmount.Value;

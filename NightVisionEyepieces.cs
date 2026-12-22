@@ -516,6 +516,7 @@ internal static partial class NightVisionEyepieces
         bool brnvg = !thermal && UseBrnvg && (renderer != null || player is not HideoutPlayer);
         bool present = _body != null && _body.gameObject.activeInHierarchy;
         bool worn = present && EyepieceImageReady(cameras) && (thermal ? EnsureThermalCamera() : !brnvg || renderer != null);
+        _ready = worn;
         bool switchedOn = worn && (thermal ? thermalItem?.Togglable != null && thermalItem.Togglable.On : nightItem?.Togglable != null ? nightItem.Togglable.On : device != null && SwitchedOn(device));
         // The tubes come on once the device is all the way down and the game has done switching its own filter on
         // (its switch dims the filter for a moment, the picture the lenses show), and go off before it flips up:
@@ -605,7 +606,19 @@ internal static partial class NightVisionEyepieces
         return brightest > 1e-4f ? color / brightest : Color.white;
     }
 
-    private static bool HoldFilter => Time.time < _holdFilterUntil && (_body == null || !_body.gameObject.activeInHierarchy);
+    // 2.1.1: also held while a device is there but its eyepieces are not ready yet (not only while none is found): entering the
+    // hideout with a goggle down, or another goggle put on down in a raid, showed the filter (BRNVG's mask, or the game's) for a
+    // moment over the whole frame, the user's, 2026-12-22.
+    private static bool HoldFilter => Time.time < _holdFilterUntil && !_ready;
+
+    // The eyepieces had the device the last frame (worn: found, the picture ready, BRNVG's renderer there when it is used).
+    private static bool _ready;
+    // What the filter was seen on and for: a new camera (another scene) or another device worn is the filter coming on anew.
+    private static bool _filterWasOn;
+    private static BSG.CameraEffects.NightVision? _filterOf;
+    private static object? _wornOf;
+    // Frames the filter showed over the frame with a device worn and nothing holding it: logged once it ends (for the record).
+    private static int _filterShown;
 
     private static void KeepFilterHeld(Player player, CameraManager? cameras, bool wornAny)
     {
@@ -613,10 +626,30 @@ internal static partial class NightVisionEyepieces
         if ((_deviceThere && !there) || (!there && !wornAny && Time.time < _holdFilterUntil && cameras?.NightVision != null && cameras.NightVision.On))
             _holdFilterUntil = Time.time + HoldFilterSeconds;
         _deviceThere = there;
+
+        BSG.CameraEffects.NightVision? filter = cameras?.NightVision;
+        object? wornNow = player.NightVisionObserver?.Component;
+        if (filter != _filterOf)
+            _ready = false;   // another scene: what was ready was for the last one
+        bool filterOn = filter != null && filter.On;
+        if (filterOn && wornAny && !_ready && (!_filterWasOn || filter != _filterOf || !ReferenceEquals(wornNow, _wornOf)))
+            _holdFilterUntil = Time.time + HoldFilterSeconds;
+        _filterWasOn = filterOn;
+        _filterOf = filter;
+        _wornOf = wornNow;
+
+        if (filterOn && wornAny && !Active && !BinocularOn && !HoldFilter)
+            _filterShown++;
+        else if (_filterShown > 0)
+        {
+            NewCameraPlugin.Log?.LogInfo($"NVG: the filter showed over the frame for {_filterShown} frame(s) with a device worn ({(_body != null ? _device.Node : "none found")}).");
+            _filterShown = 0;
+        }
     }
 
     internal static void Release()
     {
+        _ready = false;
         ReleaseWornPods(turnDown: false);
         ShowDeviceAgain();
         ClearDirect();

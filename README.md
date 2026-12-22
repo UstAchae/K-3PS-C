@@ -144,7 +144,7 @@ MIT，见 / see [LICENSE](LICENSE)。
 
 ---
 
-## 2.1.0：T-7 热成像目镜重做，放大瞄具画面不再被晃动拖动，激光更平滑，夜视仪开销降低 / 2.1.0: T-7 thermal eyepiece reworked, magnified sight picture no longer dragged by sway, smoother lasers, cheaper night vision
+## 2.1.1：T-7 热成像目镜重做，放大瞄具画面不再被晃动拖动，激光更平滑，夜视仪开销降低 / 2.1.1: T-7 thermal eyepiece reworked, magnified sight picture no longer dragged by sway, smoother lasers, cheaper night vision
 
 **中文**
 
@@ -176,6 +176,8 @@ MIT，见 / see [LICENSE](LICENSE)。
 - 地上的枪和其他人的激光，重新出现在瞄具和夹式瞄具的画面里；自己的激光也会出现在夹式瞄具的画面里。
 
 ### 其他
+- F12 设置跟随游戏语言：游戏是中文时显示中文，其他语言显示英文。已存的设置不受影响。
+- 戴着翻下的夜视仪进藏身处、或在局内换上另一个翻下的夜视仪时，不再闪一下 BRNVG 或原版的全屏遮罩。
 - 默认设置：T-7 使用本模组的方式，近处虚化默认关闭。
 - 用自由视角从外面看时，夜视仪和 T-7 的目镜画面正确。
 - 新增给其他模组用的接口（转动视线、控制头部），没装对应模组时不起作用。
@@ -210,6 +212,8 @@ All changes since 2.0.0.
 - Lasers of guns on the ground and of other players show again in scope and clip-on pictures; your own lasers show in the clip-on picture too.
 
 ### Other
+- F12 settings follow the game's language: Chinese when the game is in Chinese, English otherwise. Saved settings are kept.
+- Entering the hideout with a goggle down, or putting on another goggle that is down in a raid, no longer flashes BRNVG's or the game's full-screen mask.
 - Defaults: the T-7 uses this mod's way; near blurs are off.
 - Seen from outside with a free camera, goggle and T-7 eyepiece pictures are right.
 - New hooks for other mods (turning the view, holding the head); they do nothing without such a mod.

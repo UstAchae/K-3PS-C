@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using BepInEx.Configuration;
 
@@ -79,10 +81,15 @@ internal static class SettingsLayout
         // The layout's order; whether it is shown at all, the name shown and whether it can be changed, as the caller has it.
         ConfigurationManagerAttributes? given = description.Tags is object[] tags
             ? System.Array.Find(tags, t => t is ConfigurationManagerAttributes) as ConfigurationManagerAttributes : null;
+        // Shown in the game's language (Lang); the section, key and stored values stay as they are in the config file.
+        Action<ConfigEntryBase>? drawer = given?.CustomDrawer;
+        if (drawer == null && !Lang.Zh && description.AcceptableValues is AcceptableValueList<string> list)
+            drawer = Lang.ChoiceDrawer(list.AcceptableValues.Cast<object>().ToArray());
         return config.Bind(place.Section, key, defaultValue,
             new ConfigDescription(description.Description, description.AcceptableValues, new ConfigurationManagerAttributes
             {
-                Order = place.Order, Browsable = given?.Browsable, DispName = given?.DispName, ReadOnly = given?.ReadOnly,
+                Order = place.Order, Browsable = given?.Browsable, ReadOnly = given?.ReadOnly, CustomDrawer = drawer,
+                DispName = Lang.T(given?.DispName ?? key), Category = Lang.T(place.Section), Description = Lang.T(description.Description),
             }));
     }
 
