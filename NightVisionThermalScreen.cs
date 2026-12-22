@@ -43,6 +43,10 @@ internal static partial class NightVisionEyepieces
     // the mean taken from them was far off, and the picture came on dark and rose for five seconds (the user's, 2026-12-20;
     // on their recording 24 of 255 a second after it came on, 53 after five). For this long the mean is the frame's own.
     private const float ScreenSettles = 1f;
+    // Fixed levels (2.0.86, the user's word): the mean the screen used to follow to, as the log has it on the T-7 in the
+    // snow (0.29 of the display's range), shown at its usual widening (3).
+    private const float ScreenFixedMean = 0.29f;
+    private static readonly int ScreenFixedId = Shader.PropertyToID("_ScreenFixed");
     private static float _screenSince;
     private static int _screenNotes;
     private static Texture2D? _screenMarks;
@@ -108,15 +112,14 @@ internal static partial class NightVisionEyepieces
         screen.SetVector(ScreenAreaId, area);
         screen.SetVector(ScreenId, new Vector4(ThermalBlackHot ? ScreenMiddleBlack : ScreenMiddle, ScreenContrast, ScreenSpread, ThermalBlackHot ? 1f : 0f));
         screen.SetVector(ScreenTintId, new Vector4(ScreenWhite.r, ScreenWhite.g, ScreenWhite.b, linear ? 1f : 0f));
+        screen.SetVector(ScreenFixedId, new Vector4(ScreenFixedMean, ScreenContrast, 1f, 0f));
         // (Followed only from the frame before; switched on again, the mean as it is now.)
         if (_screenFrame < Time.frameCount - 1)
             _screenSince = Time.time;
         float on = Time.time - _screenSince;
         screen.SetFloat(ScreenEaseId, on < ScreenSettles ? 1f : 1f - Mathf.Exp(-Time.deltaTime / ScreenFollow));
-        // (2.0.80-2.0.82 read the 16-bit picture here, mapped by one straight line: it lost the grass in the darks; held off
-        // in 2.0.83 until a measured curve is proven offline.)
-        // picture = HdrScreenPicture(screen, picture);   // (NightVisionThermalHdr.cs)
         CaptureScreen(picture);
+        picture = HdrScreenPicture(screen, picture);   // (NightVisionThermalHdr.cs)
         Graphics.Blit(picture, _screenMeasure, screen, 0);
         _screenMeasure.GenerateMips();
         screen.SetTexture(ScreenLevelId, _screenLevels[_screenLevelNow]);
@@ -269,7 +272,7 @@ internal static partial class NightVisionEyepieces
         if (upscale != null)
             harmony.Patch(upscale, postfix: new HarmonyMethod(typeof(NightVisionEyepieces).GetMethod(nameof(HaloPostfix), BindingFlags.NonPublic | BindingFlags.Static)) { priority = Priority.First });
         InstallCapture(harmony);
-        // InstallHdr(harmony);   // (held off in 2.0.83 with the 16-bit screen picture)
+        InstallHdr(harmony);
     }
 
     private static void MotionBackPostfix(SSAAImpl __instance, RenderTexture destination, CommandBuffer externalCommandBuffer)
