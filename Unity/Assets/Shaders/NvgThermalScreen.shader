@@ -361,15 +361,21 @@ Shader "Justachae/NVG/ThermalScreen" {
     // further off and stays as it is (offline on the captures: detail 1.00 of the picture's own, edges 0.99).
     float2 px = i.uv * _MainTex_TexelSize.zw;
     float h = frac(sin(dot(px, float2(12.9898, 78.233))) * 43758.5453);
-    float sum = l;
+    float sum = l, near = l, nearN = 1;
     bool even = true;
     [unroll] for (int k = 0; k < 12; k++) {
      float ang = (k + h) * 0.5235988, r = 14 * (0.5 + 0.5 * frac(k * 0.618 + h));
      float s = heatAt(i.uv + round(r * float2(cos(ang), sin(ang))) * _MainTex_TexelSize.xy);
      even = even && abs(s - l) < 0.003;
      sum += s;
+     float w = abs(s - l) < 0.01 ? 1 : 0;
+     near += s * w; nearN += w;
     }
+    // Detail brought out as a thermal imager's own does (its DDE; the user's, 2026-12-22: "加细节增强", the grass as
+    // the fusion's full heat shows it): what differs from the points about it by less than 0.01 (the grass, the bark;
+    // not a tree against the sky, which would leave a dark rim) made 2.5 times as large, at most 0.006 either way.
     if (even) l = sum / 13;
+    else l += 1.5 * clamp(l - near / nearN, -0.004, 0.004);
     // (its own 16-bit steps spread over one step of noise as well)
     l += stepNoise(i.uv) * exp2(floor(log2(max(l, 1e-4))) - 10);
     float3 c = tex2Dlod(_ScreenCurve, float4(heatT(l), 0.5, 0, 0)).r;
