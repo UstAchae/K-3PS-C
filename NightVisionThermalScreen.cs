@@ -415,7 +415,7 @@ internal static partial class NightVisionEyepieces
         if (!_followNoted)
         {
             _followNoted = true;
-            NewCameraPlugin.Log?.LogInfo($"NVG thermal: the T-7's picture followed in time right after the upscaler, before the game's noise, softened by half a pixel ({destination.width}x{destination.height} {destination.format}, the game's motion {_motionKept.width}x{_motionKept.height}, this frame 1/6).");
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal: the T-7's picture followed in time right after the upscaler, before the game's noise, softened by half a pixel, the still world followed by the cameras themselves ({destination.width}x{destination.height} {destination.format}, the game's motion {_motionKept.width}x{_motionKept.height}, this frame 1/6).");
         }
     }
 

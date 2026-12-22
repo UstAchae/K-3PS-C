@@ -222,6 +222,9 @@ Shader "Justachae/NVG/ThermalScreen" {
    float4 _MainTex_TexelSize, _ScreenHistory_TexelSize;
    Texture2D<float2> _ScreenMotion;
    SamplerState sampler_point_clamp;
+   Texture2D<float> _CameraDepthTexture, _PeopleMask;
+   float4x4 _PeopleThen;
+   float2 _PeopleTan;
    float _ScreenHistoryOn, _ScreenNew, _ScreenSoft;   // _ScreenSoft: the gaussian's sigma (screen pixels), 0 none
    // (Catmull-Rom, five taps: fetched bilinearly over and over, the history would go soft as the head sways)
    float3 history (float2 uv) {
@@ -251,7 +254,23 @@ Shader "Justachae/NVG/ThermalScreen" {
      }
     c.rgb = soft / k;
     if (_ScreenHistoryOn < 0.5) return c;
-    float2 m = _ScreenMotion.SampleLevel(sampler_point_clamp, i.uv, 0);
+    // Where this point was last frame: the still world by the cameras themselves (this frame's and last frame's, as
+    // the people step has them), as the fusion's full heat follows its heat; the game's motion only for a person who
+    // moves and for what is held in the hands. (By the game's motion alone the following held back only part of the
+    // flicker in the game, against twice as much on the user's recording followed by its measured sway: the sky and
+    // the far trees are given no motion as the head turns.)
+    int2 ds;
+    _CameraDepthTexture.GetDimensions(ds.x, ds.y);
+    int3 d = int3(min(int2(i.uv * ds), ds - 1), 0);
+    float z = LinearEyeDepth(_CameraDepthTexture.Load(d));
+    float2 m;
+    if (_PeopleMask.Load(d) > 0.5 || z < 1.2)
+     m = _ScreenMotion.SampleLevel(sampler_point_clamp, i.uv, 0);
+    else {
+     float3 p = float3((i.uv * 2 - 1) * _PeopleTan, 1) * z;
+     float4 then = mul(_PeopleThen, float4(p, 1));
+     m = i.uv - (then.xy / max(then.w, 1e-4) * 0.5 + 0.5);
+    }
     float2 was = i.uv - m;
     if (any(was < 0) || any(was > 1) || any(abs(m) > 1)) return c;
     float3 h = clamp(history(was), lo, hi);
