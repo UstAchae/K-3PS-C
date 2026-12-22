@@ -118,8 +118,6 @@ internal static partial class NightVisionEyepieces
             _screenSince = Time.time;
         float on = Time.time - _screenSince;
         screen.SetFloat(ScreenEaseId, on < ScreenSettles ? 1f : 1f - Mathf.Exp(-Time.deltaTime / ScreenFollow));
-        CaptureScreen(picture);
-        picture = HdrScreenPicture(screen, picture);   // (NightVisionThermalHdr.cs)
         Graphics.Blit(picture, _screenMeasure, screen, 0);
         _screenMeasure.GenerateMips();
         screen.SetTexture(ScreenLevelId, _screenLevels[_screenLevelNow]);

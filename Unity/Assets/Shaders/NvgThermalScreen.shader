@@ -10,7 +10,7 @@
 //    and where a person moves and their motion says not. 6 this frame's distances, and the motion given, for the next.
 // 7: a person who moves, drawn by their own renderers against the scene's depth (their pixels exactly: the mask passes 5
 //    and 6 read).
-// 12, 13, 14: the screen from the 16-bit picture, through the curve the 8-bit frame is measured to follow (see the passes).
+// 12: the 16-bit picture through the game's fixed curve, its own steps evened (see the pass).
 // 9, 10, 11: the broad brightness put back under the upscaler (see the passes).
 // 8: the picture followed in time, as the fusion's full heat follows its own: last frame's picture fetched from where the
 //    game's motion says this point was, held within this frame's 3 x 3 neighbourhood, blended in. The upscaler's own
@@ -342,13 +342,10 @@ Shader "Justachae/NVG/ThermalScreen" {
    ENDCG
   }
 
-  // 12: the T-7's own picture before the game's tone mapping (16-bit; _MainTex) put in the terms of the 8-bit one after
-  //     it, which the screen measured until 2.0.80: its mean and spread matched to that one's (measured, this frame,
-  //     over the screen's part: _ScreenFrameMeasure, _ScreenHdrMeasure, last mip), so the screen shows what it did,
-  //     without the 8-bit steps its contrast widened into bands on the snow. _ScreenHdrFlip 1: the two upside down.
-  // 13: as 0 for the 16-bit picture: its plain brightness.
+  // 12: the T-7's own picture before the game's tone mapping (16-bit; _MainTex) through the game's fixed curve
+  //     (NightVisionThermalHdr.cs), in place of the 8-bit frame, before the goggles' own steps.
   Pass {
-   // 12: the 16-bit picture through the curve passes 13 and 14 measured: the 8-bit frame's own brightness, without its steps.
+   // 12: the 16-bit picture through the game's curve (_ScreenCurve, fixed): the 8-bit frame's own brightness, without its steps.
    CGPROGRAM
    #pragma vertex vert_img
    #pragma fragment frag
@@ -377,62 +374,6 @@ Shader "Justachae/NVG/ThermalScreen" {
     l += stepNoise(i.uv) * exp2(floor(log2(max(l, 1e-4))) - 10);
     float3 c = tex2Dlod(_ScreenCurve, float4(heatT(l), 0.5, 0, 0)).r;
     return float4(_ScreenTint.w > 0.5 ? GammaToLinearSpace(c) : c, 1);
-   }
-   ENDCG
-  }
-  Pass {
-   // 13: 256 x 160 points over the part shown, each into its heat's bin of 128: (1, where in the bin, the 8-bit frame's
-   //     brightness there), added up.
-   Blend One One
-   CGPROGRAM
-   #pragma vertex vs
-   #pragma fragment fs
-   #pragma target 4.5
-   sampler2D _ScreenHdr;
-   struct o13 { float4 pos : SV_POSITION; float4 col : TEXCOORD0; };
-   o13 vs (uint id : SV_VertexID) {
-    float2 g = (float2(id % 256, id / 256) + 0.5) / float2(256, 160);
-    float2 at = 0.5 + (g * 2 - 1) * _ScreenArea.xy;
-    float t = heatT(dot(tex2Dlod(_ScreenHdr, float4(at, 0, 0)).rgb, float3(0.299, 0.587, 0.114))) * 128;
-    float k = min(floor(t), 127);
-    o13 o;
-    o.pos = float4((k + 0.5) / 128 * 2 - 1, 0, 0.5, 1);
-    o.col = float4(1, t - (k + 0.5), bright(at), 0);
-    return o;
-   }
-   float4 fs (o13 i) : SV_Target { return i.col; }
-   ENDCG
-  }
-  Pass {
-   // 14: the curve, 256 along the heat: about each point a line through the bins' means near it (a gaussian of 1.2 bins),
-   //     held over frames (the game's own curve does not change; the bins it had not seen are taken at once).
-   CGPROGRAM
-   #pragma vertex vert_img
-   #pragma fragment frag
-   #pragma target 4.5
-   sampler2D _ScreenStats, _ScreenCurveWas;
-   float4 frag (v2f_img i) : SV_Target {
-    float p = i.uv.x * 128 - 0.5;
-    float S0 = 0, S1 = 0, S2 = 0, Sv = 0, Sxv = 0, F0 = 0, Fv = 0;
-    [loop] for (int k = 0; k < 128; k++) {
-     float4 b = tex2Dlod(_ScreenStats, float4((k + 0.5) / 128, 0.5, 0, 0));
-     if (b.x < 0.5) continue;
-     float vb = b.z / b.x, d = k + b.y / b.x - p, dk = k - p, wn = b.x / (b.x + 20);
-     float w = exp(-dk * dk / 2.88) * wn;
-     S0 += w; S1 += w * d; S2 += w * d * d; Sv += w * vb; Sxv += w * d * vb;
-     float f = wn / (1 + dk * dk * dk * dk);
-     F0 += f; Fv += f * vb;
-    }
-    float2 was = tex2Dlod(_ScreenCurveWas, float4(i.uv, 0, 0)).rg;
-    bool have = S0 > 0.05;
-    float now = was.x;
-    if (have) {
-     float det = S0 * S2 - S1 * S1;
-     now = det > 1e-4 * S0 * S0 ? (Sv - (S0 * Sxv - S1 * Sv) / det * S1) / S0 : Sv / S0;
-    }
-    else if (F0 > 0 && was.y <= 0) now = Fv / F0;
-    float a = have ? max(_ScreenEase, 1 - was.y) : (was.y > 0 ? 0 : 1);
-    return float4(lerp(was.x, now, a), have ? min(1, was.y + 0.25) : was.y, 0, 1);
    }
    ENDCG
   }

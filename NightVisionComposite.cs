@@ -156,7 +156,15 @@ internal static partial class NightVisionEyepieces
             RenderTexture? made = null, tubed = null, focused = null, fused = null, dimmed = null;
             // The steps at the head of this file, in order.
             ScopeLensStep(camera, from);
-            Texture picture = LensPicture(camera, ThroughObjective(camera, ForTube(from, ref tubed), ref focused), ref made);
+            // (The T-7 on the main camera: its 16-bit picture through the game's curve in place of the 8-bit frame, from
+            // here on: NightVisionThermalHdr.cs. The 8-bit one kept by the capture, for comparing.)
+            RenderTexture start = from;
+            if (_device.Thermal && _thermalOnMain && MainThermalOn)
+            {
+                CaptureScreen(from);
+                start = HdrFrame(from) ?? from;
+            }
+            Texture picture = LensPicture(camera, ThroughObjective(camera, ForTube(start, ref tubed), ref focused), ref made);
             picture = EaseGrain(picture, ref made);
             picture = TubesGain(picture, ref dimmed);
             Texture? fusedPicture = Fused(camera, picture, ref fused);

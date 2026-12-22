@@ -397,7 +397,10 @@ internal static partial class NightVisionEyepieces
         bool fromEyes = _direct && !_awayView;
         bool monocularHalves = _device.Monocular && fromEyes;
         bool asMonocular = _device.Monocular && !monocularHalves;
-        binocular.SetFloat(LensClearId, LensReflections ? 0f : 1f);
+        // (The T-7's eyepiece has no glass of its own: the whole model is one opaque material, thermal_spi_t7_LOD0, its
+        // lens painted on. Drawn at the eyes, that paint lay over the screen's picture: still blotches that grew and
+        // shrank with the device, "屏幕上的静态条纹", "好像是建模的问题", the user's, 2026-12-22. Its glass is left clear.)
+        binocular.SetFloat(LensClearId, LensReflections && !(_device.Thermal && _thermalOnMain) ? 0f : 1f);
         binocular.SetVector(EyeSpanId, new Vector4(1f, 1f, 0f, 0f));
         binocular.SetFloat(OverscanId, Overscan);
         _eyesFrame = Time.frameCount;
