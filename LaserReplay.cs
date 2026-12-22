@@ -27,6 +27,7 @@ internal static class LaserReplay
         {
             _otherHooked = true;
             Camera.onPreCull += OtherCameraPreCull;
+            Camera.onPostRender += OtherCameraPostRender;
         }
         return _laserLateUpdate;
     }
@@ -86,13 +87,18 @@ internal static class LaserReplay
     {
         try
         {
-            if (camera == null || _replayingLaser || DeferredLasers.Count == 0 || _laserFrame != Time.frameCount || !NewCameraSwitch.Enabled)
+            if (camera == null || _replayingLaser || !NewCameraSwitch.Enabled)
                 return;
+            bool optic = OpticPicture.IsCamera(camera);
             int id = camera.GetInstanceID();
-            if (!_replayedFor.TryGetValue(id, out bool wanted))
+            if (!optic && !_replayedFor.TryGetValue(id, out bool wanted))
                 _replayedFor[id] = wanted = camera.name == ClipOnEyepieceCamera;
-            if (wanted)
+            if (!optic && !_replayedFor[id])
+                return;
+            if (!optic && DeferredLasers.Count > 0 && _laserFrame == Time.frameCount)
                 Replay(camera);
+            // (the game's own lasers, taken from these cameras under an upscaler, put back: 2.0.90)
+            NightVisionEyepieces.LiftedIntoCamera(camera);
         }
         catch (System.Exception e)
         {
@@ -105,6 +111,15 @@ internal static class LaserReplay
     }
 
     private static bool _otherFailed;
+
+    private static void OtherCameraPostRender(Camera camera)
+    {
+        if (camera != null)
+            NightVisionEyepieces.LiftedOutOfCamera(camera);
+    }
+
+    // Held back this frame to be replayed for each camera (the shooter's own lasers).
+    internal static bool IsReplayed(MonoBehaviour laser) => _laserFrame == Time.frameCount && DeferredLasers.Contains(laser);
 
     // The camera a laser is being drawn for now (null: drawn by the game for all of them).
     internal static Camera? DrawCamera => _drawCamera;

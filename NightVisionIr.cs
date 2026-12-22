@@ -319,6 +319,82 @@ internal static partial class NightVisionEyepieces
         _irLaserRecords[__instance] = record;
     }
 
+    // The lasers put in after the upscale, drawn without its blending over frames: a beam thinner than a pixel came out as
+    // dashes where the game's own (blended by the upscaler over its jittered frames) is a line (the user's, 2026-12-22,
+    // two screenshots). Each is drawn at eight places within the pixel at an eighth of its light: the beams and points
+    // add their light (One One), so the eight make the beam's own coverage of each pixel, as the upscaler would.
+    private static readonly int LaserIntensityId = Shader.PropertyToID("_Intensity");
+    private static readonly Vector2[] SmoothOffsets =
+    {
+        new Vector2(-0.4375f, -0.1875f), new Vector2(-0.1875f, 0.4375f), new Vector2(0.1875f, -0.4375f), new Vector2(0.4375f, 0.1875f),
+        new Vector2(-0.3125f, 0.0625f), new Vector2(0.0625f, 0.3125f), new Vector2(-0.0625f, -0.3125f), new Vector2(0.3125f, -0.0625f),
+    };
+
+    private static void DrawSmoothed(CommandBuffer cb, Camera camera, int width, int height)
+    {
+        Matrix4x4 view = camera.worldToCameraMatrix, projection = camera.nonJitteredProjectionMatrix;
+        float share = 1f / SmoothOffsets.Length;
+        foreach (IrMesh m in _irMeshes)
+        {
+            if (m.Mesh == null || m.Material == null)
+                continue;
+            float own = m.Block != null ? m.Block.GetFloat(LaserIntensityId) : 1f;
+            m.Block?.SetFloat(LaserIntensityId, own * share);   // (copied into the buffer as each draw is recorded)
+            for (int i = 0; i < SmoothOffsets.Length; i++)
+            {
+                Matrix4x4 p = projection;
+                p.m02 += 2f * SmoothOffsets[i].x / width;
+                p.m12 += 2f * SmoothOffsets[i].y / height;
+                cb.SetViewProjectionMatrices(view, p);
+                cb.DrawMesh(m.Mesh, m.Matrix, m.Material, 0, 0, m.Block);
+            }
+            m.Block?.SetFloat(LaserIntensityId, own);
+        }
+        cb.SetViewProjectionMatrices(view, projection);
+    }
+
+    // The lasers the game draws itself (not on the shooter: a gun on the ground, another player's), taken from every camera
+    // under an upscaler (LaserDrawCamera) and put back only in the FPS camera's frame: so missing in a scope's picture and in
+    // the clip-on's eyepiece one, the user's, 2026-12-22. Drawn for those cameras here, each as the game last drew it;
+    // the shooter's own are replayed for them (LaserReplay). IR ones show as the global _NightVisionOn is for that camera.
+    private static readonly Dictionary<Camera, CommandBuffer> _liftedBack = new();
+
+    internal static void LiftedIntoCamera(Camera camera)
+    {
+        if (!LasersLifted || _irMeshesFrame != Time.frameCount || _irLaserRecords.Count == 0)
+            return;
+        if (!_liftedBack.TryGetValue(camera, out CommandBuffer? cb))
+        {
+            if (_liftedBack.Count > 4)
+                _liftedBack.Clear();
+            _liftedBack[camera] = cb = new CommandBuffer { name = "Justachae lasers back in another camera" };
+        }
+        cb.Clear();
+        int drawn = 0;
+        foreach (KeyValuePair<LaserBeam, IrLaser> laser in _irLaserRecords)
+        {
+            if (laser.Key == null || !laser.Key.isActiveAndEnabled || LaserReplay.IsReplayed(laser.Key))
+                continue;
+            drawn += DrawBack(cb, laser.Value.Beam) + DrawBack(cb, laser.Value.Point);
+        }
+        if (drawn > 0)
+            camera.AddCommandBuffer(CameraEvent.AfterForwardAlpha, cb);
+    }
+
+    private static int DrawBack(CommandBuffer cb, IrMesh? mesh)
+    {
+        if (mesh is not IrMesh m || m.Mesh == null || m.Material == null)
+            return 0;
+        cb.DrawMesh(m.Mesh, m.Matrix, m.Material, 0, 0, m.Block);
+        return 1;
+    }
+
+    internal static void LiftedOutOfCamera(Camera camera)
+    {
+        if (_liftedBack.TryGetValue(camera, out CommandBuffer? cb))
+            camera.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha, cb);
+    }
+
     // This frame's lasers, each as last drawn: all of them, and the IR ones apart.
     private static void CollectIrLasers()
     {
@@ -478,11 +554,16 @@ internal static partial class NightVisionEyepieces
             if (lifted)
             {
                 _irLasers.SetRenderTarget(_irNaked, BuiltinRenderTextureType.CameraTarget);
-                foreach (IrMesh m in _irMeshes)
+                if (inFrame)
                 {
-                    if (m.Mesh != null && m.Material != null)
-                        _irLasers.DrawMesh(m.Mesh, m.Matrix, m.Material, 0, 0, m.Block);
+                    foreach (IrMesh m in _irMeshes)
+                    {
+                        if (m.Mesh != null && m.Material != null)
+                            _irLasers.DrawMesh(m.Mesh, m.Matrix, m.Material, 0, 0, m.Block);
+                    }
                 }
+                else
+                    DrawSmoothed(_irLasers, camera, width, height);
                 _nakedFrame = Time.frameCount;
                 // No upscaler: lifted only to be cut behind the bare eye's sight lens, added back here.
                 if (inFrame)
