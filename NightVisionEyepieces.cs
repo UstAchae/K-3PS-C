@@ -455,6 +455,7 @@ internal static partial class NightVisionEyepieces
         InstallIr(harmony);
         InstallThermal(harmony);
         InstallMotionBack(harmony);
+        InstallSnowAfter(harmony);
         InstallPreviewMounts(harmony);
         InstallPods(harmony);
         TrackAmbientLights();
@@ -550,6 +551,7 @@ internal static partial class NightVisionEyepieces
         bool goggles = thermal ? _thermalOnMain && MainThermalOn : on;
         bool plain = !goggles && !(thermal && on) && PlainTrails(cameras?.Camera);
         ThermalEdgeMotion(cameras?.Camera, goggles || plain, thermal && !plain, plain);
+        SnowAfterUpscaler(cameras, thermal && _thermalOnMain && MainThermalOn);
         KeepThermalGlow(thermalDevice);
         UpdateThermalScreen(thermal && on);
         FollowAround(thermal && on && powered && _device.Sealed && !_thermalOnMain && !_seenFromOutside);
@@ -652,6 +654,7 @@ internal static partial class NightVisionEyepieces
         _searchedFrame = -100;
         ReleaseEyes();
         ReleaseThermal();
+        ReleaseSnowAfter();
         KeepEyepieceImage(null, false);
     }
 
@@ -874,6 +877,8 @@ internal static partial class NightVisionEyepieces
                 _thermalScreenShader = shader;
             else if (shader.name == "Justachae/NVG/Housing")
                 _housingShader = shader;
+            else if (shader.name == "Justachae/NVG/SnowAfter")
+                _snowShader = shader;
         }
 
         if (_binocularShader == null || _lensMaskShader == null || _glowShader == null)
