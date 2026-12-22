@@ -30,6 +30,9 @@ internal static partial class NightVisionEyepieces
     private static Quaternion _captureRot;
     private static float _captureStill = -1f;
     private static readonly StringBuilder _captureMeta = new();
+    private const int CaptureRuns = 5;
+    private static int _captureRuns;
+    private static float _captureEnded;
     private static int _captureScreenIndex = -1;   // the frame whose 8-bit picture the screen is to keep ("s"), after its "c"
     private static readonly AccessTools.FieldRef<SSAAPropagator, RenderTexture[]>? HdrTargets =
         AccessTools.FieldRefAccess<SSAAPropagator, RenderTexture[]>("_resampledColorTargetHDR");
@@ -51,6 +54,14 @@ internal static partial class NightVisionEyepieces
     // Each frame, from where the T-7's state is known.
     private static void CaptureTick(bool thermalOnMain)
     {
+        // (2.0.85: again a minute after one is done, up to five a launch: one at the first chance caught a plain picture,
+        //  the T-7 just on, and the night's bands were never kept)
+        if (_captureLeft == 0 && _captureRuns < CaptureRuns && _captureDone == _captureSent && Time.realtimeSinceStartup - _captureEnded > 60f)
+        {
+            _captureLeft = -1;
+            _captureSince = Time.realtimeSinceStartup - CaptureAfter;
+            _captureStill = -1f;
+        }
         if (_captureLeft == 0 || _captureLeft > 0)
         {
             if (_captureLeft > 0 && !thermalOnMain)
@@ -85,6 +96,7 @@ internal static partial class NightVisionEyepieces
         _captureDir = Path.Combine(BepInEx.Paths.BepInExRootPath, "K3PSC-T7-capture", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
         Directory.CreateDirectory(_captureDir);
         _captureLeft = CaptureFrames;
+        _captureRuns++;
         _captureMeta.Clear();
         NewCameraPlugin.Log?.LogInfo("T-7 capture: begun standing still, " + CaptureFrames + " frames.");
     }
@@ -124,7 +136,10 @@ internal static partial class NightVisionEyepieces
         _captureScreenIndex = CaptureFrames - _captureLeft;
         _captureLeft--;
         if (_captureLeft == 0)
+        {
             File.WriteAllText(Path.Combine(_captureDir!, "frames.txt"), _captureMeta.ToString());
+            _captureEnded = Time.realtimeSinceStartup;
+        }
     }
 
     // The 8-bit picture the T-7 screen reads, the same frame as "c" (2.0.84: to see the game's own tone mapping against
