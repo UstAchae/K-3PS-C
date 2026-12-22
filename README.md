@@ -144,7 +144,7 @@ MIT，见 / see [LICENSE](LICENSE)。
 
 ---
 
-## 2.1.1：T-7 热成像目镜重做，放大瞄具画面不再被晃动拖动，激光更平滑，夜视仪开销降低 / 2.1.1: T-7 thermal eyepiece reworked, magnified sight picture no longer dragged by sway, smoother lasers, cheaper night vision
+## 2.1.0：T-7 热成像目镜重做，放大瞄具画面不再被晃动拖动，激光更平滑，夜视仪开销降低 / 2.1.0: T-7 thermal eyepiece reworked, magnified sight picture no longer dragged by sway, smoother lasers, cheaper night vision
 
 **中文**
 
