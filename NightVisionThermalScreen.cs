@@ -85,7 +85,7 @@ internal static partial class NightVisionEyepieces
     }
 
     // The goggles' picture as their screens show it.
-    private static Texture ThermalScreen(Component camera, Texture picture, ref RenderTexture? made)
+    private static Texture ThermalScreen(Component camera, Texture picture, ref RenderTexture? made, bool follows = false)
     {
         if (_thermalScreenShader == null)
             return picture;
@@ -120,6 +120,7 @@ internal static partial class NightVisionEyepieces
         Graphics.Blit(_screenMeasure, _screenLevels[_screenLevelNow], screen, 1);
         screen.SetTexture(ScreenLevelId, _screenLevels[_screenLevelNow]);
         made = RenderTexture.GetTemporary(picture.width, picture.height, 0, RenderTextureFormat.ARGBHalf);
+        picture = FollowedPicture(screen, picture, follows);
         RenderTexture? blurred = ThermalNear(camera, picture);   // (NightVisionDefocus.cs)
         Graphics.Blit(blurred != null ? blurred : picture, made, screen, 2);
         if (blurred != null)
@@ -320,7 +321,8 @@ internal static partial class NightVisionEyepieces
             _edgeMotion.Clear();
             _edgeRims = rims;
             _edgeGives = giveBack;
-            RenderTexture? kept = giveBack ? MotionKept(camera.pixelWidth, camera.pixelHeight) : null;
+            // (kept in the thermal too: the picture's own following reads it, pass 8, after the upscaler)
+            RenderTexture? kept = MotionKept(camera.pixelWidth, camera.pixelHeight);
             if (kept == null)
                 _edgeMotion.GetTemporaryRT(NearMotionId, -1, -1, 0, FilterMode.Point, RenderTextureFormat.RGHalf, RenderTextureReadWrite.Linear);
             if (kept != null)
@@ -350,8 +352,71 @@ internal static partial class NightVisionEyepieces
         }
     }
 
+    // The picture followed in time (pass 8), from the main camera's own frame only, with the game's motion of this frame.
+    private const int FollowPass = 8;
+    private const float FollowNew = 1f / 6f;   // this frame's share: about six frames held, as the fusion's full heat
+    private static readonly RenderTexture?[] _followed = new RenderTexture?[2];
+    private static int _followNow, _followFrame = -10;
+    private static bool _followNoted;
+    private static readonly int ScreenHistoryId = Shader.PropertyToID("_ScreenHistory"), ScreenMotionId = Shader.PropertyToID("_ScreenMotion"),
+        ScreenHistoryOnId = Shader.PropertyToID("_ScreenHistoryOn"), ScreenNewId = Shader.PropertyToID("_ScreenNew");
+
+    private static Texture FollowedPicture(Material screen, Texture picture, bool follows)
+    {
+        if (!follows || _motionKept == null || _edgeCamera == null)
+        {
+            _followFrame = -10;
+            return picture;
+        }
+        for (int k = 0; k < 2; k++)
+        {
+            RenderTexture? t = _followed[k];
+            if (t != null && t.width == picture.width && t.height == picture.height)
+                continue;
+            if (t != null)
+            {
+                t.Release();
+                Object.Destroy(t);
+            }
+            _followed[k] = t = new RenderTexture(picture.width, picture.height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear)
+            {
+                name = "Justachae thermal picture followed", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave,
+            };
+            t.Create();
+            _followFrame = -10;
+        }
+        RenderTexture was = _followed[_followNow]!, now = _followed[1 - _followNow]!;
+        screen.SetTexture(ScreenHistoryId, was);
+        screen.SetTexture(ScreenMotionId, _motionKept);
+        screen.SetFloat(ScreenHistoryOnId, _followFrame == Time.frameCount - 1 ? 1f : 0f);
+        screen.SetFloat(ScreenNewId, FollowNew);
+        Graphics.Blit(picture, now, screen, FollowPass);
+        _followNow = 1 - _followNow;
+        _followFrame = Time.frameCount;
+        if (!_followNoted)
+        {
+            _followNoted = true;
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal: the T-7's picture followed in time ({picture.width}x{picture.height}, the game's motion {_motionKept.width}x{_motionKept.height}, this frame 1/6), as the fusion's full heat.");
+        }
+        return now;
+    }
+
+    private static void ReleaseFollowed()
+    {
+        _followFrame = -10;
+        for (int k = 0; k < 2; k++)
+        {
+            if (_followed[k] == null)
+                continue;
+            _followed[k]!.Release();
+            Object.Destroy(_followed[k]);
+            _followed[k] = null;
+        }
+    }
+
     private static void ReleaseThermalScreen()
     {
+        ReleaseFollowed();
         ThermalEdgeMotion(null, false, true);
         ReleasePeople();
         ReleaseMotionKept();

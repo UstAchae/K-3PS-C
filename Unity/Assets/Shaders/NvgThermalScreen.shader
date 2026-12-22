@@ -10,6 +10,10 @@
 //    and where a person moves and their motion says not. 6 this frame's distances, and the motion given, for the next.
 // 7: a person who moves, drawn by their own renderers against the scene's depth (their pixels exactly: the mask passes 5
 //    and 6 read).
+// 8: the picture followed in time, as the fusion's full heat follows its own: last frame's picture fetched from where the
+//    game's motion says this point was, held within this frame's 3 x 3 neighbourhood, blended in. The upscaler's own
+//    history keeps the sub-pixel detail of the leaves and the grass, which comes and goes as the head sways (it
+//    flickered all over the trees and the grass in the user's video, 2026-12-22); followed here it holds still.
 Shader "Justachae/NVG/ThermalScreen" {
  Properties { _MainTex ("picture", 2D) = "black" {} }
  CGINCLUDE
@@ -206,6 +210,45 @@ Shader "Justachae/NVG/ThermalScreen" {
     float z = LinearEyeDepth(_CameraDepthTexture.Load(int3(i.pos.xy, 0)));
     clip(z * 1.02 + 0.05 - i.eye);
     return 1;
+   }
+   ENDCG
+  }
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 4.5
+   sampler2D _ScreenHistory;
+   float4 _MainTex_TexelSize, _ScreenHistory_TexelSize;
+   Texture2D<float2> _ScreenMotion;
+   SamplerState sampler_point_clamp;
+   float _ScreenHistoryOn, _ScreenNew;
+   // (Catmull-Rom, five taps: fetched bilinearly over and over, the history would go soft as the head sways)
+   float3 history (float2 uv) {
+    float2 size = _ScreenHistory_TexelSize.zw, p = uv * size, p1 = floor(p - 0.5) + 0.5, f = p - p1;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2, p12 = (p1 + w2 / w12) / size, p0 = (p1 - 1.0) / size, p3 = (p1 + 2.0) / size;
+    float4 w = float4(w12.x * w0.y, w0.x * w12.y, w3.x * w12.y, w12.x * w3.y);
+    float mid = w12.x * w12.y;
+    return (tex2Dlod(_ScreenHistory, float4(p12.x, p0.y, 0, 0)).rgb * w.x + tex2Dlod(_ScreenHistory, float4(p0.x, p12.y, 0, 0)).rgb * w.y
+     + tex2Dlod(_ScreenHistory, float4(p12, 0, 0)).rgb * mid + tex2Dlod(_ScreenHistory, float4(p3.x, p12.y, 0, 0)).rgb * w.z
+     + tex2Dlod(_ScreenHistory, float4(p12.x, p3.y, 0, 0)).rgb * w.w) / (w.x + w.y + w.z + w.w + mid);
+   }
+   float4 frag (v2f_img i) : SV_Target {
+    float4 c = tex2Dlod(_MainTex, float4(i.uv, 0, 0));
+    if (_ScreenHistoryOn < 0.5) return c;
+    float2 m = _ScreenMotion.SampleLevel(sampler_point_clamp, i.uv, 0);
+    float2 was = i.uv - m;
+    if (any(was < 0) || any(was > 1) || any(abs(m) > 1)) return c;
+    float3 lo = c.rgb, hi = c.rgb;
+    [unroll] for (int y = -1; y <= 1; y++)
+     [unroll] for (int x = -1; x <= 1; x++) {
+      float3 v = tex2Dlod(_MainTex, float4(i.uv + float2(x, y) * _MainTex_TexelSize.xy, 0, 0)).rgb;
+      lo = min(lo, v);
+      hi = max(hi, v);
+     }
+    float3 h = clamp(history(was), lo, hi);
+    return float4(lerp(h, c.rgb, _ScreenNew), c.a);
    }
    ENDCG
   }
