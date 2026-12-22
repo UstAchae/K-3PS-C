@@ -23,8 +23,17 @@ internal static partial class NightVisionEyepieces
     private sealed class PersonSeen
     {
         internal readonly Vector3[] Was = new Vector3[PersonBones];
-        internal int Frame = -10, Moved = -1000;
+        internal int Frame = -10, Moved = -1000, PartsFrame = -1000;
+        internal readonly List<Renderer> Parts = new List<Renderer>();   // their body, clothes, gear and gun, looked up now and then
     }
+    private const int PeopleMaskPass = 7, PartsEvery = 90;   // frames between looking up what someone wears and holds
+    private static readonly PersonSeen?[] _peopleSlots = new PersonSeen?[PeopleMost];
+    private static readonly List<Material> _partMaterials = new List<Material>();
+    private static readonly int PeopleMaskId = Shader.PropertyToID("_PeopleMask");
+    private static CommandBuffer? _peopleMaskDraw;
+    private static Camera? _peopleMaskCamera;
+    private static RenderTexture? _peopleMask;   // 1 on the pixels of a person who moves (pass 7), read by passes 5 and 6
+    private static bool _peopleMaskNoted;
     private static readonly Dictionary<Player, PersonSeen> _peopleSeen = new Dictionary<Player, PersonSeen>();
     private static readonly Vector4[] _peopleFeet = new Vector4[PeopleMost], _peopleHeads = new Vector4[PeopleMost];
     private static readonly float[] _peopleNear = new float[PeopleMost];
@@ -106,11 +115,18 @@ internal static partial class NightVisionEyepieces
                         continue;
                 }
                 _peopleNear[slot] = away;
+                _peopleSlots[slot] = seen;
+                if (Time.frameCount - seen.PartsFrame > PartsEvery || seen.Parts.Count > 0 && seen.Parts[0] == null)
+                {
+                    seen.PartsFrame = Time.frameCount;
+                    person.GetComponentsInChildren(false, seen.Parts);
+                }
                 Vector3 low = _renderedView.MultiplyPoint3x4(feet), high = _renderedView.MultiplyPoint3x4(_personNow[0] + new Vector3(0f, 0.15f, 0f));
                 _peopleFeet[slot] = new Vector4(low.x, low.y, -low.z, _edgeRims ? most : 0f);   // (0: only where they left is forgotten)
                 _peopleHeads[slot] = new Vector4(high.x, high.y, -high.z, 0f);
             }
         }
+        DrawPeopleMask(camera, screen, follows ? count : 0);
         screen.SetFloat(PeopleCountId, follows ? count : 0f);
         // (Four pixels for the thermal, whose dark rims reach that far; the tubes' picture has none.)
         screen.SetFloat(PeopleReachId, _edgeRims ? 4f : 1f);
@@ -158,9 +174,75 @@ internal static partial class NightVisionEyepieces
         return _peopleWas;
     }
 
+    // Who moves, by their own pixels: their renderers drawn after the scene's opaque part, kept only where they are what is
+    // seen. (A column about them took the grass at their feet for them: it stirs on its own and was forgotten every frame.)
+    private static void DrawPeopleMask(Camera camera, Material screen, int count)
+    {
+        int width = camera.pixelWidth, height = camera.pixelHeight;
+        if (_peopleMask == null || _peopleMask.width != width || _peopleMask.height != height)
+        {
+            if (_peopleMask != null)
+            {
+                _peopleMask.Release();
+                Object.Destroy(_peopleMask);
+            }
+            _peopleMask = new RenderTexture(width, height, 0, RenderTextureFormat.R8, RenderTextureReadWrite.Linear)
+            {
+                name = "Justachae thermal people who move", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave,
+            };
+            _peopleMask.Create();
+        }
+        screen.SetTexture(PeopleMaskId, _peopleMask);
+        _peopleMaskDraw ??= new CommandBuffer { name = "Justachae thermal people who move" };
+        if (!ReferenceEquals(_peopleMaskCamera, camera))
+        {
+            if (_peopleMaskCamera != null)
+                _peopleMaskCamera.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha, _peopleMaskDraw);
+            _peopleMaskCamera = camera;
+            camera.AddCommandBuffer(CameraEvent.BeforeForwardAlpha, _peopleMaskDraw);
+        }
+        _peopleMaskDraw.Clear();
+        _peopleMaskDraw.SetRenderTarget(_peopleMask);
+        _peopleMaskDraw.ClearRenderTarget(false, true, Color.clear);
+        int drawn = 0;
+        for (int k = 0; k < count; k++)
+        {
+            PersonSeen? seen = _peopleSlots[k];
+            if (seen == null)
+                continue;
+            for (int r = 0; r < seen.Parts.Count; r++)
+            {
+                Renderer part = seen.Parts[r];
+                if (part == null || !part.enabled || part.shadowCastingMode == ShadowCastingMode.ShadowsOnly
+                    || !(part is SkinnedMeshRenderer || part is MeshRenderer))
+                    continue;
+                part.GetSharedMaterials(_partMaterials);
+                for (int m = 0; m < _partMaterials.Count; m++)
+                    _peopleMaskDraw.DrawRenderer(part, screen, m, PeopleMaskPass);
+                drawn++;
+            }
+        }
+        _peopleMaskDraw.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+        if (drawn > 0 && !_peopleMaskNoted)
+        {
+            _peopleMaskNoted = true;
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal people: {count} who move drawn by their own {drawn} renderers into the mask the upscaler's forgetting reads (not a column about them).");
+        }
+    }
+
     private static void ReleasePeople()
     {
         _peopleFrame = -10;
+        if (_peopleMaskCamera != null && _peopleMaskDraw != null)
+            _peopleMaskCamera.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha, _peopleMaskDraw);
+        _peopleMaskCamera = null;
+        if (_peopleMask != null)
+        {
+            _peopleMask.Release();
+            Object.Destroy(_peopleMask);
+            _peopleMask = null;
+        }
+        System.Array.Clear(_peopleSlots, 0, PeopleMost);
         if (_peopleWas == null)
             return;
         _peopleWas.Release();

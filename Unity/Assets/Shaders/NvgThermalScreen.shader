@@ -8,6 +8,8 @@
 //    3 the nearest depth along the row and how far off, 4 the nearest over the rows of those and the motion there, 5 put back; about
 //    people who move (NightVisionThermalPeople.cs) with the upscaler told to forget where something nearer has just left,
 //    and where a person moves and their motion says not. 6 this frame's distances, and the motion given, for the next.
+// 7: a person who moves, drawn by their own renderers against the scene's depth (their pixels exactly: the mask passes 5
+//    and 6 read).
 Shader "Justachae/NVG/ThermalScreen" {
  Properties { _MainTex ("picture", 2D) = "black" {} }
  CGINCLUDE
@@ -111,10 +113,11 @@ Shader "Justachae/NVG/ThermalScreen" {
    Texture2D<float> _CameraDepthTexture;
    Texture2D<float2> _ThermalNearMotion;
    Texture2D<float4> _PeopleWas;
+   Texture2D<float> _PeopleMask;
    float _PeopleCount;
    float4 _PeopleFeet[8], _PeopleHeads[8];   // in the camera's frame (x right, y up, z ahead); w of the feet: pixels moved this frame
    float2 _PeopleTan;
-   float _PeopleReach;   // pixels about a person that still count as them: 4 for the thermal (its dark rims), 1 for the tubes
+   float _PeopleReach;   // pixels about a person that still count as them
    float4x4 _PeopleThen;
    // how far a point is from a person's axis, and how far up it
    float axis (float3 p, int k, out float up) {
@@ -155,9 +158,12 @@ Shader "Justachae/NVG/ThermalScreen" {
     float4 c = mul(_PeopleThen, float4(p, 1));
     float2 stood = uv - (c.xy / max(c.w, 1e-4) * 0.5 + 0.5);   // the motion of what stands still there
     bool same = length((m - stood) * size) < 0.12;
+    // (on the person: their own pixels, not a column about them; the grass at their feet, stirring, moved on its own and
+    // was taken for them, forgotten every frame: it flickered about people in the T-7, the user's video, 2026-12-22)
+    bool mine = _PeopleMask.Load(int3(at, 0)) > 0.5;
     for (k = 0; k < (int)_PeopleCount; k++) {
      gone = gone || left && axis(q, k, up) < 1.2;
-     still = still || _PeopleFeet[k].w > 0.5 && same && axis(p, k, up) < 0.5 && up > 0.08;
+     still = still || _PeopleFeet[k].w > 0.5 && same && mine;
     }
     return float4(gone || still ? float2(4, 4) : m, 0, 1);
    }
@@ -170,28 +176,36 @@ Shader "Justachae/NVG/ThermalScreen" {
    #pragma target 4.5
    Texture2D<float> _CameraDepthTexture;
    Texture2D<float2> _ThermalNearMotion;
-   float _PeopleCount;
-   float4 _PeopleFeet[8], _PeopleHeads[8];
-   float2 _PeopleTan;
-   float4x4 _PeopleThen;
-   // a: 1 where a person who moves is (all those listed moved in the last frames): near their axis, above the grass at their feet, or with a motion of its own
+   Texture2D<float> _PeopleMask;
+   // a: 1 where a person who moves is: their own pixels (pass 7)
    float4 frag (v2f_img i) : SV_Target {
     int3 at = int3(i.pos.xy, 0);
     int2 size;
     _CameraDepthTexture.GetDimensions(size.x, size.y);
     float z = LinearEyeDepth(_CameraDepthTexture.Load(at));
     float2 m = _ThermalNearMotion.Load(at);
-    float2 uv = (at.xy + 0.5) / size;
-    float3 p = float3((uv * 2 - 1) * _PeopleTan, 1) * z;
-    float4 c = mul(_PeopleThen, float4(p, 1));
-    bool own = length((m - (uv - (c.xy / max(c.w, 1e-4) * 0.5 + 0.5))) * size) > 0.5;
-    float person = 0;
-    for (int k = 0; k < (int)_PeopleCount; k++) {
-     float3 a = _PeopleFeet[k].xyz, d = _PeopleHeads[k].xyz - a;
-     float up = dot(p - a, d) / max(dot(d, d), 1e-4);
-     if (length(p - a - d * saturate(up)) < 0.9 && up < 1.1 && (up > 0.15 || own)) person = 1;
-    }
-    return float4(z, m, person);
+    return float4(z, m, _PeopleMask.Load(at) > 0.5 ? 1 : 0);
+   }
+   ENDCG
+  }
+  Pass {
+   CGPROGRAM
+   #pragma vertex vmark
+   #pragma fragment frag
+   #pragma target 4.5
+   Texture2D<float> _CameraDepthTexture;
+   struct v7 { float4 pos : SV_POSITION; float eye : TEXCOORD0; };
+   v7 vmark (float4 vertex : POSITION) {
+    v7 o;
+    o.pos = UnityObjectToClipPos(vertex);
+    o.eye = -UnityObjectToViewPos(vertex.xyz).z;
+    return o;
+   }
+   // only where they are what is seen there: not their far side, not behind the grass in front of them
+   float frag (v7 i) : SV_Target {
+    float z = LinearEyeDepth(_CameraDepthTexture.Load(int3(i.pos.xy, 0)));
+    clip(z * 1.02 + 0.05 - i.eye);
+    return 1;
    }
    ENDCG
   }
