@@ -31,6 +31,9 @@ internal static partial class NightVisionEyepieces
     private static float _captureStill = -1f;
     private static readonly StringBuilder _captureMeta = new();
     private const int CaptureRuns = 5;
+    // (2.0.91: off. The T-7 was accepted at 2.0.88; each run wrote some 300 MB of raw frames from the game's own thread,
+    //  up to five a launch, and the game stuttered while it did, the user's "感觉现在有点卡", 2026-12-22.)
+    private static readonly bool CaptureWanted = false;
     private static int _captureRuns;
     private static float _captureEnded;
     private static int _captureScreenIndex = -1;   // the frame whose 8-bit picture the screen is to keep ("s"), after its "c"
@@ -41,6 +44,8 @@ internal static partial class NightVisionEyepieces
 
     private static void InstallCapture(Harmony harmony)
     {
+        if (!CaptureWanted)
+            return;
         MethodInfo? upscale = AccessTools.Method(typeof(SSAAImpl), nameof(SSAAImpl.RenderImage), new[] { typeof(RenderTexture), typeof(RenderTexture), typeof(bool), typeof(CommandBuffer) });
         MethodInfo? fill = AccessTools.Method(typeof(SSAAPropagator), nameof(SSAAPropagator.FillCommandBuffer));
         if (upscale != null)
@@ -54,6 +59,8 @@ internal static partial class NightVisionEyepieces
     // Each frame, from where the T-7's state is known.
     private static void CaptureTick(bool thermalOnMain)
     {
+        if (!CaptureWanted)
+            return;
         // (2.0.85: again a minute after one is done, up to five a launch: one at the first chance caught a plain picture,
         //  the T-7 just on, and the night's bands were never kept)
         if (_captureLeft == 0 && _captureRuns < CaptureRuns && _captureDone == _captureSent && Time.realtimeSinceStartup - _captureEnded > 60f)
