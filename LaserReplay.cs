@@ -28,7 +28,6 @@ internal static class LaserReplay
             _otherHooked = true;
             Camera.onPreCull += OtherCameraPreCull;
             Camera.onPostRender += OtherCameraPostRender;
-            FrameProbe.Install();   // (evidence only, 2.0.92)
         }
         return _laserLateUpdate;
     }
