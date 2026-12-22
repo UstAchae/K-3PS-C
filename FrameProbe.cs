@@ -21,6 +21,10 @@ internal sealed class FrameProbe : MonoBehaviour
     private Tally _aimed, _rest;
     private float _since = -1f;
     private int _gcAt, _lines, _opticFrames, _hitches;
+    // (2.0.95: the scripts were cleared, 2.0.94: no mod's code is slow in the flip-down frames. So: how much texture
+    // memory and how many textures came and went in the slow frame, from the engine's own totals, read each frame)
+    private ulong _texMemWas;
+    private long _texCountWas;
     private const float HitchMs = 100f;
     private const int MostHitches = 150;
     private static readonly string[] Wanted =
@@ -79,6 +83,9 @@ internal sealed class FrameProbe : MonoBehaviour
                 _recorderNames.Add(name);
                 _recorderUnits.Add(d.UnitType);
             }
+            var allNames = new List<string>(byName.Keys);
+            allNames.Sort();
+            NewCameraPlugin.Log?.LogInfo("Frame probe: the player's markers: " + string.Join(", ", allNames));
             NewCameraPlugin.Log?.LogInfo($"Frame probe: {all.Count} profiler markers in this player; recording {_recorders.Count} ({string.Join(", ", _recorderNames)}); not here: {string.Join(", ", missing)}");
         }
         catch (System.Exception e)
@@ -112,6 +119,9 @@ internal sealed class FrameProbe : MonoBehaviour
                 _hitchLine.Append(' ').Append(_recorderNames[i]).Append(' ').Append(unit == ProfilerMarkerDataUnit.Bytes ? (v / 1024).ToString() + " KB" : v.ToString()).Append(';');
         }
         _hitchLine.Append(" GC count ").Append(System.GC.CollectionCount(0));
+        long texNow = (long)Texture.currentTextureMemory, texWas = (long)_texMemWas;
+        _hitchLine.Append("; textures ").Append((texNow - texWas) / (1024 * 1024)).Append(" MB (now ").Append(texNow / (1024 * 1024)).Append(" MB), non-streaming textures ")
+            .Append((long)Texture.nonStreamingTextureCount - _texCountWas).Append(" (now ").Append(Texture.nonStreamingTextureCount).Append(')');
         FrameTimers.AppendTop(_hitchLine);
         NewCameraPlugin.Log?.LogInfo(_hitchLine.ToString());
     }
@@ -127,7 +137,12 @@ internal sealed class FrameProbe : MonoBehaviour
         }
         FrameTimers.CameraCallbacks();
         try { Tick(player); }
-        finally { FrameTimers.Clear(); }
+        finally
+        {
+            FrameTimers.Clear();
+            _texMemWas = Texture.currentTextureMemory;
+            _texCountWas = (long)Texture.nonStreamingTextureCount;
+        }
     }
 
     private void Tick(Player player)
