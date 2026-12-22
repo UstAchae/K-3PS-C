@@ -552,6 +552,7 @@ internal static partial class NightVisionEyepieces
         bool plain = !goggles && !(thermal && on) && PlainTrails(cameras?.Camera);
         ThermalEdgeMotion(cameras?.Camera, goggles || plain, thermal && !plain, plain);
         SnowAfterUpscaler(cameras, thermal && _thermalOnMain && MainThermalOn);
+        FollowThermal(thermal && _thermalOnMain && MainThermalOn);
         WarmMachines(thermal && on);
         KeepThermalGlow(thermalDevice);
         UpdateThermalScreen(thermal && on);

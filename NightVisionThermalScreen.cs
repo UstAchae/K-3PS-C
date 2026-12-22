@@ -85,7 +85,7 @@ internal static partial class NightVisionEyepieces
     }
 
     // The goggles' picture as their screens show it.
-    private static Texture ThermalScreen(Component camera, Texture picture, ref RenderTexture? made, bool follows = false)
+    private static Texture ThermalScreen(Component camera, Texture picture, ref RenderTexture? made)
     {
         if (_thermalScreenShader == null)
             return picture;
@@ -120,7 +120,6 @@ internal static partial class NightVisionEyepieces
         Graphics.Blit(_screenMeasure, _screenLevels[_screenLevelNow], screen, 1);
         screen.SetTexture(ScreenLevelId, _screenLevels[_screenLevelNow]);
         made = RenderTexture.GetTemporary(picture.width, picture.height, 0, RenderTextureFormat.ARGBHalf);
-        picture = FollowedPicture(screen, picture, follows);
         RenderTexture? blurred = ThermalNear(camera, picture);   // (NightVisionDefocus.cs)
         Graphics.Blit(blurred != null ? blurred : picture, made, screen, 2);
         if (blurred != null)
@@ -260,6 +259,9 @@ internal static partial class NightVisionEyepieces
         MethodInfo? upscale = AccessTools.Method(typeof(SSAAImpl), nameof(SSAAImpl.RenderImage), new[] { typeof(RenderTexture), typeof(RenderTexture), typeof(bool), typeof(CommandBuffer) });
         if (upscale != null)
             harmony.Patch(upscale, postfix: new HarmonyMethod(typeof(NightVisionEyepieces).GetMethod(nameof(MotionBackPostfix), BindingFlags.NonPublic | BindingFlags.Static)));
+        // (first of the postfixes on the upscaler: the snow drawn after it is not followed, NightVisionSnow.cs)
+        if (upscale != null)
+            harmony.Patch(upscale, postfix: new HarmonyMethod(typeof(NightVisionEyepieces).GetMethod(nameof(FollowPostfix), BindingFlags.NonPublic | BindingFlags.Static)) { priority = Priority.First });
     }
 
     private static void MotionBackPostfix(SSAAImpl __instance, RenderTexture destination, CommandBuffer externalCommandBuffer)
@@ -352,33 +354,42 @@ internal static partial class NightVisionEyepieces
         }
     }
 
-    // The picture followed in time (pass 8), from the main camera's own frame only, with the game's motion of this frame.
+    // The picture followed in time (pass 8), right after the upscaler and before the game's last thermal pass, which adds
+    // the sensor's noise: followed after that pass (2.0.73) the noise was averaged away with the flicker, and the smooth
+    // sky showed its 8-bit steps as rings round the trees, moving with the head (the user's video, 2026-12-22). The
+    // noise comes after it now, new each frame, as in the vanilla T-7.
     private const int FollowPass = 8;
     private const float FollowNew = 1f / 6f;   // this frame's share: about six frames held, as the fusion's full heat
     private static readonly RenderTexture?[] _followed = new RenderTexture?[2];
     private static int _followNow, _followFrame = -10;
-    private static bool _followNoted;
+    private static bool _followNoted, _followWanted;
     private static readonly int ScreenHistoryId = Shader.PropertyToID("_ScreenHistory"), ScreenMotionId = Shader.PropertyToID("_ScreenMotion"),
         ScreenHistoryOnId = Shader.PropertyToID("_ScreenHistoryOn"), ScreenNewId = Shader.PropertyToID("_ScreenNew");
 
-    private static Texture FollowedPicture(Material screen, Texture picture, bool follows)
+    // Each frame: whether the T-7 is the main camera's picture now.
+    private static void FollowThermal(bool wanted)
     {
-        if (!follows || _motionKept == null || _edgeCamera == null)
-        {
+        _followWanted = wanted;
+        if (!wanted)
             _followFrame = -10;
-            return picture;
-        }
+    }
+
+    private static void FollowPostfix(SSAAImpl __instance, RenderTexture destination, CommandBuffer externalCommandBuffer)
+    {
+        if (!_followWanted || externalCommandBuffer == null || destination == null || _motionKept == null || _edgeCamera == null
+            || _thermalScreenMaterial == null || __instance.gameObject != _edgeCamera.gameObject)
+            return;
         for (int k = 0; k < 2; k++)
         {
             RenderTexture? t = _followed[k];
-            if (t != null && t.width == picture.width && t.height == picture.height)
+            if (t != null && t.width == destination.width && t.height == destination.height)
                 continue;
             if (t != null)
             {
                 t.Release();
                 Object.Destroy(t);
             }
-            _followed[k] = t = new RenderTexture(picture.width, picture.height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear)
+            _followed[k] = t = new RenderTexture(destination.width, destination.height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear)
             {
                 name = "Justachae thermal picture followed", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave,
             };
@@ -386,19 +397,21 @@ internal static partial class NightVisionEyepieces
             _followFrame = -10;
         }
         RenderTexture was = _followed[_followNow]!, now = _followed[1 - _followNow]!;
-        screen.SetTexture(ScreenHistoryId, was);
-        screen.SetTexture(ScreenMotionId, _motionKept);
-        screen.SetFloat(ScreenHistoryOnId, _followFrame == Time.frameCount - 1 ? 1f : 0f);
-        screen.SetFloat(ScreenNewId, FollowNew);
-        Graphics.Blit(picture, now, screen, FollowPass);
+        CommandBuffer cb = externalCommandBuffer;
+        cb.SetGlobalTexture(ScreenHistoryId, was);
+        cb.SetGlobalTexture(ScreenMotionId, _motionKept);
+        cb.SetGlobalFloat(ScreenHistoryOnId, _followFrame == Time.frameCount - 1 ? 1f : 0f);
+        cb.SetGlobalFloat(ScreenNewId, FollowNew);
+        cb.Blit(destination, now, _thermalScreenMaterial, FollowPass);
+        cb.Blit(now, destination);
+        cb.SetRenderTarget(destination);
         _followNow = 1 - _followNow;
         _followFrame = Time.frameCount;
         if (!_followNoted)
         {
             _followNoted = true;
-            NewCameraPlugin.Log?.LogInfo($"NVG thermal: the T-7's picture followed in time ({picture.width}x{picture.height}, the game's motion {_motionKept.width}x{_motionKept.height}, this frame 1/6), as the fusion's full heat.");
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal: the T-7's picture followed in time right after the upscaler, before the game's noise ({destination.width}x{destination.height} {destination.format}, the game's motion {_motionKept.width}x{_motionKept.height}, this frame 1/6).");
         }
-        return now;
     }
 
     private static void ReleaseFollowed()

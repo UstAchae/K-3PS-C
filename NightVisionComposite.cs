@@ -245,7 +245,7 @@ internal static partial class NightVisionEyepieces
         // (Through the main camera, 1.9.25: the frame at this stage is the game's own thermal one, scaled up by its
         // upscaler and with the goggles' last pass on it; the lenses show it as they show the game's night vision.)
         if (_device.Thermal && _thermalOnMain)
-            return MainThermalOn ? ThermalScreen(camera, frame, ref made, true) : Texture2D.blackTexture;
+            return MainThermalOn ? ThermalScreen(camera, frame, ref made) : Texture2D.blackTexture;
         if (_device.Thermal)
             return _thermalPicture != null ? ThermalScreen(camera, _thermalPicture, ref made) : Texture2D.blackTexture;
 
