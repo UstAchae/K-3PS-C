@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Reflection;
+using System.Reflection.Emit;
 using Comfort.Common;
 using EFT;
 using EFT.CameraControl;
@@ -185,6 +187,52 @@ internal static partial class NightVisionEyepieces
         MethodInfo? postfix = typeof(NightVisionEyepieces).GetMethod(nameof(ThermalPropertiesPostfix), BindingFlags.NonPublic | BindingFlags.Static);
         if (properties != null && postfix != null)
             harmony.Patch(properties, postfix: new HarmonyMethod(postfix) { priority = Priority.Last });
+        MethodInfo? preCull = AccessTools.Method(typeof(ThermalVision), nameof(ThermalVision.OnPreCull));
+        MethodInfo? fine = typeof(NightVisionEyepieces).GetMethod(nameof(ThermalFineTranspiler), BindingFlags.NonPublic | BindingFlags.Static);
+        if (preCull != null && fine != null)
+            harmony.Patch(preCull, transpiler: new HarmonyMethod(fine));
+    }
+
+    // The T-7's heat in steps of a 255th (2.0.78; the user's, 2026-12-22: rings of flat steps in the sky and the grass
+    // flickering with DLSS on, "只要我在走动就不会有问题，一静止定下来就有问题"). The game's OnPreCull colours the heat
+    // through a temporary texture asked for with no format (GetTemporaryRT(id, -1, -1)): 8 bits a channel. The capture of
+    // 2.0.77 showed what went into DLSS: six levels over the middle of the screen, a 255th apart and nothing between.
+    // Standing still, DLSS settles on them exactly (flat steps, widened by the screen's contrast); walking, its
+    // resampling smears them. The same texture in 16-bit floats for the main camera's T-7 (a 1/8000 of the range at the
+    // sky's level): the same heat, the same ramp, nothing rounded. Other thermals (sights) as the game has them.
+    private static bool _fineNoted;
+    private static IEnumerable<CodeInstruction> ThermalFineTranspiler(IEnumerable<CodeInstruction> code)
+    {
+        MethodInfo? plain = AccessTools.Method(typeof(CommandBuffer), nameof(CommandBuffer.GetTemporaryRT), new[] { typeof(int), typeof(int), typeof(int) });
+        MethodInfo fine = typeof(NightVisionEyepieces).GetMethod(nameof(ThermalTemporary), BindingFlags.NonPublic | BindingFlags.Static)!;
+        int swapped = 0;
+        foreach (CodeInstruction c in code)
+        {
+            if (plain != null && c.Calls(plain))
+            {
+                yield return new CodeInstruction(OpCodes.Ldarg_0);
+                yield return new CodeInstruction(OpCodes.Call, fine);
+                swapped++;
+                continue;
+            }
+            yield return c;
+        }
+        NewCameraPlugin.Log?.LogInfo($"NVG thermal: the T-7's colouring texture asked for in 16-bit floats for the main camera ({swapped} place).");
+    }
+
+    private static void ThermalTemporary(CommandBuffer cb, int id, int width, int height, ThermalVision self)
+    {
+        if (_mainTaken != null && ReferenceEquals(self, _mainTaken))
+        {
+            cb.GetTemporaryRT(id, width, height, 0, FilterMode.Point, RenderTextureFormat.ARGBHalf);
+            if (!_fineNoted)
+            {
+                _fineNoted = true;
+                NewCameraPlugin.Log?.LogInfo("NVG thermal: the main camera's T-7 coloured in 16-bit floats (was 8 bits: steps of a 255th into DLSS).");
+            }
+        }
+        else
+            cb.GetTemporaryRT(id, width, height);
     }
 
     // Nothing held, lagging or in blocks in the goggles' picture through the main camera, whatever was set since

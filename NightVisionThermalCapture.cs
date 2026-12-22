@@ -24,6 +24,11 @@ internal static partial class NightVisionEyepieces
     private static float _captureSince = -1f;
     private static int _captureLeft = -1, _captureDone, _captureSent;   // -1: not begun
     private static string? _captureDir;
+    // (2.0.78: taken standing still, the user's finding of 2026-12-22: walking it is fine, standing it is not. Still:
+    // under 3 mm and 0.05 degrees a frame, for half a second.)
+    private static Vector3 _capturePos;
+    private static Quaternion _captureRot;
+    private static float _captureStill = -1f;
     private static readonly StringBuilder _captureMeta = new();
     private static readonly AccessTools.FieldRef<SSAAPropagator, RenderTexture[]>? HdrTargets =
         AccessTools.FieldRefAccess<SSAAPropagator, RenderTexture[]>("_resampledColorTargetHDR");
@@ -39,7 +44,7 @@ internal static partial class NightVisionEyepieces
                 postfix: new HarmonyMethod(typeof(NightVisionEyepieces).GetMethod(nameof(CaptureAfterUpscale), BindingFlags.NonPublic | BindingFlags.Static)) { priority = Priority.First + 1 });
         if (fill != null)
             harmony.Patch(fill, postfix: new HarmonyMethod(typeof(NightVisionEyepieces).GetMethod(nameof(CaptureAfterNoise), BindingFlags.NonPublic | BindingFlags.Static)));
-        NewCameraPlugin.Log?.LogInfo($"T-7 capture: ready (upscaler {upscale != null}, last thermal pass {fill != null}, its targets {HdrTargets != null}); once per launch, {CaptureAfter:F0} s after the T-7 is on, {CaptureFrames} frames.");
+        NewCameraPlugin.Log?.LogInfo($"T-7 capture: ready (upscaler {upscale != null}, last thermal pass {fill != null}, its targets {HdrTargets != null}); once per launch, {CaptureAfter:F0} s after the T-7 is on and half a second standing still, {CaptureFrames} frames.");
     }
 
     // Each frame, from where the T-7's state is known.
@@ -61,13 +66,26 @@ internal static partial class NightVisionEyepieces
         }
         if (_captureSince < 0f)
             _captureSince = Time.realtimeSinceStartup;
-        if (Time.realtimeSinceStartup - _captureSince < CaptureAfter)
+        if (Time.realtimeSinceStartup - _captureSince < CaptureAfter || _edgeCamera == null)
+            return;
+        Transform t = _edgeCamera.transform;
+        bool still = (t.position - _capturePos).sqrMagnitude < 0.003f * 0.003f && Quaternion.Angle(t.rotation, _captureRot) < 0.05f;
+        _capturePos = t.position;
+        _captureRot = t.rotation;
+        if (!still)
+        {
+            _captureStill = -1f;
+            return;
+        }
+        if (_captureStill < 0f)
+            _captureStill = Time.realtimeSinceStartup;
+        if (Time.realtimeSinceStartup - _captureStill < 0.5f)
             return;
         _captureDir = Path.Combine(BepInEx.Paths.BepInExRootPath, "K3PSC-T7-capture", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
         Directory.CreateDirectory(_captureDir);
         _captureLeft = CaptureFrames;
         _captureMeta.Clear();
-        NewCameraPlugin.Log?.LogInfo("T-7 capture: begun, " + CaptureFrames + " frames.");
+        NewCameraPlugin.Log?.LogInfo("T-7 capture: begun standing still, " + CaptureFrames + " frames.");
     }
 
     private static bool Capturing(Component instance) =>
