@@ -47,6 +47,8 @@ internal sealed class FrameProbe : MonoBehaviour
         DontDestroyOnLoad(go);
         go.AddComponent<FrameProbe>();
         StartRecorders();
+        try { FrameTimers.Install(); }
+        catch (System.Exception e) { NewCameraPlugin.Log?.LogWarning("Frame timers: not installed: " + e.Message); }
     }
 
     private static void StartRecorders()
@@ -110,20 +112,31 @@ internal sealed class FrameProbe : MonoBehaviour
                 _hitchLine.Append(' ').Append(_recorderNames[i]).Append(' ').Append(unit == ProfilerMarkerDataUnit.Bytes ? (v / 1024).ToString() + " KB" : v.ToString()).Append(';');
         }
         _hitchLine.Append(" GC count ").Append(System.GC.CollectionCount(0));
+        FrameTimers.AppendTop(_hitchLine);
         NewCameraPlugin.Log?.LogInfo(_hitchLine.ToString());
     }
 
     private void Update()
     {
-        if (_lines >= MostLines)
-            return;
         Player? player = Comfort.Common.Singleton<GameWorld>.Instantiated ? Comfort.Common.Singleton<GameWorld>.Instance.MainPlayer : null;
-        if (player == null)
+        if (player == null || _lines >= MostLines)
         {
             _since = -1f;
+            FrameTimers.Clear();
             return;
         }
+        FrameTimers.CameraCallbacks();
+        try { Tick(player); }
+        finally { FrameTimers.Clear(); }
+    }
+
+    private void Tick(Player player)
+    {
         float now = Time.realtimeSinceStartup;
+        float ms = Time.unscaledDeltaTime * 1000f;
+        bool aiming = player.HandsController is Player.FirearmController fc && fc.IsAiming;
+        if (ms > HitchMs)
+            LogHitch(ms, aiming);
         if (_since < 0f)
         {
             _since = now;
@@ -132,10 +145,6 @@ internal sealed class FrameProbe : MonoBehaviour
             _opticFrames = 0;
             return;
         }
-        float ms = Time.unscaledDeltaTime * 1000f;
-        bool aiming = player.HandsController is Player.FirearmController fc && fc.IsAiming;
-        if (ms > HitchMs)
-            LogHitch(ms, aiming);
         if (aiming)
             Add(ref _aimed, ms);
         else
