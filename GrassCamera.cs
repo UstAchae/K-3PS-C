@@ -67,6 +67,7 @@ internal static class GrassCamera
     private static int _probeNoPose, _probeUpdates, _probeFlips, _probeActive, _activeBefore, _hashBefore, _managersThisFrame, _managersMax, _lastUpdateFrame;
     private static float _probeAngle, _probeMove, _probeField, _probeProj, _probeRealAngle, _probeRealMove, _probeAt;
     private static bool _probeOnce;
+    private static Vector3 _probeEuler; private static float _probeUp, _probeUpAngle, _probeOffset, _lastFrustumOffset;
 
     internal static void Drawn(Camera camera)
     {
@@ -105,7 +106,16 @@ internal static class GrassCamera
         _probeRealMove = Mathf.Max(_probeRealMove, Vector3.Distance(real.Position, t.position));
         if (Time.frameCount - _drawnFrame > 2)
             return;
-        _probeAngle = Mathf.Max(_probeAngle, Quaternion.Angle(_drawnRot, t.rotation));
+        float angle = Quaternion.Angle(_drawnRot, t.rotation);
+        if (angle > _probeAngle)
+        {
+            _probeAngle = angle;
+            Vector3 e = (Quaternion.Inverse(_drawnRot) * t.rotation).eulerAngles;
+            _probeEuler = new Vector3(Mathf.DeltaAngle(0f, e.x), Mathf.DeltaAngle(0f, e.y), Mathf.DeltaAngle(0f, e.z));
+        }
+        float pitch = -Mathf.DeltaAngle(0f, _drawnRot.eulerAngles.x);
+        if (pitch > _probeUp) { _probeUp = pitch; _probeUpAngle = angle; }
+        _probeOffset = Mathf.Max(_probeOffset, Mathf.Abs(_lastFrustumOffset));
         _probeMove = Mathf.Max(_probeMove, Vector3.Distance(_drawnPos, t.position));
         _probeField = Mathf.Max(_probeField, Mathf.Abs(_drawnField - camera.fieldOfView));
         Matrix4x4 p = camera.projectionMatrix;
@@ -115,6 +125,7 @@ internal static class GrassCamera
 
     private static void ProbeAfter(GPUInstancerManager m)
     {
+        _lastFrustumOffset = m.cameraData != null ? m.cameraData.LastAngularFrustumOffset : 0f;
         int h = Hash(m, out int count);
         if (h != _hashBefore || count != _activeBefore)
             _probeFlips++;
@@ -126,10 +137,12 @@ internal static class GrassCamera
         Camera? c = m.Camera;
         NewCameraPlugin.Log?.LogInfo("Grass probe (5 s): " + _probeUpdates + " culls from our pose, " + _probeNoPose + " without (the camera as the game left it); "
             + "against the camera as last drawn: turned up to " + _probeAngle.ToString("F2") + " deg, moved " + _probeMove.ToString("F3") + " m, field off by " + _probeField.ToString("F2")
-            + ", projection off by " + _probeProj.ToString("F4") + "; the camera as the game left it was " + _probeRealAngle.ToString("F2") + " deg / " + _probeRealMove.ToString("F3") + " m away; "
+            + " (pitch/yaw/roll " + _probeEuler.ToString("F2") + "), the most looked up " + _probeUp.ToString("F1") + " deg, off by " + _probeUpAngle.ToString("F2")
+            + " then; frustum widening for turning up to " + _probeOffset.ToString("F3") + ", projection off by " + _probeProj.ToString("F4") + "; the camera as the game left it was " + _probeRealAngle.ToString("F2") + " deg / " + _probeRealMove.ToString("F3") + " m away; "
             + "grass cells: " + _probeActive + " active, the set changed " + _probeFlips + " time(s); managers a frame " + _managersMax
             + (c != null ? "; at " + c.transform.position.ToString("F1") : ""));
         _probeNoPose = _probeUpdates = _probeFlips = _managersMax = 0;
-        _probeAngle = _probeMove = _probeField = _probeProj = _probeRealAngle = _probeRealMove = 0f;
+        _probeAngle = _probeMove = _probeField = _probeProj = _probeRealAngle = _probeRealMove = _probeUp = _probeUpAngle = _probeOffset = 0f;
+        _probeUp = -90f;
     }
 }
