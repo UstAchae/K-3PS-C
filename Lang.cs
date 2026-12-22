@@ -52,15 +52,25 @@ internal static partial class Lang
 
     // A list of words to choose from, drawn as buttons showing each one's text (the F12 window shows a list's values as
     // they are stored, which stay Chinese).
+    // At most two to a row, the words wrapped in the button: wider, they widened the whole F12 window (six ECOTI modes in
+    // one row, the user's, 2026-12-22).
     internal static Action<ConfigEntryBase> ChoiceDrawer(object[] values) => entry =>
     {
-        GUILayout.BeginHorizontal();
-        foreach (object value in values)
+        _choice ??= new GUIStyle(GUI.skin.button) { wordWrap = true };
+        GUILayout.BeginVertical();
+        for (int row = 0; row < values.Length; row += 2)
         {
-            bool on = Equals(entry.BoxedValue, value);
-            if (GUILayout.Toggle(on, T(value as string ?? value.ToString()), GUI.skin.button, GUILayout.ExpandWidth(true)) && !on)
-                entry.BoxedValue = value;
+            GUILayout.BeginHorizontal();
+            for (int i = row; i < Math.Min(row + 2, values.Length); i++)
+            {
+                bool on = Equals(entry.BoxedValue, values[i]);
+                if (GUILayout.Toggle(on, T(values[i] as string ?? values[i].ToString()), _choice, GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)) && !on)
+                    entry.BoxedValue = values[i];
+            }
+            GUILayout.EndHorizontal();
         }
-        GUILayout.EndHorizontal();
+        GUILayout.EndVertical();
     };
+
+    private static GUIStyle? _choice;
 }
