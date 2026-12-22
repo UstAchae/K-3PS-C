@@ -216,11 +216,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         NightVisionEyepieces.GameLensGain = gameLensGain.Value;
         NightVisionEyepieces.GameLensCompress = gameLensCompress.Value;
         NightVisionEyepieces.ThermalThroughMain = true;   // (the F12 entry «热成像护目镜优化» taken out 2026-12-22: always on, the user's word)
-        ConfigEntry<bool> thermalAround = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 周围自动变黑", true,
-            new ConfigDescription("T-7 的支架约 15 秒没有调整，目镜以外的景象渐渐变黑，只留设备外壳和光照，帧数更高；一调支架就恢复。关掉后周围一直看得到。T-7 完全翻下后，周围本来就是黑的。",
-                null, new ConfigurationManagerAttributes { Order = 0 }));
-        thermalAround.SettingChanged += (_, _) => NightVisionEyepieces.ThermalAroundGoes = thermalAround.Value;
-        NightVisionEyepieces.ThermalAroundGoes = thermalAround.Value;
+        NightVisionEyepieces.ThermalAroundGoes = true;   // (the F12 entry «T-7 周围自动变黑» taken out 2026-12-22: always on, the user's word)
         NightVisionEyepieces.ThermalFine = true;   // (the F12 entry «T-7 画面加细» taken out 2026-12-22: always on, the user's word)
         ConfigEntry<bool> thermalDetail = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 细节增强", true,
             new ConfigDescription("T-7 目镜里把细小的温差放大，草、树皮、衣服的纹理更清楚。关掉后画面更平滑，细节少一些。",
