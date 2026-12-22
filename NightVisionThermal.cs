@@ -336,6 +336,10 @@ internal static partial class NightVisionEyepieces
     private static readonly System.Collections.Generic.List<MotionBlur> _mainBlurHeld = new System.Collections.Generic.List<MotionBlur>();
     private static bool _mainNoisy, _mainStuck, _mainBlurred, _mainPixelated, _mainNoted;
     private static float _mainUnsharp;
+    // The game's bloom held off while the T-7's picture comes through the main camera: the effect, and whether the
+    // game's thermal switches it (then it is given back as the thermal is, else simply back on).
+    private static readonly System.Collections.Generic.List<(MonoBehaviour Effect, bool Switched)> _bloomHeld = new();
+    private static PrismEffects? _prismHeld;
     private static bool MainThermalOn => _mainTaken != null && _mainTaken.On;
 
     // That frame drew the whole view, at the upscaler's input size, and all but the T-7's screen of it was then black: the
@@ -433,6 +437,15 @@ internal static partial class NightVisionEyepieces
             _mainTaken.IsMotionBlurred = _mainBlurred;
             _mainTaken.IsPixelated = _mainPixelated;
             _mainTaken.UnsharpRadiusBlur = _mainUnsharp;
+            foreach ((MonoBehaviour effect, bool switched) in _bloomHeld)
+            {
+                if (effect != null)
+                    effect.enabled = !switched || _mainTaken.On;
+            }
+            _bloomHeld.Clear();
+            if (_prismHeld != null)
+                _prismHeld.useBloom = true;
+            _prismHeld = null;
             // (Its mask back if the game still has it on with nobody holding it off: this mod switched off in the menu.)
             if (_mainTaken.On && _mainTaken != _heldOff && _mainTaken.TextureMask != null)
                 _mainTaken.TextureMask.enabled = true;
@@ -457,7 +470,16 @@ internal static partial class NightVisionEyepieces
             _mainBlurred = main.IsMotionBlurred;
             _mainPixelated = main.IsPixelated;
             _mainUnsharp = main.UnsharpRadiusBlur;
+            TakeBloom(main);
         }
+        // (Each frame: the game's thermal switch turns its own back on.)
+        foreach ((MonoBehaviour effect, bool _) in _bloomHeld)
+        {
+            if (effect != null && effect.enabled)
+                effect.enabled = false;
+        }
+        if (_prismHeld != null && _prismHeld.useBloom)
+            _prismHeld.useBloom = false;
         main.IsNoisy = false;
         main.IsFpsStuck = false;
         main.IsMotionBlurred = false;
@@ -473,6 +495,42 @@ internal static partial class NightVisionEyepieces
             _mainNoted = true;
             NewCameraPlugin.Log?.LogInfo($"NVG thermal: the goggles' picture through the main camera's own thermal (as the game had it: noisy {_mainNoisy}, stuck {_mainStuck}, lag {_mainBlurred}, blocks {_mainPixelated}; all off); no camera of ours renders, the eyepieces take the frame.");
         }
+    }
+
+    // Nor the game's bloom (the user's, 2026-12-22: rings of a soft haze, one in another, about a man in the T-7, "这个不要").
+    // The game switches a bloom on with its thermal (ThermalVision.SwitchComponentsOn): the light grass spread over a
+    // wide area, and about a dark (warm) man less of it, in steps of its smaller pictures. The game's thermal display has
+    // nothing of the scene's light in it to glow; found once as the main camera is taken, named in the log.
+    private static void TakeBloom(ThermalVision main)
+    {
+        _bloomHeld.Clear();
+        _prismHeld = null;
+        var names = new System.Text.StringBuilder();
+        MonoBehaviour[] switched = main.SwitchComponentsOn ?? System.Array.Empty<MonoBehaviour>();
+        foreach (MonoBehaviour effect in switched)
+        {
+            if (effect == null || !effect.GetType().Name.Contains("Bloom"))
+                continue;
+            _bloomHeld.Add((effect, true));
+            names.Append(effect.GetType().Name).Append(" (with the thermal) ");
+        }
+        foreach (MonoBehaviour effect in main.GetComponents<MonoBehaviour>())
+        {
+            if (effect is PrismEffects prism)
+            {
+                if (prism.useBloom)
+                {
+                    _prismHeld = prism;
+                    names.Append("PrismEffects' bloom ").Append(System.Array.IndexOf(switched, effect) >= 0 ? "(with the thermal) " : "");
+                }
+                continue;
+            }
+            if (effect == null || !effect.enabled || !effect.GetType().Name.Contains("Bloom") || System.Array.IndexOf(switched, effect) >= 0)
+                continue;
+            _bloomHeld.Add((effect, false));
+            names.Append(effect.GetType().Name).Append(' ');
+        }
+        NewCameraPlugin.Log?.LogInfo($"NVG thermal: the game's bloom held off in the T-7's picture: {(names.Length > 0 ? names.ToString() : "none found")}");
     }
 
     // Measured 2026-11-22 (1.8.176, the hideout, 2560x1440; the vanilla goggles 10.5 ms): the picture at the main
