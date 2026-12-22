@@ -23,6 +23,11 @@ internal static class LaserReplay
     {
         System.Type? laserType = AccessTools.TypeByName("LaserBeam");
         _laserLateUpdate = laserType == null ? null : AccessTools.Method(laserType, "LateUpdate");
+        if (_laserLateUpdate != null && !_otherHooked)
+        {
+            _otherHooked = true;
+            Camera.onPreCull += OtherCameraPreCull;
+        }
         return _laserLateUpdate;
     }
 
@@ -69,6 +74,37 @@ internal static class LaserReplay
             _drawCamera = null;
         }
     }
+
+    // Other mods' cameras that draw the scene as an eye sees it, through a device: the clip-on sights' eyepiece picture
+    // (K-ClipOnSight, "PVS22 eyepiece camera"). The lasers held back from the game's LateUpdate are drawn only for the
+    // cameras they are replayed for, so there the shooter's own lasers were missing (2.0.89). Known by name, once a camera.
+    private const string ClipOnEyepieceCamera = "PVS22 eyepiece camera";
+    private static bool _otherHooked;
+    private static readonly Dictionary<int, bool> _replayedFor = new();
+
+    private static void OtherCameraPreCull(Camera camera)
+    {
+        try
+        {
+            if (camera == null || _replayingLaser || DeferredLasers.Count == 0 || _laserFrame != Time.frameCount || !NewCameraSwitch.Enabled)
+                return;
+            int id = camera.GetInstanceID();
+            if (!_replayedFor.TryGetValue(id, out bool wanted))
+                _replayedFor[id] = wanted = camera.name == ClipOnEyepieceCamera;
+            if (wanted)
+                Replay(camera);
+        }
+        catch (System.Exception e)
+        {
+            if (!_otherFailed)
+            {
+                _otherFailed = true;
+                NewCameraPlugin.Log?.LogWarning("Lasers for another mod's camera: " + e);
+            }
+        }
+    }
+
+    private static bool _otherFailed;
 
     // The camera a laser is being drawn for now (null: drawn by the game for all of them).
     internal static Camera? DrawCamera => _drawCamera;
