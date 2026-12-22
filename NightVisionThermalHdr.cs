@@ -19,8 +19,11 @@ internal static partial class NightVisionEyepieces
     private static readonly RenderTexture?[] _frameLevels = new RenderTexture?[2], _hdrLevels = new RenderTexture?[2];
     private static int _hdrLevelNow;
     private static int _hdrFrame = -10;
-    private static int _hdrFlip = -1;   // -1 not yet known
-    private static bool _hdrAsking, _hdrNoted;
+    // The same way up: both from the game's SSAA stage. (2.0.80 guessed it from their 8x8 brightness each session; on a
+    // plain picture it guessed wrong, 0.72 upside down against 0.51, and the screen showed the world upside down: the
+    // user's screenshot, 2026-12-22. 2.0.80's own session had it right, 0.73 as it is.)
+    private const int _hdrFlip = 0;
+    private static bool _hdrNoted;
     private static readonly int ScreenFrameMeasureId = Shader.PropertyToID("_ScreenFrameMeasure"), ScreenHdrMeasureId = Shader.PropertyToID("_ScreenHdrMeasure"),
         ScreenHdrFlipId = Shader.PropertyToID("_ScreenHdrFlip");
 
@@ -72,11 +75,6 @@ internal static partial class NightVisionEyepieces
         _frameMeasure.GenerateMips();
         Graphics.Blit(_thermalHdr, _hdrMeasure, screen, HdrMeasurePass);
         _hdrMeasure!.GenerateMips();
-        if (_hdrFlip < 0)
-        {
-            AskHdrFlip();
-            return picture;
-        }
         if (_hdrEquiv == null || _hdrEquiv.width != picture.width || _hdrEquiv.height != picture.height)
         {
             if (_hdrEquiv != null)
@@ -107,55 +105,6 @@ internal static partial class NightVisionEyepieces
             NewCameraPlugin.Log?.LogInfo($"NVG thermal screen: from the T-7's 16-bit picture before the tone mapping ({_thermalHdr.width}x{_thermalHdr.height} {_thermalHdr.format}), in the 8-bit frame's terms ({picture.width}x{picture.height}){(_hdrFlip == 1 ? ", upside down to it" : "")}.");
         }
         return _hdrEquiv;
-    }
-
-    // Once: whether the two are the same way up, from their 8x8 brightness (the better match of the two ways).
-    private static void AskHdrFlip()
-    {
-        if (_hdrAsking)
-            return;
-        _hdrAsking = true;
-        RenderTexture f = _frameMeasure!, h = _hdrMeasure!;
-        AsyncGPUReadback.Request(f, 3, TextureFormat.RGBAFloat, rf =>
-        {
-            if (rf.hasError)
-            {
-                _hdrAsking = false;
-                return;
-            }
-            Vector4[] a = rf.GetData<Vector4>().ToArray();
-            AsyncGPUReadback.Request(h, 3, TextureFormat.RGBAFloat, rh =>
-            {
-                _hdrAsking = false;
-                if (rh.hasError)
-                    return;
-                Vector4[] b = rh.GetData<Vector4>().ToArray();
-                float same = Correlation(a, b, false), flipped = Correlation(a, b, true);
-                if (Mathf.Max(same, flipped) < 0.5f)
-                    return;   // (a picture with too little in it to tell: asked again)
-                _hdrFlip = flipped > same ? 1 : 0;
-                NewCameraPlugin.Log?.LogInfo($"NVG thermal screen: the 16-bit picture against the 8-bit frame, correlation {same:F2} as it is, {flipped:F2} upside down.");
-            });
-        });
-    }
-
-    private static float Correlation(Vector4[] a, Vector4[] b, bool flip)
-    {
-        int n = 8;
-        double ma = 0, mb = 0;
-        for (int i = 0; i < 64; i++)
-        {
-            ma += a[i].x;
-            mb += b[flip ? (n - 1 - i / n) * n + i % n : i].x;
-        }
-        ma /= 64; mb /= 64;
-        double sab = 0, saa = 0, sbb = 0;
-        for (int i = 0; i < 64; i++)
-        {
-            double x = a[i].x - ma, y = b[flip ? (n - 1 - i / n) * n + i % n : i].x - mb;
-            sab += x * y; saa += x * x; sbb += y * y;
-        }
-        return saa <= 1e-12 || sbb <= 1e-12 ? 0f : (float)(sab / System.Math.Sqrt(saa * sbb));
     }
 
     private static void ReleaseHdr(bool all)
