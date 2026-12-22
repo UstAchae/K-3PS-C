@@ -1,4 +1,8 @@
+using System.Collections.Generic;
 using EFT;
+using Unity.Profiling;
+using Unity.Profiling.LowLevel;
+using Unity.Profiling.LowLevel.Unsafe;
 using UnityEngine;
 
 namespace EFTNewCamera;
@@ -6,20 +10,107 @@ namespace EFTNewCamera;
 // Evidence only (2.0.92): the user's "瞄准的时候还是卡卡的", 2026-12-22. Every 5 s in a raid, one line for the frames
 // aimed and one for the rest: how many, the mean and the slowest frame, how many took over 50 ms, the garbage
 // collections meanwhile, and whether a scope's camera drew. Changes nothing; no allocation per frame.
+// (2.0.93: and on a frame over 100 ms, what the engine was busy with in it, from its own profiler markers that a
+// release player keeps: scripts, rendering, shader compiles, loading, instantiating, garbage collection; the user's
+// "记录在忙什么", 2026-12-22. The mod log lines just before such a line say whose code was starting then.)
 internal sealed class FrameProbe : MonoBehaviour
 {
     private const float Every = 5f;
-    private const int MostLines = 120;
+    private const int MostLines = 720;   // (an hour)
     private struct Tally { public int Frames, Slow; public double Sum; public float Max; }
     private Tally _aimed, _rest;
     private float _since = -1f;
-    private int _gcAt, _lines, _opticFrames;
+    private int _gcAt, _lines, _opticFrames, _hitches;
+    private const float HitchMs = 100f;
+    private const int MostHitches = 150;
+    private static readonly string[] Wanted =
+    {
+        "Main Thread", "Render Thread", "GC Allocated In Frame",
+        "PlayerLoop", "Update.ScriptRunBehaviourUpdate", "PreLateUpdate.ScriptRunBehaviourLateUpdate",
+        "FixedUpdate.ScriptRunBehaviourFixedUpdate", "FixedUpdate.PhysicsFixedUpdate", "Update.ScriptRunDelayedDynamicFrameRate",
+        "PostLateUpdate.FinishFrameRendering", "Camera.Render", "Culling", "Render.OpaqueGeometry", "Render.TransparentGeometry",
+        "Graphics.ExecuteCommandBuffer", "Shader.CreateGPUProgram", "CreateGPUProgram", "Shader.Parse", "Shader.WarmupAllShaders",
+        "Loading.ReadObject", "Loading.AwakeFromLoad", "Loading.LockPersistentManager", "Application.Integrate Assets in Background",
+        "Instantiate", "Instantiate.Copy", "Instantiate.Awake", "Resources.UnloadUnusedAssets", "GC.Collect", "GC.Alloc",
+        "Gfx.WaitForPresentOnGfxThread", "Gfx.WaitForRenderThread", "Gfx.WaitForGfxCommandsFromMainThread",
+        "Mesh.UploadMeshData", "RenderTexture.Create", "Texture.AwakeFromLoad", "Physics.Simulate", "Animators.Update",
+        "Director.ProcessFrame", "AssetBundle.LoadAsset", "Preload Single Step", "Destroy",
+    };
+    private static readonly List<ProfilerRecorder> _recorders = new();
+    private static readonly List<string> _recorderNames = new();
+    private static readonly List<ProfilerMarkerDataUnit> _recorderUnits = new();
+    private static readonly System.Text.StringBuilder _hitchLine = new(1024);
 
     internal static void Install()
     {
         var go = new GameObject("Justachae frame probe") { hideFlags = HideFlags.HideAndDontSave };
         DontDestroyOnLoad(go);
         go.AddComponent<FrameProbe>();
+        StartRecorders();
+    }
+
+    private static void StartRecorders()
+    {
+        try
+        {
+            var all = new List<ProfilerRecorderHandle>();
+            ProfilerRecorderHandle.GetAvailable(all);
+            var byName = new Dictionary<string, ProfilerRecorderHandle>();
+            foreach (ProfilerRecorderHandle h in all)
+            {
+                string name = ProfilerRecorderHandle.GetDescription(h).Name;
+                if (!byName.ContainsKey(name))
+                    byName[name] = h;
+            }
+            var missing = new List<string>();
+            foreach (string name in Wanted)
+            {
+                if (!byName.TryGetValue(name, out ProfilerRecorderHandle h))
+                {
+                    missing.Add(name);
+                    continue;
+                }
+                ProfilerRecorderDescription d = ProfilerRecorderHandle.GetDescription(h);
+                var r = new ProfilerRecorder(h, 1, ProfilerRecorderOptions.Default);
+                r.Start();
+                _recorders.Add(r);
+                _recorderNames.Add(name);
+                _recorderUnits.Add(d.UnitType);
+            }
+            NewCameraPlugin.Log?.LogInfo($"Frame probe: {all.Count} profiler markers in this player; recording {_recorders.Count} ({string.Join(", ", _recorderNames)}); not here: {string.Join(", ", missing)}");
+        }
+        catch (System.Exception e)
+        {
+            NewCameraPlugin.Log?.LogWarning("Frame probe: no profiler recorders: " + e.Message);
+        }
+    }
+
+    // a frame over HitchMs (the one just ended: what the recorders hold): each recorder's value in it, time in ms
+    private void LogHitch(float ms, bool aiming)
+    {
+        if (_hitches >= MostHitches)
+            return;
+        _hitches++;
+        _hitchLine.Clear();
+        _hitchLine.Append("Frame probe: hitch ").Append(ms.ToString("F0")).Append(" ms").Append(aiming ? " (aimed)" : "").Append(", frame ").Append(Time.frameCount - 1).Append(':');
+        for (int i = 0; i < _recorders.Count; i++)
+        {
+            ProfilerRecorder r = _recorders[i];
+            if (!r.Valid)
+                continue;
+            long v = r.LastValue;
+            ProfilerMarkerDataUnit unit = _recorderUnits[i];
+            if (unit == ProfilerMarkerDataUnit.TimeNanoseconds)
+            {
+                double vms = v / 1e6;
+                if (vms >= 2.0)
+                    _hitchLine.Append(' ').Append(_recorderNames[i]).Append(' ').Append(vms.ToString("F0")).Append(" ms;");
+            }
+            else if (v != 0)
+                _hitchLine.Append(' ').Append(_recorderNames[i]).Append(' ').Append(unit == ProfilerMarkerDataUnit.Bytes ? (v / 1024).ToString() + " KB" : v.ToString()).Append(';');
+        }
+        _hitchLine.Append(" GC count ").Append(System.GC.CollectionCount(0));
+        NewCameraPlugin.Log?.LogInfo(_hitchLine.ToString());
     }
 
     private void Update()
@@ -43,6 +134,8 @@ internal sealed class FrameProbe : MonoBehaviour
         }
         float ms = Time.unscaledDeltaTime * 1000f;
         bool aiming = player.HandsController is Player.FirearmController fc && fc.IsAiming;
+        if (ms > HitchMs)
+            LogHitch(ms, aiming);
         if (aiming)
             Add(ref _aimed, ms);
         else
