@@ -180,6 +180,7 @@ MIT，见 / see [LICENSE](LICENSE)。
 - 戴着翻下的夜视仪进藏身处、或在局内换上另一个翻下的夜视仪时，不再闪一下 BRNVG 或原版的全屏遮罩。
 - 移动时，夜视画面里的红外激光不再在旁边留下一道淡淡的重影。
 - F12 新增「T-7 细节增强」开关（默认开）：关掉后 T-7 画面更平滑，草和树皮的纹理少一些。
+- F12 里去掉了「热成像护目镜优化」和「T-7 画面加细」，两者一直开着（关掉前者时 T-7 目镜里是黑的）。
 - 默认设置：T-7 使用本模组的方式，近处虚化默认关闭。
 - 用自由视角从外面看时，夜视仪和 T-7 的目镜画面正确。
 - 新增给其他模组用的接口（转动视线、控制头部），没装对应模组时不起作用。
@@ -218,6 +219,7 @@ All changes since 2.0.0.
 - Entering the hideout with a goggle down, or putting on another goggle that is down in a raid, no longer flashes BRNVG's or the game's full-screen mask.
 - IR lasers in the night-vision picture no longer leave a faint second beam beside them while you move.
 - New F12 switch "T-7 detail enhancement" (on by default): off gives a smoother T-7 picture with less grass and bark texture.
+- "T-7 way" and "T-7 finer picture" are gone from F12 and always on (with the former off the T-7 eyepieces were black).
 - Defaults: the T-7 uses this mod's way; near blurs are off.
 - Seen from outside with a free camera, goggle and T-7 eyepiece pictures are right.
 - New hooks for other mods (turning the view, holding the head); they do nothing without such a mod.

@@ -196,7 +196,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
             new ConfigDescription("夜视仪的物镜对焦在远处，近处的手、枪和机瞄是虚的，越近越虚，几米外是清楚的，和真实夜视仪的物镜一样。原版夜视和 Borkel's Realistic NVGs 的画面都会这样，热成像另见「热成像近处虚化」。关掉后目镜里近处也是清楚的。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
         ConfigEntry<bool> thermalNear = SettingsLayout.Bind(Config, "头戴式成像装备", "热成像近处虚化", false,
-            new ConfigDescription("和「近处虚化」一样的效果，用在热成像上：T-7（要打开「热成像护目镜优化」），以及 ENVG-B、F-PANO、ECOTI 的热融合。热融合时只虚化热像这一层，不会和夜视画面自己的虚化叠加。关掉后热像里近处也是清楚的。",
+            new ConfigDescription("和「近处虚化」一样的效果，用在热成像上：T-7，以及 ENVG-B、F-PANO、ECOTI 的热融合。热融合时只虚化热像这一层，不会和夜视画面自己的虚化叠加。关掉后热像里近处也是清楚的。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
         thermalNear.SettingChanged += (_, _) => NightVisionEyepieces.ThermalNearOn = thermalNear.Value;
         NightVisionEyepieces.ThermalNearOn = thermalNear.Value;
@@ -215,21 +215,13 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         gameLensCompress.SettingChanged += (_, _) => NightVisionEyepieces.GameLensCompress = gameLensCompress.Value;
         NightVisionEyepieces.GameLensGain = gameLensGain.Value;
         NightVisionEyepieces.GameLensCompress = gameLensCompress.Value;
-        ConfigEntry<bool> thermalThroughMain = SettingsLayout.Bind(Config, "头戴式成像装备", "热成像护目镜优化", true,
-            new ConfigDescription("关：T-7 翻下后，目镜里是热成像，目镜以外能看到周围的景象；周围还会不会自动变黑，见「T-7 周围自动变黑」。开：只画热成像，目镜以外是黑的；画面更清晰，帧数更高。",
-                null, new ConfigurationManagerAttributes { Order = 0 }));
-        thermalThroughMain.SettingChanged += (_, _) => NightVisionEyepieces.ThermalThroughMain = thermalThroughMain.Value;
-        NightVisionEyepieces.ThermalThroughMain = thermalThroughMain.Value;
+        NightVisionEyepieces.ThermalThroughMain = true;   // (the F12 entry «热成像护目镜优化» taken out 2026-12-22: always on, the user's word)
         ConfigEntry<bool> thermalAround = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 周围自动变黑", true,
-            new ConfigDescription("T-7 的支架约 15 秒没有调整，目镜以外的景象渐渐变黑，只留设备外壳和光照，帧数更高；一调支架就恢复。关掉后周围一直看得到。「热成像护目镜优化」打开时，周围本来就是黑的，这一项不起作用。",
+            new ConfigDescription("T-7 的支架约 15 秒没有调整，目镜以外的景象渐渐变黑，只留设备外壳和光照，帧数更高；一调支架就恢复。关掉后周围一直看得到。T-7 完全翻下后，周围本来就是黑的。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
         thermalAround.SettingChanged += (_, _) => NightVisionEyepieces.ThermalAroundGoes = thermalAround.Value;
         NightVisionEyepieces.ThermalAroundGoes = thermalAround.Value;
-        ConfigEntry<bool> thermalFine = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 画面加细", true,
-            new ConfigDescription("只在「热成像护目镜优化」打开时起作用：主镜头只画 T-7 屏幕里看得到的那一块，同样的像素全用在那里，画面更清楚，放大 2 倍时细节更多。开着鱼眼时不起作用。",
-                null, new ConfigurationManagerAttributes { Order = 0 }));
-        thermalFine.SettingChanged += (_, _) => NightVisionEyepieces.ThermalFine = thermalFine.Value;
-        NightVisionEyepieces.ThermalFine = thermalFine.Value;
+        NightVisionEyepieces.ThermalFine = true;   // (the F12 entry «T-7 画面加细» taken out 2026-12-22: always on, the user's word)
         ConfigEntry<bool> thermalDetail = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 细节增强", true,
             new ConfigDescription("T-7 目镜里把细小的温差放大，草、树皮、衣服的纹理更清楚。关掉后画面更平滑，细节少一些。",
                 null, new ConfigurationManagerAttributes { Order = 0 }));
