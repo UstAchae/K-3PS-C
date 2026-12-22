@@ -45,6 +45,12 @@ internal static partial class NightVisionEyepieces
     private static Shader? _irLightShader;
     private static Material? _irPlain, _irHard, _irSoft, _irAdd;
     private static RenderTexture? _irLayer, _irNaked;
+    // The IR beams (seen only through the tubes) apart from the IR layer, drawn smooth and unjittered as the visible
+    // lasers are, and added to the tubes' light as they are: the layer is held over frames (HoldIr), and a beam moving
+    // across the view left a copy of itself a frame back, about a quarter as bright (the user's video, 2026-12-22 15:41,
+    // "ir 激光在夜视画面里面会拖影", measured frame by frame).
+    private static RenderTexture? _irBeams;
+    private static int _irBeamsFrame = -1;
     private static readonly List<IrLight> _irLights = new List<IrLight>();
     private static readonly List<IrMesh> _irMeshes = new List<IrMesh>(), _irOnlyMeshes = new List<IrMesh>();
     private static readonly List<IrLight> _irLaserLights = new List<IrLight>();
@@ -330,11 +336,13 @@ internal static partial class NightVisionEyepieces
         new Vector2(-0.3125f, 0.0625f), new Vector2(0.0625f, 0.3125f), new Vector2(-0.0625f, -0.3125f), new Vector2(0.3125f, -0.0625f),
     };
 
-    private static void DrawSmoothed(CommandBuffer cb, Camera camera, int width, int height)
+    private static void DrawSmoothed(CommandBuffer cb, Camera camera, int width, int height) => DrawSmoothed(cb, camera, width, height, _irMeshes);
+
+    private static void DrawSmoothed(CommandBuffer cb, Camera camera, int width, int height, List<IrMesh> meshes)
     {
         Matrix4x4 view = camera.worldToCameraMatrix, projection = camera.nonJitteredProjectionMatrix;
         float share = 1f / SmoothOffsets.Length;
-        foreach (IrMesh m in _irMeshes)
+        foreach (IrMesh m in meshes)
         {
             if (m.Mesh == null || m.Material == null)
                 continue;
@@ -496,6 +504,9 @@ internal static partial class NightVisionEyepieces
             _bareLasers = new RenderTexture(width, height, 0, RenderTextureFormat.ARGBHalf) { name = "Justachae NVG bare eye's lasers", hideFlags = HideFlags.DontSave };
             _irLayer = new RenderTexture(width, height, 0, RenderTextureFormat.ARGBHalf) { name = "Justachae NVG IR layer", hideFlags = HideFlags.DontSave };
             _irNaked = new RenderTexture(width, height, 0, RenderTextureFormat.ARGBHalf) { name = "Justachae NVG lasers to the naked eye", hideFlags = HideFlags.DontSave };
+            if (_irBeams != null)
+                Object.Destroy(_irBeams);
+            _irBeams = new RenderTexture(width, height, 0, RenderTextureFormat.ARGBHalf) { name = "Justachae NVG IR beams", hideFlags = HideFlags.DontSave };
         }
 
         Matrix4x4 clip = GL.GetGPUProjectionMatrix(camera.projectionMatrix, true) * camera.worldToCameraMatrix;
@@ -509,6 +520,8 @@ internal static partial class NightVisionEyepieces
         _irBefore.SetRenderTarget(_irLayer);
         _irBefore.ClearRenderTarget(false, true, Color.clear);
         _irBefore.SetRenderTarget(_irNaked);
+        _irBefore.ClearRenderTarget(false, true, Color.clear);
+        _irBefore.SetRenderTarget(_irBeams);
         _irBefore.ClearRenderTarget(false, true, Color.clear);
         Graphics.ExecuteCommandBuffer(_irBefore);
 
@@ -580,24 +593,15 @@ internal static partial class NightVisionEyepieces
                     _irLasers.ClearRenderTarget(false, true, Color.clear);
                 }
                 else
-                    _irLasers.SetRenderTarget(_irLayer, BuiltinRenderTextureType.CameraTarget);
+                    _irLasers.SetRenderTarget(_irBeams, BuiltinRenderTextureType.CameraTarget);
                 _irLasers.SetGlobalFloat(NightVisionOnId, 1f);
-                foreach (IrMesh m in _irOnlyMeshes)
-                {
-                    if (m.Mesh != null && m.Material != null)
-                        _irLasers.DrawMesh(m.Mesh, m.Matrix, m.Material, 0, 0, m.Block);
-                }
+                DrawSmoothed(_irLasers, camera, width, height, _irOnlyMeshes);
                 _irLasers.SetGlobalFloat(NightVisionOnId, 0f);
                 if (outside)
-                {
-                    foreach (IrMesh m in _irOutside)
-                    {
-                        if (m.Mesh != null && m.Material != null)
-                            _irLasers.DrawMesh(m.Mesh, m.Matrix, m.Material, 0, 0, m.Block);
-                    }
-                }
+                    DrawSmoothed(_irLasers, camera, width, height, _irOutside);
                 if (cutIr)
-                    _irLasers.Blit(_irCut, _irLayer, _irAdd!, LaserAddCutPass);
+                    _irLasers.Blit(_irCut, _irBeams, _irAdd!, LaserAddCutPass);
+                _irBeamsFrame = Time.frameCount;
             }
             _irLasers.SetViewProjectionMatrices(camera.worldToCameraMatrix, camera.projectionMatrix);
             // The visible lasers on the gun as the bare eye sees them: moved by the opposite of its offset, against its gun's
@@ -858,9 +862,21 @@ internal static partial class NightVisionEyepieces
             return frame;
         Material add = _irAdd ??= new Material(_irLightShader) { name = "Justachae NVG IR layer added", hideFlags = HideFlags.DontSave };
         made = RenderTexture.GetTemporary(frame.width, frame.height, 0, frame.format);
-        add.SetTexture(IrLayerId, ir ? HoldIr(_irLayer!, add) : Texture2D.blackTexture);
+        Texture layer = ir ? HoldIr(_irLayer!, add) : Texture2D.blackTexture;
+        // (this frame's beams added to the held layer, not held themselves)
+        RenderTexture? withBeams = null;
+        if (ir && _irBeamsFrame == Time.frameCount && _irBeams != null)
+        {
+            withBeams = RenderTexture.GetTemporary(_irBeams.width, _irBeams.height, 0, _irBeams.format);
+            Graphics.Blit(layer, withBeams);
+            Graphics.Blit(_irBeams, withBeams, add, LaserAddPass);
+            layer = withBeams;
+        }
+        add.SetTexture(IrLayerId, layer);
         BindScope(add);
         Graphics.Blit(frame, made, add, 1);
+        if (withBeams != null)
+            RenderTexture.ReleaseTemporary(withBeams);
         return made;
     }
 
