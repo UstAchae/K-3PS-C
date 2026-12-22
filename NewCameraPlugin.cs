@@ -645,7 +645,6 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
     };
     private static readonly Camera.CameraCallback PreRender = camera =>
     {
-        Guarded(GrassCamera.Rendered, camera, "pre-render (grass)");
         Guarded(MagazineCount.OnCameraPreRender, camera, "pre-render (magazine count)");
         Guarded(NightVisionEyepieces.NoteRendered, camera, "pre-render (objective)");
         Guarded(NightVisionEyepieces.OnCameraPreRender, camera, "pre-render (eyepieces)");
@@ -976,7 +975,6 @@ internal static class NewCameraSwitch
             _drawnRotation = Fisheye.Turn(camera, _poseRotation);
             camera.transform.SetPositionAndRotation(_posePosition, _drawnRotation);
             NightVisionEyepieces.RedrawAmbient(camera);
-            GrassCamera.Drawn(camera);
         }
         if (optic && _poseFrame == Time.frameCount)
         {
