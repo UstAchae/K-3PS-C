@@ -30,6 +30,7 @@ internal static partial class NightVisionEyepieces
     private static Quaternion _captureRot;
     private static float _captureStill = -1f;
     private static readonly StringBuilder _captureMeta = new();
+    private static int _captureScreenIndex = -1;   // the frame whose 8-bit picture the screen is to keep ("s"), after its "c"
     private static readonly AccessTools.FieldRef<SSAAPropagator, RenderTexture[]>? HdrTargets =
         AccessTools.FieldRefAccess<SSAAPropagator, RenderTexture[]>("_resampledColorTargetHDR");
     private static readonly AccessTools.FieldRef<SSAAPropagator, int>? HdrNow =
@@ -120,9 +121,55 @@ internal static partial class NightVisionEyepieces
         int now = HdrNow(__instance);
         if (t != null && now >= 0 && now < t.Length && t[now] != null)
             CaptureCopy(externalCommandBuffer, t[now], "c");
+        _captureScreenIndex = CaptureFrames - _captureLeft;
         _captureLeft--;
         if (_captureLeft == 0)
             File.WriteAllText(Path.Combine(_captureDir!, "frames.txt"), _captureMeta.ToString());
+    }
+
+    // The 8-bit picture the T-7 screen reads, the same frame as "c" (2.0.84: to see the game's own tone mapping against
+    // the 16-bit picture, pixel by pixel, before the screen is made to read the 16-bit one).
+    private static void CaptureScreen(Texture picture)
+    {
+        if (_captureScreenIndex < 0 || _captureDir == null || picture == null)
+            return;
+        int index = _captureScreenIndex;
+        _captureScreenIndex = -1;
+        int w = Mathf.RoundToInt(picture.width * CapturePart), h = Mathf.RoundToInt(picture.height * CapturePart);
+        int x = (picture.width - w) / 2, y = (picture.height - h) / 2;
+        if (picture is not RenderTexture rt)
+            return;
+        RenderTextureFormat format = rt.format;
+        // (its own description, sRGB or not, so that the copy is between like formats)
+        RenderTextureDescriptor d = rt.descriptor;
+        d.width = w;
+        d.height = h;
+        d.depthBufferBits = 0;
+        d.msaaSamples = 1;
+        d.useMipMap = false;
+        d.autoGenerateMips = false;
+        var to = new RenderTexture(d) { name = "Justachae T-7 capture", hideFlags = HideFlags.DontSave };
+        to.Create();
+        Graphics.CopyTexture(picture, 0, 0, x, y, w, h, to, 0, 0, 0, 0);
+        string file = Path.Combine(_captureDir, $"s_{index:D2}_{w}x{h}_{format}.raw");
+        _captureSent++;
+        AsyncGPUReadback.Request(to, 0, r =>
+        {
+            try
+            {
+                if (!r.hasError)
+                    File.WriteAllBytes(file, r.GetData<byte>().ToArray());
+            }
+            catch (Exception e)
+            {
+                NewCameraPlugin.Log?.LogWarning("T-7 capture: " + e.Message);
+            }
+            to.Release();
+            UnityEngine.Object.Destroy(to);
+            _captureDone++;
+            if (_captureDone == _captureSent && _captureLeft == 0)
+                NewCameraPlugin.Log?.LogInfo($"T-7 capture: done, {_captureDone} pieces written (folder K3PSC-T7-capture under BepInEx).");
+        });
     }
 
     // The middle piece copied as it is (same format), read back in the command buffer's order, written raw.

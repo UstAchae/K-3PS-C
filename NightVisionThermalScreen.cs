@@ -116,6 +116,7 @@ internal static partial class NightVisionEyepieces
         // (2.0.80-2.0.82 read the 16-bit picture here, mapped by one straight line: it lost the grass in the darks; held off
         // in 2.0.83 until a measured curve is proven offline.)
         // picture = HdrScreenPicture(screen, picture);   // (NightVisionThermalHdr.cs)
+        CaptureScreen(picture);
         Graphics.Blit(picture, _screenMeasure, screen, 0);
         _screenMeasure.GenerateMips();
         screen.SetTexture(ScreenLevelId, _screenLevels[_screenLevelNow]);
