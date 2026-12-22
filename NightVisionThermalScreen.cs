@@ -262,6 +262,7 @@ internal static partial class NightVisionEyepieces
         // (first of the postfixes on the upscaler: the snow drawn after it is not followed, NightVisionSnow.cs)
         if (upscale != null)
             harmony.Patch(upscale, postfix: new HarmonyMethod(typeof(NightVisionEyepieces).GetMethod(nameof(FollowPostfix), BindingFlags.NonPublic | BindingFlags.Static)) { priority = Priority.First });
+        InstallCapture(harmony);
     }
 
     private static void MotionBackPostfix(SSAAImpl __instance, RenderTexture destination, CommandBuffer externalCommandBuffer)
@@ -358,6 +359,9 @@ internal static partial class NightVisionEyepieces
     // the sensor's noise: followed after that pass (2.0.73) the noise was averaged away with the flicker, and the smooth
     // sky showed its 8-bit steps as rings round the trees, moving with the head (the user's video, 2026-12-22). The
     // noise comes after it now, new each frame, as in the vanilla T-7.
+    // Off since 2.0.77: it softened the picture (the user, 2026-12-22: "现在感觉很柔和") and did not take the flicker
+    // away; the game's frames are taken first (NightVisionThermalCapture.cs).
+    private const bool FollowOn = false;
     private const int FollowPass = 8;
     private const float FollowNew = 1f / 6f;   // this frame's share: about six frames held, as the fusion's full heat
     // softened first by a gaussian of half a pixel (the user's choice, 2026-12-22). Offline, fine leaves swaying by
@@ -380,7 +384,7 @@ internal static partial class NightVisionEyepieces
 
     private static void FollowPostfix(SSAAImpl __instance, RenderTexture destination, CommandBuffer externalCommandBuffer)
     {
-        if (!_followWanted || externalCommandBuffer == null || destination == null || _motionKept == null || _edgeCamera == null
+        if (!FollowOn || !_followWanted || externalCommandBuffer == null || destination == null || _motionKept == null || _edgeCamera == null
             || _thermalScreenMaterial == null || __instance.gameObject != _edgeCamera.gameObject)
             return;
         for (int k = 0; k < 2; k++)
