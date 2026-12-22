@@ -351,6 +351,7 @@ Shader "Justachae/NVG/ThermalScreen" {
    #pragma fragment frag
    #pragma target 3.0
    sampler2D _ScreenCurve;
+   float _ThermalDde;          // the detail enhancement: 1 on, 0 off (F12, T-7 细节增强)
    float4 _MainTex_TexelSize;
    float heatAt (float2 uv) { return dot(tex2Dlod(_MainTex, float4(uv, 0, 0)).rgb, float3(0.299, 0.587, 0.114)); }
    float4 frag (v2f_img i) : SV_Target {
@@ -375,7 +376,7 @@ Shader "Justachae/NVG/ThermalScreen" {
     // the fusion's full heat shows it): what differs from the points about it by less than 0.01 (the grass, the bark;
     // not a tree against the sky, which would leave a dark rim) made 2.5 times as large, at most 0.006 either way.
     if (even) l = sum / 13;
-    else l += 1.5 * clamp(l - near / nearN, -0.004, 0.004);
+    else l += 1.5 * _ThermalDde * clamp(l - near / nearN, -0.004, 0.004);
     // (its own 16-bit steps spread over one step of noise as well)
     l += stepNoise(i.uv) * exp2(floor(log2(max(l, 1e-4))) - 10);
     float3 c = tex2Dlod(_ScreenCurve, float4(heatT(l), 0.5, 0, 0)).r;

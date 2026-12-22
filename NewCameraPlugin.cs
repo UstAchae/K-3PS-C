@@ -230,6 +230,11 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
                 null, new ConfigurationManagerAttributes { Order = 0 }));
         thermalFine.SettingChanged += (_, _) => NightVisionEyepieces.ThermalFine = thermalFine.Value;
         NightVisionEyepieces.ThermalFine = thermalFine.Value;
+        ConfigEntry<bool> thermalDetail = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 细节增强", true,
+            new ConfigDescription("T-7 目镜里把细小的温差放大，草、树皮、衣服的纹理更清楚。关掉后画面更平滑，细节少一些。",
+                null, new ConfigurationManagerAttributes { Order = 0 }));
+        thermalDetail.SettingChanged += (_, _) => NightVisionEyepieces.ThermalDetail = thermalDetail.Value;
+        NightVisionEyepieces.ThermalDetail = thermalDetail.Value;
         ConfigEntry<string> polarity = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 画面", "白热",
             new ConfigDescription("T-7 目镜里的画面：白热是越热越亮，黑热是越热越暗。也可以用下面的快捷键切换。",
                 new AcceptableValueList<string>("白热", "黑热"), new ConfigurationManagerAttributes { Order = 0 }));

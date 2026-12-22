@@ -356,6 +356,7 @@ internal static partial class NightVisionEyepieces
     // frames at a time, no lag, no blocks; the game's mask off. Put back as they were when the goggles go up.
     // (F12 热成像护目镜优化, on by default; off, our own camera's picture as before 1.9.25: the user's, 2026-11-26.)
     internal static bool ThermalThroughMain = true;
+    internal static bool ThermalDetail = true;   // the T-7 screen's detail enhancement (F12)
 
     // The T-7 looked at by a free camera (the user's, 2026-12-21, with a picture of two plain grey discs in black: "T-7 按 F7
     // 后切到自由视角里面看不见东西"). The main camera draws the goggles' picture, and out there it draws it from behind the

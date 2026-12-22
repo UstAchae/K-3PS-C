@@ -179,6 +179,7 @@ MIT，见 / see [LICENSE](LICENSE)。
 - F12 设置跟随游戏语言：游戏是中文时显示中文，其他语言显示英文。已存的设置不受影响。
 - 戴着翻下的夜视仪进藏身处、或在局内换上另一个翻下的夜视仪时，不再闪一下 BRNVG 或原版的全屏遮罩。
 - 移动时，夜视画面里的红外激光不再在旁边留下一道淡淡的重影。
+- F12 新增「T-7 细节增强」开关（默认开）：关掉后 T-7 画面更平滑，草和树皮的纹理少一些。
 - 默认设置：T-7 使用本模组的方式，近处虚化默认关闭。
 - 用自由视角从外面看时，夜视仪和 T-7 的目镜画面正确。
 - 新增给其他模组用的接口（转动视线、控制头部），没装对应模组时不起作用。
@@ -216,6 +217,7 @@ All changes since 2.0.0.
 - F12 settings follow the game's language: Chinese when the game is in Chinese, English otherwise. Saved settings are kept.
 - Entering the hideout with a goggle down, or putting on another goggle that is down in a raid, no longer flashes BRNVG's or the game's full-screen mask.
 - IR lasers in the night-vision picture no longer leave a faint second beam beside them while you move.
+- New F12 switch "T-7 detail enhancement" (on by default): off gives a smoother T-7 picture with less grass and bark texture.
 - Defaults: the T-7 uses this mod's way; near blurs are off.
 - Seen from outside with a free camera, goggle and T-7 eyepiece pictures are right.
 - New hooks for other mods (turning the view, holding the head); they do nothing without such a mod.

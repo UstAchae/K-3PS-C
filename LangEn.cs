@@ -228,5 +228,7 @@ internal static partial class Lang
         ["13 鱼眼"] = "13 Fisheye",
         ["14 镜头朝向（高级）"] = "14 Camera orientation (advanced)",
         ["15 UI 隐藏"] = "15 Hide HUD",
+        ["T-7 细节增强"] = "T-7 detail enhancement",
+        ["T-7 目镜里把细小的温差放大，草、树皮、衣服的纹理更清楚。关掉后画面更平滑，细节少一些。"] = "In the T-7 eyepiece, small temperature differences are made larger: the texture of grass, bark and clothes shows more clearly. Off: a smoother picture with less detail.",
     };
 }

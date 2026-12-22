@@ -24,6 +24,7 @@ internal static partial class NightVisionEyepieces
     private static int _hdrFrame = -10;
     private static bool _hdrNoted;
     private static readonly int ScreenCurveId = Shader.PropertyToID("_ScreenCurve");
+    private static readonly int ThermalDdeId = Shader.PropertyToID("_ThermalDde");
 
     // The game's curve: the display's value (0-1, gamma) for heats from 0.1 to 1.6, evenly by their log (heatT in the
     // shader). From the captures 20261222-084445 to -093351: 0.1323 (the coldest) 61 levels, 0.15 73, 0.2 100, 0.3 154;
@@ -123,6 +124,7 @@ internal static partial class NightVisionEyepieces
             _hdrEquiv.Create();
         }
         screen.SetTexture(ScreenCurveId, _heatToDisplay);
+        screen.SetFloat(ThermalDdeId, ThermalDetail ? 1f : 0f);
         screen.SetVector(ScreenTintId, new Vector4(ScreenWhite.r, ScreenWhite.g, ScreenWhite.b, QualitySettings.activeColorSpace == ColorSpace.Linear ? 1f : 0f));
         Graphics.Blit(_thermalHdr, _hdrEquiv, screen, HdrMapPass);
         if (!_hdrNoted)
