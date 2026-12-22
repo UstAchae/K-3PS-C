@@ -975,6 +975,7 @@ internal static class NewCameraSwitch
             _drawnRotation = Fisheye.Turn(camera, _poseRotation);
             camera.transform.SetPositionAndRotation(_posePosition, _drawnRotation);
             NightVisionEyepieces.RedrawAmbient(camera);
+            GrassCamera.Drawn(camera);
         }
         if (optic && _poseFrame == Time.frameCount)
         {

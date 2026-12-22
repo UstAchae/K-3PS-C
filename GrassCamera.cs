@@ -29,8 +29,14 @@ internal static class GrassCamera
     private static void Prefix(GPUInstancerManager __instance, out Kept __state)
     {
         __state = default;
-        if (!NewCameraSwitch.Enabled || __instance.IsOptic || !NewCameraSwitch.LastPose(out Vector3 position, out Quaternion rotation))
+        if (!NewCameraSwitch.Enabled || __instance.IsOptic)
             return;
+        ProbeBefore(__instance);
+        if (!NewCameraSwitch.LastPose(out Vector3 position, out Quaternion rotation))
+        {
+            _probeNoPose++;
+            return;
+        }
         Camera? camera = __instance.Camera;
         if (camera == null)
             return;
@@ -39,13 +45,91 @@ internal static class GrassCamera
         if (Fisheye.LastField > 0f)
             camera.fieldOfView = Fisheye.LastField;
         moved.SetPositionAndRotation(position, rotation);
+        ProbeUsed(camera, __state);
     }
 
-    private static void Postfix(Kept __state)
+    private static void Postfix(GPUInstancerManager __instance, Kept __state)
     {
+        if (NewCameraSwitch.Enabled && !__instance.IsOptic)
+            ProbeAfter(__instance);
         if (__state.Camera == null)
             return;
         __state.Camera.fieldOfView = __state.Field;
         __state.Camera.transform.SetPositionAndRotation(__state.Position, __state.Rotation);
+    }
+
+    // Probe (2.1.0, the user's Woods tower 2026-12-22: one patch of grass gone with this mod on, back with it off):
+    // what the grass is culled and its cells chosen from, against the camera as last drawn; and its cells coming and
+    // going. One line every 5 s; no allocation per frame.
+    private static readonly AccessTools.FieldRef<GPUInstancerManager, GPUInstancerSpatialPartitioningData<GPUInstancerCell>> SpData =
+        AccessTools.FieldRefAccess<GPUInstancerManager, GPUInstancerSpatialPartitioningData<GPUInstancerCell>>("spData");
+    private static Vector3 _drawnPos; private static Quaternion _drawnRot; private static float _drawnField; private static Matrix4x4 _drawnProj; private static int _drawnFrame = -10;
+    private static int _probeNoPose, _probeUpdates, _probeFlips, _probeActive, _activeBefore, _hashBefore, _managersThisFrame, _managersMax, _lastUpdateFrame;
+    private static float _probeAngle, _probeMove, _probeField, _probeProj, _probeRealAngle, _probeRealMove, _probeAt;
+    private static bool _probeOnce;
+
+    internal static void Drawn(Camera camera)
+    {
+        Transform t = camera.transform;
+        _drawnPos = t.position; _drawnRot = t.rotation; _drawnField = camera.fieldOfView; _drawnProj = camera.projectionMatrix; _drawnFrame = Time.frameCount;
+    }
+
+    private static int Hash(GPUInstancerManager m, out int count)
+    {
+        count = 0;
+        var sp = SpData(m);
+        if (sp == null || sp.activeCellList == null)
+            return 0;
+        int h = 0;
+        for (int i = 0; i < sp.activeCellList.Count; i++)
+        {
+            var c = sp.activeCellList[i];
+            if (c != null) { h += c.CalculateHash() * (i + 1); count++; }
+        }
+        return h;
+    }
+
+    private static void ProbeBefore(GPUInstancerManager m)
+    {
+        if (_lastUpdateFrame != Time.frameCount) { _lastUpdateFrame = Time.frameCount; _managersThisFrame = 0; }
+        _managersThisFrame++;
+        if (_managersThisFrame > _managersMax) _managersMax = _managersThisFrame;
+        _hashBefore = Hash(m, out _activeBefore);
+    }
+
+    private static void ProbeUsed(Camera camera, Kept real)
+    {
+        _probeUpdates++;
+        Transform t = camera.transform;
+        _probeRealAngle = Mathf.Max(_probeRealAngle, Quaternion.Angle(real.Rotation, t.rotation));
+        _probeRealMove = Mathf.Max(_probeRealMove, Vector3.Distance(real.Position, t.position));
+        if (Time.frameCount - _drawnFrame > 2)
+            return;
+        _probeAngle = Mathf.Max(_probeAngle, Quaternion.Angle(_drawnRot, t.rotation));
+        _probeMove = Mathf.Max(_probeMove, Vector3.Distance(_drawnPos, t.position));
+        _probeField = Mathf.Max(_probeField, Mathf.Abs(_drawnField - camera.fieldOfView));
+        Matrix4x4 p = camera.projectionMatrix;
+        float d = Mathf.Max(Mathf.Abs(p.m00 - _drawnProj.m00), Mathf.Abs(p.m11 - _drawnProj.m11), Mathf.Abs(p.m02 - _drawnProj.m02), Mathf.Abs(p.m12 - _drawnProj.m12));
+        _probeProj = Mathf.Max(_probeProj, d);
+    }
+
+    private static void ProbeAfter(GPUInstancerManager m)
+    {
+        int h = Hash(m, out int count);
+        if (h != _hashBefore || count != _activeBefore)
+            _probeFlips++;
+        _probeActive = count;
+        if (Time.time - _probeAt < 5f && _probeOnce)
+            return;
+        _probeOnce = true;
+        _probeAt = Time.time;
+        Camera? c = m.Camera;
+        NewCameraPlugin.Log?.LogInfo("Grass probe (5 s): " + _probeUpdates + " culls from our pose, " + _probeNoPose + " without (the camera as the game left it); "
+            + "against the camera as last drawn: turned up to " + _probeAngle.ToString("F2") + " deg, moved " + _probeMove.ToString("F3") + " m, field off by " + _probeField.ToString("F2")
+            + ", projection off by " + _probeProj.ToString("F4") + "; the camera as the game left it was " + _probeRealAngle.ToString("F2") + " deg / " + _probeRealMove.ToString("F3") + " m away; "
+            + "grass cells: " + _probeActive + " active, the set changed " + _probeFlips + " time(s); managers a frame " + _managersMax
+            + (c != null ? "; at " + c.transform.position.ToString("F1") : ""));
+        _probeNoPose = _probeUpdates = _probeFlips = _managersMax = 0;
+        _probeAngle = _probeMove = _probeField = _probeProj = _probeRealAngle = _probeRealMove = 0f;
     }
 }
