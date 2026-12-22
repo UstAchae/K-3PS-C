@@ -645,6 +645,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
     };
     private static readonly Camera.CameraCallback PreRender = camera =>
     {
+        Guarded(GrassCamera.Rendered, camera, "pre-render (grass)");
         Guarded(MagazineCount.OnCameraPreRender, camera, "pre-render (magazine count)");
         Guarded(NightVisionEyepieces.NoteRendered, camera, "pre-render (objective)");
         Guarded(NightVisionEyepieces.OnCameraPreRender, camera, "pre-render (eyepieces)");

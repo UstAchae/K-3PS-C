@@ -32,7 +32,11 @@ internal static class GrassCamera
         if (!NewCameraSwitch.Enabled || __instance.IsOptic)
             return;
         ProbeBefore(__instance);
-        if (!NewCameraSwitch.LastPose(out Vector3 position, out Quaternion rotation))
+        // The camera as it was last rendered from: after everything that places it before the frame (this mod at
+        // pre-cull; the free camera after it, F7; the T-7's turn and narrowed field). Placed by this mod's pose alone,
+        // the grass was culled from the player's eyes while the free camera drew from elsewhere: a part of the field
+        // without grass that grew as the view was turned up (the user's video, 2026-12-22 17:13).
+        if (Time.frameCount - _renderFrame > 2)
         {
             _probeNoPose++;
             return;
@@ -42,9 +46,8 @@ internal static class GrassCamera
             return;
         Transform moved = camera.transform;
         __state = new Kept { Camera = camera, Field = camera.fieldOfView, Position = moved.position, Rotation = moved.rotation };
-        if (Fisheye.LastField > 0f)
-            camera.fieldOfView = Fisheye.LastField;
-        moved.SetPositionAndRotation(position, rotation);
+        camera.fieldOfView = _renderField;
+        moved.SetPositionAndRotation(_renderPos, _renderRot);
         ProbeUsed(camera, __state);
     }
 
@@ -68,6 +71,20 @@ internal static class GrassCamera
     private static float _probeAngle, _probeMove, _probeField, _probeProj, _probeRealAngle, _probeRealMove, _probeAt;
     private static bool _probeOnce;
     private static Vector3 _probeEuler; private static float _probeUp, _probeUpAngle, _probeOffset, _lastFrustumOffset;
+
+    private static Vector3 _renderPos; private static Quaternion _renderRot = Quaternion.identity; private static float _renderField; private static int _renderFrame = -10;
+    private static float _probeMovedAfter;
+
+    // At the main camera's pre-render, when nothing moves it any more for this frame.
+    internal static void Rendered(Camera camera)
+    {
+        if (!NewCameraSwitch.Enabled || !camera.CompareTag("MainCamera"))
+            return;
+        Transform t = camera.transform;
+        _renderPos = t.position; _renderRot = t.rotation; _renderField = camera.fieldOfView; _renderFrame = Time.frameCount;
+        if (_drawnFrame == Time.frameCount)
+            _probeMovedAfter = Mathf.Max(_probeMovedAfter, Quaternion.Angle(_drawnRot, _renderRot) + Vector3.Distance(_drawnPos, _renderPos) * 100f);
+    }
 
     internal static void Drawn(Camera camera)
     {
@@ -135,7 +152,7 @@ internal static class GrassCamera
         _probeOnce = true;
         _probeAt = Time.time;
         Camera? c = m.Camera;
-        NewCameraPlugin.Log?.LogInfo("Grass probe (5 s): " + _probeUpdates + " culls from our pose, " + _probeNoPose + " without (the camera as the game left it); "
+        NewCameraPlugin.Log?.LogInfo("Grass probe (5 s): " + _probeUpdates + " culls from the pose rendered, " + _probeNoPose + " without (the camera as the game left it); the camera moved after this mod placed it by up to " + _probeMovedAfter.ToString("F2") + " (deg + cm, the free camera); "
             + "against the camera as last drawn: turned up to " + _probeAngle.ToString("F2") + " deg, moved " + _probeMove.ToString("F3") + " m, field off by " + _probeField.ToString("F2")
             + " (pitch/yaw/roll " + _probeEuler.ToString("F2") + "), the most looked up " + _probeUp.ToString("F1") + " deg, off by " + _probeUpAngle.ToString("F2")
             + " then; frustum widening for turning up to " + _probeOffset.ToString("F3") + ", projection off by " + _probeProj.ToString("F4") + "; the camera as the game left it was " + _probeRealAngle.ToString("F2") + " deg / " + _probeRealMove.ToString("F3") + " m away; "
@@ -144,5 +161,6 @@ internal static class GrassCamera
         _probeNoPose = _probeUpdates = _probeFlips = _managersMax = 0;
         _probeAngle = _probeMove = _probeField = _probeProj = _probeRealAngle = _probeRealMove = _probeUp = _probeUpAngle = _probeOffset = 0f;
         _probeUp = -90f;
+        _probeMovedAfter = 0f;
     }
 }
