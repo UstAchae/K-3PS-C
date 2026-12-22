@@ -365,7 +365,7 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         ConfigEntry<bool> balance = SettingsLayout.Bind(Config, "前庭平衡", "总开关", true,
             new ConfigDescription("像内耳前庭带着眼球那样，镜头位置不动，只把镜头转回玩家想看的方向，抵消走路、跑步时头的晃动。注视点取视线上实际看到的东西的距离；切枪、换弹、打药、翻背包、搜刮、开门等动作时，动画让头转去看手或包的部分会保留。开枪时后坐力给镜头的转动不受影响。开镜（胸口抵肩除外）、架枪、固定武器、翻越、攀爬时不起作用；中键自由看保留。关闭后镜头完全按头部原样晃动。",
                 null, new ConfigurationManagerAttributes { Order = 3 }));
-        ConfigEntry<float> headShare = SettingsLayout.Bind(Config, "前庭平衡", "头部跟随强度", 0.3f,
+        ConfigEntry<float> headShare = SettingsLayout.Bind(Config, "前庭平衡", "头部跟随强度", 0.7f,
             new ConfigDescription("头部模型跟着平衡后的视线转多少，和上面的强度互不影响。0：头照原来的动画晃，头上戴的夜视仪、热成像和头盔在眼前随脚步摆动。1：头完全跟着视线，它们在眼前不动。",
                 new AcceptableValueRange<float>(0f, 1f)));
         headShare.SettingChanged += (_, _) => NewCameraSwitch.HeadShare = headShare.Value;
@@ -543,13 +543,13 @@ public sealed class NewCameraPlugin : BaseUnityPlugin
         ConfigEntry<float> hold = SettingsLayout.Bind(Config, section, "按住多久算按住（秒）", 0.15f,
             new ConfigDescription("瞄准键按下后，这个时间内松开算点一下（松开时正常开镜），超过这个时间还按着算按住（直接进入胸口抵肩；游戏里设成长按瞄准时反过来）。越短按住时等得越少，但慢一点的点击可能被当成按住。", new AcceptableValueRange<float>(0.1f, 1f)));
         // The stance places the gun by itself (its own origin), not by a sight: new names, as the old values meant the sight's place.
-        ConfigEntry<float> drop = SettingsLayout.Bind(Config, section, "枪身原点低于视线（米）", 0.17f,
+        ConfigEntry<float> drop = SettingsLayout.Bind(Config, section, "枪身原点低于视线（米）", 0.1f,
             new ConfigDescription("胸口抵肩时，枪身原点在视线下方多少（负数是在上方）。只看枪本身，和装了什么瞄具无关。", new AcceptableValueRange<float>(-0.1f, 0.4f)));
-        ConfigEntry<float> side = SettingsLayout.Bind(Config, section, "枪身原点偏右（米）", -0.05f,
+        ConfigEntry<float> side = SettingsLayout.Bind(Config, section, "枪身原点偏右（米）", -0.03f,
             new ConfigDescription("胸口抵肩时，枪身原点在视线右边多少（负数是往左）。只看枪本身，和装了什么瞄具无关。", new AcceptableValueRange<float>(-0.15f, 0.15f)));
-        ConfigEntry<float> ahead = SettingsLayout.Bind(Config, section, "枪身原点靠前（米）", 0f,
+        ConfigEntry<float> ahead = SettingsLayout.Bind(Config, section, "枪身原点靠前（米）", -0.03f,
             new ConfigDescription("胸口抵肩时，枪身原点在开镜时的前后位置上再往前多少（负数是往后）。0 是和开镜时一样远：前后位置和开镜一样，按原版对这把枪、这个瞄具的算法算出来。", new AcceptableValueRange<float>(-0.2f, 0.3f)));
-        ConfigEntry<float> cant = SettingsLayout.Bind(Config, section, "倾斜（度）", 20f,
+        ConfigEntry<float> cant = SettingsLayout.Bind(Config, section, "倾斜（度）", 60f,
             new ConfigDescription("胸口抵肩时，枪绕着瞄准线转多少度，正数是枪的上面往左倒（向内），负数往右。", new AcceptableValueRange<float>(-60f, 60f)));
         ConfigEntry<float> leanCant = SettingsLayout.Bind(Config, section, "探头时额外倾斜（度）", 15f,
             new ConfigDescription("胸口抵肩时按 Q／E 探头，枪往探头的那一侧倒多少度。姿势本来就往这一侧歪的（默认往左歪，按 Q），在姿势上再多转这么多；歪向另一侧的（按 E），先把姿势本身的角度转回来，再往这一侧转这么多，所以最后枪的上面从竖直往右倒这么多。这是完全探头时的值，探一半就转一半。", new AcceptableValueRange<float>(0f, 45f)));
