@@ -144,6 +144,78 @@ MIT，见 / see [LICENSE](LICENSE)。
 
 ---
 
+## 2.1.0：T-7 热成像目镜重做，放大瞄具画面不再被晃动拖动，激光更平滑，夜视仪开销降低 / 2.1.0: T-7 thermal eyepiece reworked, magnified sight picture no longer dragged by sway, smoother lasers, cheaper night vision
+
+**中文**
+
+相对 2.0.0 的全部变化。
+
+### T-7 热成像目镜
+- 目镜里的屏幕做成真正的屏幕：亮的矩形屏幕和上面的标记，`←`/`→` 切换白热和黑热，`↑`/`↓` 切换 2 倍数码变焦，倍数显示在屏幕上。
+- 画面按游戏自己的热成像曲线，用 16 位精度计算，雪地和天空不再有一圈圈的色带；加入细节增强（DDE），小的温差更容易看清。
+- 主镜头只画屏幕里看得到的部分，画面更细；屏幕外面的视野变暗。F12 里可以关掉。
+- 走路时画面不再一跳一跳。
+- 修复：人走过以后留下拖影；人周围的草闪烁；雪花拖出长条；人周围的光晕和白边；红点镜片在 T-7 里是透明的。
+- BTR 和空投飞机按游戏自己的方式发热。
+
+### 夜视仪
+- 夜视仪改为直接画进主画面，开销比 2.0.0 低。
+- GPNVG-18 和 F-PANO 每个镜筒 40 度，两个合起来 97 度。
+- 夹式瞄具在 GPNVG-18 上的圆按一个镜筒算；换肩瞄准时，圆的大小不变，并且靠向自己那一侧的镜筒。
+- 其他玩家脸上，原版的绿点换成了目镜发出的光，颜色跟随所选的荧光屏颜色。
+- 修复：开 DLSS 时其他人身后有拖影；夜视画面上有动态模糊。
+
+### 瞄准
+- 放大瞄具里的画面放在无限远，不再被枪的晃动拖着走。
+- 通过夹式瞄具瞄准时，方向键交给夹式瞄具（调增益、切换白热和黑热）。
+- 头部跟着前庭平衡一起转，头上戴的东西在眼前保持不动。F12 里新增这一项的强度。
+- 胸口抵肩时往另一边探头，会先收回抵肩的倾斜角。
+
+### 激光
+- 开 DLSS 或 FSR 时，激光光束画得平滑。
+- 地上的枪和其他人的激光，重新出现在瞄具和夹式瞄具的画面里；自己的激光也会出现在夹式瞄具的画面里。
+
+### 其他
+- 默认设置：T-7 使用本模组的方式，近处虚化默认关闭。
+- 用自由视角从外面看时，夜视仪和 T-7 的目镜画面正确。
+- 新增给其他模组用的接口（转动视线、控制头部），没装对应模组时不起作用。
+
+**English**
+
+All changes since 2.0.0.
+
+### T-7 thermal eyepiece
+- The eyepiece screen is a real screen: a bright rectangle with its markings. `←`/`→` switch white hot and black hot, `↑`/`↓` switch the 2x digital zoom, shown on the screen.
+- The picture follows the game's own thermal curve at 16-bit precision, so snow and sky no longer show bands. Detail enhancement (DDE) makes small heat differences easier to see.
+- The main camera draws only what the screen shows, so the picture is finer; the view around the screen goes dark. Can be turned off in F12.
+- The picture no longer jumps while walking.
+- Fixed: trails behind people; flickering grass around people; streaks behind snowflakes; haze and white rims around people; red-dot glass see-through in the T-7.
+- The BTR and the airdrop plane give off heat the game's own way.
+
+### Night vision
+- Goggles are drawn straight into the main picture; cheaper than 2.0.0.
+- GPNVG-18 and F-PANO tubes are 40 degrees each, 97 together.
+- A clip-on's circle on the GPNVG-18 is sized by one tube; aiming from the other shoulder it keeps its size and sits over its own tube.
+- On other players' faces the game's green dot is replaced by the eyepieces' light, in the colour of the chosen phosphor.
+- Fixed: trails behind people with DLSS; motion blur over the night vision picture.
+
+### Aiming
+- A magnified sight's picture sits at infinity and is no longer dragged by the gun's sway.
+- While aiming through a clip-on sight, the arrow keys go to the clip-on (gain, white/black hot).
+- The head turns with the balanced view, so what is worn on it stays still before the eyes; its strength is a new F12 setting.
+- Leaning the other way from the chest stance takes its cant back first.
+
+### Lasers
+- Laser beams are smooth under DLSS or FSR.
+- Lasers of guns on the ground and of other players show again in scope and clip-on pictures; your own lasers show in the clip-on picture too.
+
+### Other
+- Defaults: the T-7 uses this mod's way; near blurs are off.
+- Seen from outside with a free camera, goggle and T-7 eyepiece pictures are right.
+- New hooks for other mods (turning the view, holding the head); they do nothing without such a mod.
+
+---
+
 ## 2.0.0：支持 Auto Stances，挥刀对准视线，近处虚化开销降低，裸眼瞄准时枪逐渐看清 / 2.0.0: Auto Stances support, knife swing on the line of sight, cheaper near blur, bare-eye gun clearer over the aim
 
 **中文**
