@@ -74,6 +74,30 @@ internal static class FrameTimers
         AddAll(targets, AccessTools.TypeByName("BSG.CameraEffects.ThermalVision"));
         AddAll(targets, AccessTools.TypeByName("SSAAImpl"), "RenderImage", "OnRenderImage", "OnPreCull", "OnPostRender");
         AddAll(targets, AccessTools.TypeByName("DLSSWrapper"), "OnRenderImage", "CreateDLSSFeature", "SetCreateDLSSFeatureParameters", "OnPreCull");
+        // (2.0.96) the game's own code for its head devices: every type whose name speaks of night vision, thermal vision,
+        // something togglable, a face shield or a visor, and the player's methods about them
+        System.Type? anyGame = AccessTools.TypeByName("EFT.Player");
+        if (anyGame != null)
+        {
+            System.Type[] gameTypes;
+            try { gameTypes = anyGame.Assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException e) { gameTypes = System.Array.FindAll(e.Types, t => t != null)!; }
+            foreach (System.Type t in gameTypes)
+            {
+                if (t == null || t.IsGenericTypeDefinition || t.IsInterface)
+                    continue;
+                string n = t.Name;
+                if (n.Contains("NightVision") || n.Contains("ThermalVision") || n.Contains("Togglable") || n.Contains("FaceShield") || n.Contains("Visor"))
+                    AddAll(targets, t);
+            }
+            foreach (MethodInfo m in anyGame.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            {
+                string n = m.Name;
+                if ((n.Contains("NightVision") || n.Contains("Thermal") || n.Contains("Togglable") || n.Contains("HeadDevice") || n.Contains("FaceShield") || n.Contains("Visor"))
+                    && !m.IsAbstract && !m.ContainsGenericParameters && m.GetMethodBody() != null)
+                    targets.Add(m);
+            }
+        }
         int patched = Patch(targets);
         NewCameraPlugin.Log?.LogInfo($"Frame timers: {patched} methods timed of {targets.Count} found, in {watch.ElapsedMilliseconds} ms");
     }

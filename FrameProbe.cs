@@ -29,6 +29,10 @@ internal sealed class FrameProbe : MonoBehaviour
     private const int MostHitches = 150;
     private static readonly string[] Wanted =
     {
+        // (2.0.96: the names this player has, from 2.0.95's list)
+        "CPU Main Thread Frame Time", "CPU Render Thread Frame Time", "GPU Frame Time", "FrameTime.GPU",
+        "Render Textures Changes Count", "Render Textures Count", "Render Textures Bytes", "Used Buffers Bytes", "Video Used Memory",
+        "SetPass Calls Count", "Draw Calls Count", "Vertex Buffer Upload In Frame Bytes", "Index Buffer Upload In Frame Bytes",
         "Main Thread", "Render Thread", "GC Allocated In Frame",
         "PlayerLoop", "Update.ScriptRunBehaviourUpdate", "PreLateUpdate.ScriptRunBehaviourLateUpdate",
         "FixedUpdate.ScriptRunBehaviourFixedUpdate", "FixedUpdate.PhysicsFixedUpdate", "Update.ScriptRunDelayedDynamicFrameRate",
@@ -43,6 +47,7 @@ internal sealed class FrameProbe : MonoBehaviour
     private static readonly List<ProfilerRecorder> _recorders = new();
     private static readonly List<string> _recorderNames = new();
     private static readonly List<ProfilerMarkerDataUnit> _recorderUnits = new();
+    private static long[] _recorderWas = new long[0];   // each recorder's value the frame before (for counts and sizes: the change)
     private static readonly System.Text.StringBuilder _hitchLine = new(1024);
 
     internal static void Install()
@@ -86,6 +91,7 @@ internal sealed class FrameProbe : MonoBehaviour
             var allNames = new List<string>(byName.Keys);
             allNames.Sort();
             NewCameraPlugin.Log?.LogInfo("Frame probe: the player's markers: " + string.Join(", ", allNames));
+            _recorderWas = new long[_recorders.Count];
             NewCameraPlugin.Log?.LogInfo($"Frame probe: {all.Count} profiler markers in this player; recording {_recorders.Count} ({string.Join(", ", _recorderNames)}); not here: {string.Join(", ", missing)}");
         }
         catch (System.Exception e)
@@ -116,7 +122,14 @@ internal sealed class FrameProbe : MonoBehaviour
                     _hitchLine.Append(' ').Append(_recorderNames[i]).Append(' ').Append(vms.ToString("F0")).Append(" ms;");
             }
             else if (v != 0)
-                _hitchLine.Append(' ').Append(_recorderNames[i]).Append(' ').Append(unit == ProfilerMarkerDataUnit.Bytes ? (v / 1024).ToString() + " KB" : v.ToString()).Append(';');
+            {
+                // (the frame before's value it holds, read each frame; the change from it shows what came in this frame)
+                long was = i < _recorderWas.Length ? _recorderWas[i] : 0;
+                bool bytes = unit == ProfilerMarkerDataUnit.Bytes;
+                _hitchLine.Append(' ').Append(_recorderNames[i]).Append(' ')
+                    .Append(bytes ? (v / (1024 * 1024)).ToString() + " MB" : v.ToString())
+                    .Append(" (").Append(bytes ? ((v - was) / (1024 * 1024)).ToString() + " MB" : (v - was).ToString()).Append(");");
+            }
         }
         _hitchLine.Append(" GC count ").Append(System.GC.CollectionCount(0));
         long texNow = (long)Texture.currentTextureMemory, texWas = (long)_texMemWas;
@@ -142,6 +155,8 @@ internal sealed class FrameProbe : MonoBehaviour
             FrameTimers.Clear();
             _texMemWas = Texture.currentTextureMemory;
             _texCountWas = (long)Texture.nonStreamingTextureCount;
+            for (int i = 0; i < _recorders.Count && i < _recorderWas.Length; i++)
+                _recorderWas[i] = _recorders[i].Valid ? _recorders[i].LastValue : 0;
         }
     }
 
