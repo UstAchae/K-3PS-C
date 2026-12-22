@@ -934,6 +934,8 @@ internal static class NewCameraSwitch
                 CameraPosition.ScopeAhead = NightVisionEyepieces.ScopePull(player, CameraPosition.Resolve(head.position, _poseRotation), _poseRotation);
                 _posePosition = CameraPosition.Resolve(head.position, _poseRotation);
                 PoseFromHead = CameraPosition.Offset(_poseRotation);
+                // 2.0.1: another mod turning the eyes (EyeTurn): the eye's place from the head as before, the view turned
+                _poseRotation = EyeTurn.Apply(_poseRotation);
                 AimArms.ObserveHead(player, _posePosition, _poseRotation);
                 // The stock at the chest: the view balanced first, and the gun placed on the view as it is seen (placed on
                 // the head while the view was balanced after, the view kept part of the head's motion that the gun did not).
@@ -970,6 +972,7 @@ internal static class NewCameraSwitch
                 head.rotation = _headTurn * head.rotation;
                 AimArms.LiftHead(head);
                 _poseFrame = Time.frameCount;
+                CameraPose.RaisePlaced(player);
             }
         }
 
