@@ -50,6 +50,11 @@ internal static class AimArms
     internal static readonly SwayAmounts Exhausted = new() { GunMove = 1f, GunTurn = 1f, ArmMove = 1f, ArmTurn = 1f, HeadFollow = 1f, Breath = 1f };
     private const float BreathCenterSeconds = 6f;
     private static readonly SwayAmounts Now = new() { GunMove = 0.05f, GunTurn = 0.05f, ArmMove = 0.05f, ArmTurn = 0.05f, HeadFollow = 0.1f, Breath = 1f };
+    // 2.0.5: read by AimSway (public) for weapons this mod does not place (a bow); the arms' shares, which do not
+    // become 1 under the first-person skeleton as the gun's do
+    internal static float NowSway => Now.ArmMove;
+    internal static float NowHeadFollow => Now.HeadFollow;
+    internal static float NowBreath => Mathf.Min(Now.Breath, 1f);
     private const float FollowDelay = 0.1f;   // seconds the gun trails the view when swinging the mouse
     internal static float WalkHeadSway;
     internal static float HeadModelPitch;
@@ -1423,11 +1428,14 @@ internal static class AimArms
     internal static void LiftHead(Transform head)
     {
         _lifted = null;
-        if (Mathf.Abs(HeadModelPitch) < 0.01f)
+        // 2.0.6: another mod posing the head itself keeps it off (HeadLift.Hold)
+        float pitch = HeadModelPitch * HeadLift.Kept;
+        if (Mathf.Abs(pitch) < 0.01f)
             return;
 
         Vector3 axis = CameraDirection.Resolve(head.rotation) * Vector3.right;
-        head.rotation = Quaternion.AngleAxis(-HeadModelPitch, axis) * head.rotation;
+        head.rotation = Quaternion.AngleAxis(-pitch, axis) * head.rotation;
+        _liftedPitch = pitch;
         _lifted = head;
         _liftedFrame = Time.frameCount;
     }
@@ -1439,8 +1447,10 @@ internal static class AimArms
             return;
         _lifted = null;
         Vector3 axis = CameraDirection.Resolve(head.rotation) * Vector3.right;
-        head.rotation = Quaternion.AngleAxis(HeadModelPitch, axis) * head.rotation;
+        head.rotation = Quaternion.AngleAxis(_liftedPitch, axis) * head.rotation;
     }
+
+    private static float _liftedPitch;
 
     private static Transform? _lifted;
     private static int _liftedFrame = -1;
