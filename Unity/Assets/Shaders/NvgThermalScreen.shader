@@ -139,12 +139,15 @@ Shader "Justachae/NVG/ThermalScreen" {
     if (!about) return float4(m, 0, 1);
     float z = LinearEyeDepth(_CameraDepthTexture.Load(int3(at, 0)));
     int2 then = int2(floor((uv - m) * size));
+    // (only what was a moving person last frame (pass 6, a) can have left: the grass at their feet, stirring, came and went
+    // nearer every frame, and was forgotten every frame: it flickered about people in the T-7, the user's video, 2026-12-22)
     float now = 1e6, was = 1e6;
     [unroll] for (int y = -4; y <= 4; y += 2)
      [unroll] for (int x = -4; x <= 4; x += 2) {
       int2 o = int2(float2(x, y) * _PeopleReach * 0.25);
       now = min(now, LinearEyeDepth(_CameraDepthTexture.Load(int3(clamp(at + o, 0, size - 1), 0))));
-      was = min(was, _PeopleWas.Load(int3(clamp(then + o, 0, size - 1), 0)).r);
+      float4 w = _PeopleWas.Load(int3(clamp(then + o, 0, size - 1), 0));
+      was = w.a > 0.5 ? min(was, w.r) : was;
      }
     // (what slopes away moves its nearest by part of a pixel with the camera's jitter)
     bool left = was < now - 0.06 - 0.002 * now - 0.3 * max(z - now, 0) * (z - now < 1), gone = false, still = false;
@@ -167,9 +170,28 @@ Shader "Justachae/NVG/ThermalScreen" {
    #pragma target 4.5
    Texture2D<float> _CameraDepthTexture;
    Texture2D<float2> _ThermalNearMotion;
+   float _PeopleCount;
+   float4 _PeopleFeet[8], _PeopleHeads[8];
+   float2 _PeopleTan;
+   float4x4 _PeopleThen;
+   // a: 1 where a person who moves is (all those listed moved in the last frames): near their axis, above the grass at their feet, or with a motion of its own
    float4 frag (v2f_img i) : SV_Target {
     int3 at = int3(i.pos.xy, 0);
-    return float4(LinearEyeDepth(_CameraDepthTexture.Load(at)), _ThermalNearMotion.Load(at), 1);
+    int2 size;
+    _CameraDepthTexture.GetDimensions(size.x, size.y);
+    float z = LinearEyeDepth(_CameraDepthTexture.Load(at));
+    float2 m = _ThermalNearMotion.Load(at);
+    float2 uv = (at.xy + 0.5) / size;
+    float3 p = float3((uv * 2 - 1) * _PeopleTan, 1) * z;
+    float4 c = mul(_PeopleThen, float4(p, 1));
+    bool own = length((m - (uv - (c.xy / max(c.w, 1e-4) * 0.5 + 0.5))) * size) > 0.5;
+    float person = 0;
+    for (int k = 0; k < (int)_PeopleCount; k++) {
+     float3 a = _PeopleFeet[k].xyz, d = _PeopleHeads[k].xyz - a;
+     float up = dot(p - a, d) / max(dot(d, d), 1e-4);
+     if (length(p - a - d * saturate(up)) < 0.9 && up < 1.1 && (up > 0.15 || own)) person = 1;
+    }
+    return float4(z, m, person);
    }
    ENDCG
   }
