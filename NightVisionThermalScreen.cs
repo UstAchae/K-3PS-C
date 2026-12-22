@@ -360,11 +360,15 @@ internal static partial class NightVisionEyepieces
     // noise comes after it now, new each frame, as in the vanilla T-7.
     private const int FollowPass = 8;
     private const float FollowNew = 1f / 6f;   // this frame's share: about six frames held, as the fusion's full heat
+    // softened first by a gaussian of half a pixel (the user's choice, 2026-12-22). Offline, fine leaves swaying by
+    // under a pixel: the flicker 0.034 raw, 0.023 followed, 0.021 softened and followed; the finest detail 80% of the
+    // true picture's (147% raw, aliased). Wider (0.6 to 0.85) took the detail to 51% to 24% for under 6% less flicker.
+    private const float FollowSoft = 0.5f;
     private static readonly RenderTexture?[] _followed = new RenderTexture?[2];
     private static int _followNow, _followFrame = -10;
     private static bool _followNoted, _followWanted;
     private static readonly int ScreenHistoryId = Shader.PropertyToID("_ScreenHistory"), ScreenMotionId = Shader.PropertyToID("_ScreenMotion"),
-        ScreenHistoryOnId = Shader.PropertyToID("_ScreenHistoryOn"), ScreenNewId = Shader.PropertyToID("_ScreenNew");
+        ScreenHistoryOnId = Shader.PropertyToID("_ScreenHistoryOn"), ScreenNewId = Shader.PropertyToID("_ScreenNew"), ScreenSoftId = Shader.PropertyToID("_ScreenSoft");
 
     // Each frame: whether the T-7 is the main camera's picture now.
     private static void FollowThermal(bool wanted)
@@ -402,6 +406,7 @@ internal static partial class NightVisionEyepieces
         cb.SetGlobalTexture(ScreenMotionId, _motionKept);
         cb.SetGlobalFloat(ScreenHistoryOnId, _followFrame == Time.frameCount - 1 ? 1f : 0f);
         cb.SetGlobalFloat(ScreenNewId, FollowNew);
+        cb.SetGlobalFloat(ScreenSoftId, FollowSoft);
         cb.Blit(destination, now, _thermalScreenMaterial, FollowPass);
         cb.Blit(now, destination);
         cb.SetRenderTarget(destination);
@@ -410,7 +415,7 @@ internal static partial class NightVisionEyepieces
         if (!_followNoted)
         {
             _followNoted = true;
-            NewCameraPlugin.Log?.LogInfo($"NVG thermal: the T-7's picture followed in time right after the upscaler, before the game's noise ({destination.width}x{destination.height} {destination.format}, the game's motion {_motionKept.width}x{_motionKept.height}, this frame 1/6).");
+            NewCameraPlugin.Log?.LogInfo($"NVG thermal: the T-7's picture followed in time right after the upscaler, before the game's noise, softened by half a pixel ({destination.width}x{destination.height} {destination.format}, the game's motion {_motionKept.width}x{_motionKept.height}, this frame 1/6).");
         }
     }
 

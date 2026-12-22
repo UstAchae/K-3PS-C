@@ -222,7 +222,7 @@ Shader "Justachae/NVG/ThermalScreen" {
    float4 _MainTex_TexelSize, _ScreenHistory_TexelSize;
    Texture2D<float2> _ScreenMotion;
    SamplerState sampler_point_clamp;
-   float _ScreenHistoryOn, _ScreenNew;
+   float _ScreenHistoryOn, _ScreenNew, _ScreenSoft;   // _ScreenSoft: the gaussian's sigma (screen pixels), 0 none
    // (Catmull-Rom, five taps: fetched bilinearly over and over, the history would go soft as the head sways)
    float3 history (float2 uv) {
     float2 size = _ScreenHistory_TexelSize.zw, p = uv * size, p1 = floor(p - 0.5) + 0.5, f = p - p1;
@@ -236,17 +236,24 @@ Shader "Justachae/NVG/ThermalScreen" {
    }
    float4 frag (v2f_img i) : SV_Target {
     float4 c = tex2Dlod(_MainTex, float4(i.uv, 0, 0));
+    // first softened a little, as the fusion's heat is before it is followed: the finest detail, under a pixel, is what
+    // comes and goes as the head sways, and following alone held only a third of it back
+    float3 lo = c.rgb, hi = c.rgb, soft = 0;
+    float k = 0;
+    [unroll] for (int y = -1; y <= 1; y++)
+     [unroll] for (int x = -1; x <= 1; x++) {
+      float3 v = tex2Dlod(_MainTex, float4(i.uv + float2(x, y) * _MainTex_TexelSize.xy, 0, 0)).rgb;
+      float w = _ScreenSoft > 0.01 ? exp(-(x * x + y * y) / (2.0 * _ScreenSoft * _ScreenSoft)) : (x == 0 && y == 0 ? 1.0 : 0.0);
+      soft += v * w;
+      k += w;
+      lo = min(lo, v);
+      hi = max(hi, v);
+     }
+    c.rgb = soft / k;
     if (_ScreenHistoryOn < 0.5) return c;
     float2 m = _ScreenMotion.SampleLevel(sampler_point_clamp, i.uv, 0);
     float2 was = i.uv - m;
     if (any(was < 0) || any(was > 1) || any(abs(m) > 1)) return c;
-    float3 lo = c.rgb, hi = c.rgb;
-    [unroll] for (int y = -1; y <= 1; y++)
-     [unroll] for (int x = -1; x <= 1; x++) {
-      float3 v = tex2Dlod(_MainTex, float4(i.uv + float2(x, y) * _MainTex_TexelSize.xy, 0, 0)).rgb;
-      lo = min(lo, v);
-      hi = max(hi, v);
-     }
     float3 h = clamp(history(was), lo, hi);
     return float4(lerp(h, c.rgb, _ScreenNew), c.a);
    }
