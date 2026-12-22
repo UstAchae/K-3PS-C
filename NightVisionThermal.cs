@@ -494,6 +494,7 @@ internal static partial class NightVisionEyepieces
             if (_prismHeld != null)
                 _prismHeld.useBloom = true;
             _prismHeld = null;
+            GiveVignettes();
             // (Its mask back if the game still has it on with nobody holding it off: this mod switched off in the menu.)
             if (_mainTaken.On && _mainTaken != _heldOff && _mainTaken.TextureMask != null)
                 _mainTaken.TextureMask.enabled = true;
@@ -528,6 +529,8 @@ internal static partial class NightVisionEyepieces
         }
         if (_prismHeld != null && _prismHeld.useBloom)
             _prismHeld.useBloom = false;
+        if (_prismVignette != null && _prismVignette.useVignette)
+            _prismVignette.useVignette = false;
         main.IsNoisy = false;
         main.IsFpsStuck = false;
         main.IsMotionBlurred = false;
@@ -553,11 +556,12 @@ internal static partial class NightVisionEyepieces
     {
         _bloomHeld.Clear();
         _prismHeld = null;
+        GiveVignettes();
         var names = new System.Text.StringBuilder();
         MonoBehaviour[] switched = main.SwitchComponentsOn ?? System.Array.Empty<MonoBehaviour>();
         foreach (MonoBehaviour effect in switched)
         {
-            if (effect == null || !effect.GetType().Name.Contains("Bloom"))
+            if (effect == null || !Held(effect))
                 continue;
             _bloomHeld.Add((effect, true));
             names.Append(effect.GetType().Name).Append(" (with the thermal) ");
@@ -571,14 +575,52 @@ internal static partial class NightVisionEyepieces
                     _prismHeld = prism;
                     names.Append("PrismEffects' bloom ").Append(System.Array.IndexOf(switched, effect) >= 0 ? "(with the thermal) " : "");
                 }
+                if (prism.useVignette)
+                {
+                    _prismVignette = prism;
+                    names.Append($"PrismEffects' vignette (strength {prism.vignetteStrength:F2}) ");
+                }
                 continue;
             }
-            if (effect == null || !effect.enabled || !effect.GetType().Name.Contains("Bloom") || System.Array.IndexOf(switched, effect) >= 0)
+            if (effect == null || !effect.enabled || !Held(effect) || System.Array.IndexOf(switched, effect) >= 0)
                 continue;
             _bloomHeld.Add((effect, false));
             names.Append(effect.GetType().Name).Append(' ');
         }
-        NewCameraPlugin.Log?.LogInfo($"NVG thermal: the game's bloom held off in the T-7's picture: {(names.Length > 0 ? names.ToString() : "none found")}");
+        // The post-processing stack's own vignette: a volume of ours over the camera's that has it off.
+        if (main.TryGetComponent(out PostProcessLayer layer) && layer.volumeLayer.value != 0)
+        {
+            Vignette? blended = layer.GetSettings<Vignette>();
+            names.Append($"post-processing vignette {(blended != null && blended.enabled.value ? $"on (intensity {blended.intensity.value:F2})" : "off")} ");
+            var off = ScriptableObject.CreateInstance<Vignette>();
+            off.enabled.Override(false);
+            int index = 0;
+            while ((layer.volumeLayer.value & (1 << index)) == 0)
+                index++;
+            _vignetteVolume = PostProcessManager.instance.QuickVolume(index, 10000f, off);
+        }
+        NewCameraPlugin.Log?.LogInfo($"NVG thermal: the game's bloom and vignettes held off in the T-7's picture: {(names.Length > 0 ? names.ToString() : "none found")}");
+    }
+
+    // The T-7's screen is the main camera's whole picture since 2.0.x (its corners the frame's corners): a vignette of
+    // the game's laid over it darkened the screen's corners in an ellipse (the user's, 2026-12-22: "T-7屏幕的四个角有阴影
+    // 形成椭圆，这个不要"). A display has none; held off with the bloom while the T-7 is the picture.
+    private static PrismEffects? _prismVignette;
+    private static PostProcessVolume? _vignetteVolume;
+    private static bool Held(MonoBehaviour effect)
+    {
+        string name = effect.GetType().Name;
+        return name.Contains("Bloom") || name.Contains("Vignette");
+    }
+
+    private static void GiveVignettes()
+    {
+        if (_prismVignette != null)
+            _prismVignette.useVignette = true;
+        _prismVignette = null;
+        if (_vignetteVolume != null)
+            RuntimeUtilities.DestroyVolume(_vignetteVolume, true, true);
+        _vignetteVolume = null;
     }
 
     // Measured 2026-11-22 (1.8.176, the hideout, 2560x1440; the vanilla goggles 10.5 ms): the picture at the main

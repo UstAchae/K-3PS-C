@@ -10,6 +10,7 @@
 //    and where a person moves and their motion says not. 6 this frame's distances, and the motion given, for the next.
 // 7: a person who moves, drawn by their own renderers against the scene's depth (their pixels exactly: the mask passes 5
 //    and 6 read).
+// 9, 10, 11: the broad brightness put back under the upscaler (see the passes).
 // 8: the picture followed in time, as the fusion's full heat follows its own: last frame's picture fetched from where the
 //    game's motion says this point was, held within this frame's 3 x 3 neighbourhood, blended in. The upscaler's own
 //    history keeps the sub-pixel detail of the leaves and the grass, which comes and goes as the head sways (it
@@ -275,6 +276,53 @@ Shader "Justachae/NVG/ThermalScreen" {
     if (any(was < 0) || any(was > 1) || any(abs(m) > 1)) return c;
     float3 h = clamp(history(was), lo, hi);
     return float4(lerp(h, c.rgb, _ScreenNew), c.a);
+   }
+   ENDCG
+  }
+
+  // 9: a quarter of the size, the picture's broad brightness: four taps of _MainTex about the point, the point moved
+  //    back by this frame's jitter (_HaloJitter, in uv; 0 for what the upscaler made). 10: a gaussian along
+  //    _HaloStep (uv), 9 taps a side, sigma 3 texels. 11: what the upscaler lost in the broad brightness (the halo
+  //    about a bright tree, 2.0.79) added back: the scene's broad brightness less the upscaler's, added onto its picture.
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   float4 _HaloJitter;    // xy the jitter in uv, zw a pixel of the full picture in uv
+   float4 frag(v2f_img i) : SV_Target
+   {
+    float2 at = i.uv - _HaloJitter.xy, d = _HaloJitter.zw;
+    return 0.25 * (tex2D(_MainTex, at + float2(-d.x, -d.y)) + tex2D(_MainTex, at + float2(d.x, -d.y))
+     + tex2D(_MainTex, at + float2(-d.x, d.y)) + tex2D(_MainTex, at + float2(d.x, d.y)));
+   }
+   ENDCG
+  }
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   float4 _HaloStep;
+   float4 frag(v2f_img i) : SV_Target
+   {
+    float4 s = 0; float w = 0;
+    [unroll] for (int k = -9; k <= 9; k++)
+    {
+     float g = exp(-k * k / 18.0);
+     s += g * tex2D(_MainTex, i.uv + k * _HaloStep.xy); w += g;
+    }
+    return s / w;
+   }
+   ENDCG
+  }
+  Pass {
+   Blend One One
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   sampler2D _HaloScene, _HaloMade;
+   float4 frag(v2f_img i) : SV_Target
+   {
+    return float4((tex2D(_HaloScene, i.uv) - tex2D(_HaloMade, i.uv)).rgb, 0);
    }
    ENDCG
   }

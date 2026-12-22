@@ -262,6 +262,8 @@ internal static partial class NightVisionEyepieces
         // (first of the postfixes on the upscaler: the snow drawn after it is not followed, NightVisionSnow.cs)
         if (upscale != null)
             harmony.Patch(upscale, postfix: new HarmonyMethod(typeof(NightVisionEyepieces).GetMethod(nameof(FollowPostfix), BindingFlags.NonPublic | BindingFlags.Static)) { priority = Priority.First });
+        if (upscale != null)
+            harmony.Patch(upscale, postfix: new HarmonyMethod(typeof(NightVisionEyepieces).GetMethod(nameof(HaloPostfix), BindingFlags.NonPublic | BindingFlags.Static)) { priority = Priority.First });
         InstallCapture(harmony);
     }
 
