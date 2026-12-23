@@ -3,7 +3,7 @@ using EFT;
 using EFT.Animations;
 using EFT.InputSystem;
 using EFT.InventoryLogic;
-using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace EFTNewCamera;
@@ -22,14 +22,8 @@ internal static class CalibratedSight
     private const float HeldMetresPerSecond = 40f;
     private const float HeldAfterSeconds = 0.15f;
 
-    private static readonly AccessTools.FieldRef<ProceduralWeaponAnimation, bool> Adjusts =
-        AccessTools.FieldRefAccess<ProceduralWeaponAnimation, bool>("_adjustCollimatorsToTrajectory");
-    private static readonly AccessTools.FieldRef<ProceduralWeaponAnimation, Vector3> Point =
-        AccessTools.FieldRefAccess<ProceduralWeaponAnimation, Vector3>("_localCalibratePoint");
-    private static readonly AccessTools.FieldRef<ProceduralWeaponAnimation, float> Slope =
-        AccessTools.FieldRefAccess<ProceduralWeaponAnimation, float>("_lineOfSightDeltaAngle");
-
-    private static readonly Dictionary<SightComponent, float> Ranges = new();
+    // By the sight's address; the sight itself kept with it, so that the address stays its own.
+    private static readonly Dictionary<System.IntPtr, (SightComponent Sight, float Range)> Ranges = new();
     private static Vector3 _appliedPoint;
     private static SightComponent? _appliedSight;
     private static int _shownMetres = -1;
@@ -39,7 +33,7 @@ internal static class CalibratedSight
 
     internal static void EveryFrame(ProceduralWeaponAnimation animation)
     {
-        if (!Adjusts(animation) || Scopes.Current(animation) == null)
+        if (!animation._adjustCollimatorsToTrajectory || Scopes.Current(animation) == null)
             return;
         animation.PreCalibrate();
         ContinuousRange(animation);
@@ -48,7 +42,7 @@ internal static class CalibratedSight
     }
 
     // The sight aimed through, if it is one the range turns, with what the game has for it.
-    private static bool RangedSight(ProceduralWeaponAnimation animation, out SightComponent mod, out ScopePrefabCache cache, out int[] distances, out Vector3[] points)
+    private static bool RangedSight(ProceduralWeaponAnimation animation, out SightComponent mod, out ScopePrefabCache cache, out Il2CppStructArray<int> distances, out Il2CppStructArray<Vector3> points)
     {
         mod = null!;
         cache = null!;
@@ -59,8 +53,8 @@ internal static class CalibratedSight
             || scope.ScopePrefabCache.WeaponScopeAxis == null || scope.ScopePrefabCache.AngleByRange == null || scope.ScopePrefabCache.AngleByRange.Length == 0
             || !scope.ScopePrefabCache.HasCollimators || !scope.Mod.HasOpticCalibrationPoints(scope.Mod.SelectedScope))
             return false;
-        int[]? table = scope.Mod.GetScopeCalibrationDistances(scope.Mod.SelectedScope);
-        Vector3[] onPath = scope.Mod.OpticCalibrationPoints[scope.Mod.SelectedScope];
+        Il2CppStructArray<int>? table = scope.Mod.GetScopeCalibrationDistances(scope.Mod.SelectedScope);
+        Il2CppStructArray<Vector3> onPath = scope.Mod.OpticCalibrationPoints[scope.Mod.SelectedScope];
         if (table == null || table.Length == 0 || onPath.Length != table.Length)
             return false;
         mod = scope.Mod;
@@ -72,16 +66,15 @@ internal static class CalibratedSight
 
     private static void ContinuousRange(ProceduralWeaponAnimation animation)
     {
-        if (!RangedSight(animation, out SightComponent mod, out ScopePrefabCache cache, out int[] distances, out Vector3[] points))
+        if (!RangedSight(animation, out SightComponent mod, out ScopePrefabCache cache, out Il2CppStructArray<int> distances, out Il2CppStructArray<Vector3> points))
             return;
-        if (!Ranges.TryGetValue(mod, out float range))
-            range = mod.GetCurrentOpticCalibrationDistance();
+        float range = Ranges.TryGetValue(mod.Pointer, out var kept) ? kept.Range : mod.GetCurrentOpticCalibrationDistance();
         float wanted = Mathf.Clamp(range + Moved(animation), distances[0], distances[distances.Length - 1]);
         // Set by the game since (it does as the aim begins): the range here goes on.
-        if (Mathf.Approximately(wanted, range) && ReferenceEquals(mod, _appliedSight) && Point(animation) == _appliedPoint)
+        if (Mathf.Approximately(wanted, range) && Il2.Same(mod, _appliedSight) && animation._localCalibratePoint == _appliedPoint)
             return;
-        bool setByGame = !ReferenceEquals(mod, _appliedSight) || Point(animation) != _appliedPoint;
-        Ranges[mod] = wanted;
+        bool setByGame = !Il2.Same(mod, _appliedSight) || animation._localCalibratePoint != _appliedPoint;
+        Ranges[mod.Pointer] = (mod, wanted);
         Apply(animation, mod, cache, distances, points, wanted);
         int metres = Mathf.RoundToInt(wanted);
         if (metres != _shownMetres || setByGame)
@@ -113,7 +106,7 @@ internal static class CalibratedSight
         return tapped;
     }
 
-    private static void Apply(ProceduralWeaponAnimation animation, SightComponent mod, ScopePrefabCache cache, int[] distances, Vector3[] points, float range)
+    private static void Apply(ProceduralWeaponAnimation animation, SightComponent mod, ScopePrefabCache cache, Il2CppStructArray<int> distances, Il2CppStructArray<Vector3> points, float range)
     {
         int next = 1;
         while (next < distances.Length - 1 && distances[next] < range)
@@ -121,12 +114,12 @@ internal static class CalibratedSight
         Vector3 point = points[0];
         if (distances.Length > 1)
             point = Vector3.Lerp(points[next - 1], points[next], Mathf.InverseLerp(distances[next - 1], distances[next], range));
-        Point(animation) = point;
+        animation._localCalibratePoint = point;
         _appliedPoint = point;
         _appliedSight = mod;
 
         // The game's table, by the same reckoning.
-        ScopePrefabCache.DistaneAngle[] angles = cache.AngleByRange;
+        Il2CppStructArray<ScopePrefabCache.DistaneAngle> angles = cache.AngleByRange;
         int after = 1;
         while (after < angles.Length - 1 && angles[after].Distance < range)
             after++;
@@ -141,7 +134,7 @@ internal static class CalibratedSight
         {
             Vector3 lens = weapon.InverseTransformPoint(cache.GetLensCenter().position);
             Vector3 target = weapon.InverseTransformPoint(animation.GetWorldCalibrationPoint(point));
-            Slope(animation) = Mathf.Atan((target.z - lens.z) / (lens.y - target.y)) * Mathf.Rad2Deg;
+            animation._lineOfSightDeltaAngle = Mathf.Atan((target.z - lens.z) / (lens.y - target.y)) * Mathf.Rad2Deg;
         }
         animation.CollimatorLookAt(point);
 
@@ -160,9 +153,9 @@ internal static class CalibratedSight
             return true;
         if (!NewCameraSwitch.Enabled)
             return true;
-        Player? player = Comfort.Common.Singleton<GameWorld>.Instance?.MainPlayer;
+        Player? player = NewCameraSwitch.MainPlayer;
         ProceduralWeaponAnimation? animation = player?.ProceduralWeaponAnimation;
-        if (animation == null || !Adjusts(animation) || !animation.IsAiming || !RangedSight(animation, out _, out _, out _, out _))
+        if (animation == null || !animation._adjustCollimatorsToTrajectory || !animation.IsAiming || !RangedSight(animation, out _, out _, out _, out _))
             return true;
         if (!Input.GetKey(KeyCode.PageUp) && !Input.GetKey(KeyCode.PageDown))
             _tapped += command == ECommand.OpticCalibrationSwitchUp ? TapMetres : -TapMetres;
@@ -177,12 +170,12 @@ internal static class CalibratedSight
         forward = -bone.forward;
         Transform? weapon = animation.HandsContainer?.Weapon;
         ProceduralWeaponAnimation.SightNBone? scope = Scopes.Current(animation);
-        if (weapon == null || !Adjusts(animation) || scope == null || scope.IsOptic || scope.ScopePrefabCache == null
-            || !scope.ScopePrefabCache.HasCollimators || Point(animation) == Vector3.zero)
+        if (weapon == null || !animation._adjustCollimatorsToTrajectory || scope == null || scope.IsOptic || scope.ScopePrefabCache == null
+            || !scope.ScopePrefabCache.HasCollimators || animation._localCalibratePoint == Vector3.zero)
             return false;
 
         Vector3 lens = weapon.InverseTransformPoint(scope.ScopePrefabCache.GetLensCenter().position);
-        Vector3 target = weapon.InverseTransformPoint(animation.GetWorldCalibrationPoint(Point(animation)));
+        Vector3 target = weapon.InverseTransformPoint(animation.GetWorldCalibrationPoint(animation._localCalibratePoint));
         Vector3 eye = weapon.InverseTransformPoint(bone.position);
         Vector3 line = target - lens;
         line.x = 0f;

@@ -24,6 +24,8 @@
     <Compile Include="Plugin.cs;CameraSwitch.cs;Il2.cs;GamePatches.cs;AimHead.cs;PoseMath.cs" />
     <Compile Include="CameraPosition.cs;CameraDirection.cs;CameraNear.cs;EyeTurn.cs;BodyHooks.cs;VestibularView.cs" />
     <Compile Include="BodyVisibility.cs;BodySkins.cs;InteractionRay.cs" />
+    <Compile Include="AimArms.cs;AimReport.cs;AimStamina.cs;AimSway.cs;AimFieldOfView.cs;LimbIk.cs;HandsOffset.cs;ChestStance.cs" />
+    <Compile Include="Scopes.cs;CalibratedSight.cs;IronSightAlignment.cs;GrenadeSight.cs;RangefinderSight.cs;LaserReplay.cs" />
     <Compile Include="HideoutCinemachine.cs;HideoutGear.cs;HideoutWorkout.cs;HideoutEscape.cs;HideoutAreaView.cs" />
     <Compile Include="SettingsLayout.cs;Lang.cs;LangEn.cs;ConfigurationManagerAttributes.cs" />
   </ItemGroup>

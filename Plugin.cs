@@ -3,6 +3,7 @@ using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
+using BepInEx.Unity.IL2CPP.Configuration;
 using UnityEngine;
 
 namespace EFTNewCamera;
@@ -15,18 +16,20 @@ public sealed class Plugin : BasePlugin
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
     public const string PluginVersion = "3.0.0";
-    public const string Stage = "3.0.0-dev.1";   // (a BepInEx version has no room for it: said in the log)
+    public const string Stage = "3.0.0-dev.2";   // (a BepInEx version has no room for it: said in the log)
 
     internal new static ManualLogSource? Log;
+    internal static Plugin? Instance;
     private const string SkeletonThird = "第三人称骨架", SkeletonFirst = "第一人称骨架";
 
     public override void Load()
     {
         Log = base.Log;
+        Instance = this;
         Bind();
         GamePatches.Install();
         AddComponent<Host>();
-        Log.LogInfo($"K-3PS-C {Stage}: the third-person skeleton and camera only; the aim, the recoil, the lasers and the eyepieces are not in yet.");
+        Log.LogInfo($"K-3PS-C {Stage}: the third-person skeleton, the camera, the aim, the recoil and the lasers; the magnified sights' pictures, the eyepieces and the thermal are not in yet.");
     }
 
     // A setting's value given to the code now and at each change.
@@ -55,6 +58,12 @@ public sealed class Plugin : BasePlugin
         Follow(Number("镜头位置", "前后", 0.115f, -0.05f, 1f, "沿镜头前方向移动，单位为米。"), v => CameraPosition.Forward = v);
         Follow(Number("镜头位置", "近裁剪面（米）", 0.01f, 0.005f, 0.03f, "离镜头比这个距离还近的东西不画。游戏在地图里是 0.03 米（藏身处 0.01 米），镜头挂在头上、贴着头盔帽檐，帽檐靠近镜头的一截会被切掉，从切口透出后面的景物。调小可以把更近的东西也画出来。不会比游戏原来的距离更远。"), v => CameraNear.Near = v);
 
+        Follow(SettingsLayout.Bind(Config, "镜头位置", "瞄准时移到瞄准眼", true, "开镜时，镜头的水平位置平滑移到瞄准用的那只眼：右肩时到右眼，换到左肩时到左眼，枪跟着一起过去；胸口抵肩时镜头不动，枪的姿势仍按移到那只眼时摆；退出瞄准时回到上面设的水平位置。"), v => CameraPosition.AimEyeEnabled = v);
+        Follow(Number("镜头位置", "瞄准眼离中线（米）", 0.03f, 0f, 0.06f, "开镜时镜头离头部中线多远：右眼是正值这么远，左眼是负值这么远。"), v => CameraPosition.AimEye = v);
+
+        BindAim();
+        BindSway();
+
         Follow(SettingsLayout.Bind(Config, "人物", "显示头部", false, "画出自己的头。关掉时头只投阴影，画面里看不见。"), v => BodyVisibility.ShowHead = v);
         Follow(SettingsLayout.Bind(Config, "人物", "显示头部装备", true, "画出头盔和帽子。关掉后头部装备不画，但头盔上挂的夜视仪、热成像和它们的支架照常画出（用来对付全封闭头盔挡住视线）。"), v => BodyVisibility.ShowHeadwear = v);
         Follow(SettingsLayout.Bind(Config, "人物", "显示面部装备", false, "画出面罩和头套。关掉后整个面部装备都不画。"), v => BodyVisibility.ShowFaceCover = v);
@@ -71,6 +80,149 @@ public sealed class Plugin : BasePlugin
         Follow(Number("前庭平衡", "扭转补偿", 0.25f, 0f, 1f, "头绕视线歪斜（翻滚）时，镜头反向扭回多少。人眼只能反向扭回头部歪斜的一小部分（约一到三成），所以默认 0.25。0 是完全不管翻滚，1 是歪斜全部扭回。探头的歪斜也按这个比例减小。最终效果再乘上强度。"), v => VestibularView.Torsion = v);
         SettingsLayout.Arrange(Config);
     }
+
+    private void BindAim()
+    {
+        _aimDistance = SettingsLayout.Bind(Config, "瞄准", "前后距离", 0f,
+            new ConfigDescription("瞄准时枪离镜头多远，在原版第一人称的位置上前后移动，单位为米。0 是原版的位置；负值让枪离镜头更近，正值更远。",
+                new AcceptableValueRange<float>(AimDistanceMin, AimDistanceMax)));
+        _aimDistanceFarther = SettingsLayout.Bind(Config, "瞄准", "前后距离调远快捷键", new KeyboardShortcut(KeyCode.Equals),
+            "瞄准时按住，瞄准的前后距离慢慢变大，枪离镜头更远。不瞄准时这个键不起作用（腰射时同样的键调夜视仪挂架）。");
+        _aimDistanceCloser = SettingsLayout.Bind(Config, "瞄准", "前后距离调近快捷键", new KeyboardShortcut(KeyCode.Minus),
+            "瞄准时按住，瞄准的前后距离慢慢变小，枪离镜头更近。不瞄准时这个键不起作用（腰射时同样的键调夜视仪挂架）。");
+        Follow(Number("瞄准", "后坐力力度", 1f, 0f, 2f, "原版后坐力的力度：枪往后顶、枪口上翻、镜头跟着枪口转、镜头自己的那一下，一起按这个数放大或缩小。1 是原版第一人称，0 是都没有。子弹跟着枪口走。"), v => AimArms.RecoilStrength = v);
+        Follow(_aimDistance, v => AimArms.ForwardDistance = v);
+    }
+
+    private const float AimDistanceMin = -0.10f;
+    private const float AimDistanceMax = 0.10f;
+    private const float AimDistanceSpeed = 0.05f;
+    private ConfigEntry<float>? _aimDistance;
+    private ConfigEntry<KeyboardShortcut>? _aimDistanceFarther;
+    private ConfigEntry<KeyboardShortcut>? _aimDistanceCloser;
+
+    internal void AdjustAimDistance()
+    {
+        if (_aimDistance == null || _aimDistanceFarther == null || _aimDistanceCloser == null || !NewCameraSwitch.Enabled)
+            return;
+        // Only while aiming: the same keys set the helmet mount at the hip.
+        // Not in the stance at the chest (its place is set in the settings).
+        bool aiming = NewCameraSwitch.MainPlayer?.ProceduralWeaponAnimation?.IsAiming == true && !ChestStance.Active;
+        float step = 0f;
+        if (aiming && _aimDistanceFarther.Value.IsPressed())
+            step += AimDistanceSpeed * Time.deltaTime;
+        if (aiming && _aimDistanceCloser.Value.IsPressed())
+            step -= AimDistanceSpeed * Time.deltaTime;
+
+        // Setting the config value saves the whole file, so it is written once when the key is let go.
+        if (step != 0f)
+        {
+            AimArms.ForwardDistance = Mathf.Clamp(AimArms.ForwardDistance + step, AimDistanceMin, AimDistanceMax);
+            _aimDistanceHeld = true;
+        }
+        else if (_aimDistanceHeld)
+        {
+            _aimDistanceHeld = false;
+            _aimDistance.Value = AimArms.ForwardDistance;
+        }
+    }
+
+    private bool _aimDistanceHeld;
+
+    // The follow delay and the view's share of the recoil are the code's own (AimArms), with no settings.
+    private void BindSway()
+    {
+        BindSwaySet("瞄准摆动-平时", "平时（不屏息、手臂有体力）", AimArms.Normal, 0.05f, 0.1f, 1f);
+        BindSwaySet("瞄准摆动-屏息", "按住左 Alt 屏息时", AimArms.Holding, 0f, 0f, 0f);
+        BindSwaySet("瞄准摆动-没体力", "手臂没体力时（优先于屏息）", AimArms.Exhausted, 1f, 1f, 1f);
+        BindChestStance();
+    }
+
+    private void BindChestStance()
+    {
+        const string section = "胸口抵肩";
+        ConfigEntry<bool> enabled = SettingsLayout.Bind(Config, section, "启用", true,
+            "按住瞄准键不放时，不把瞄具对到眼前，而是枪托抵在胸口正中、枪放低并向内倾斜，枪管和视线平行，靠激光指示器瞄准（戴夜视仪时的常用姿势）。点一下瞄准键仍是正常开镜（松开时开镜）；按住超过下面的时间就直接进入胸口抵肩，松开就退出瞄准。摆动、呼吸、后坐力和开镜时一样，走路速度不按开镜减慢，鼠标灵敏度和红点、全息开镜时一样，前庭平衡照常起作用（枪按平衡后的镜头摆放）。游戏里瞄准键设成长按瞄准时两者对换：按住是正常开镜（松开退出），点一下进入胸口抵肩并保持，再点一下退出，保持中按住则转为正常开镜，松开回到胸口抵肩。设成双击瞄准时：双击是正常开镜，按住进入胸口抵肩，松开退出（和点击瞄准时一样）。");
+        ConfigEntry<KeyCode> key = SettingsLayout.Bind(Config, section, "瞄准键", KeyCode.Mouse1,
+            "游戏里绑定的瞄准键（默认鼠标右键 Mouse1），用来判断是否还按着。改了游戏里的瞄准键时这里也要改。");
+        ConfigEntry<float> hold = SettingsLayout.Bind(Config, section, "按住多久算按住（秒）", 0.15f,
+            new ConfigDescription("瞄准键按下后，这个时间内松开算点一下（松开时正常开镜），超过这个时间还按着算按住（直接进入胸口抵肩；游戏里设成长按瞄准时反过来）。越短按住时等得越少，但慢一点的点击可能被当成按住。", new AcceptableValueRange<float>(0.1f, 1f)));
+        // The stance places the gun by itself (its own origin), not by a sight: new names, as the old values meant the sight's place.
+        ConfigEntry<float> drop = SettingsLayout.Bind(Config, section, "枪身原点低于视线（米）", 0.1f,
+            new ConfigDescription("胸口抵肩时，枪身原点在视线下方多少（负数是在上方）。只看枪本身，和装了什么瞄具无关。", new AcceptableValueRange<float>(-0.1f, 0.4f)));
+        ConfigEntry<float> side = SettingsLayout.Bind(Config, section, "枪身原点偏右（米）", -0.03f,
+            new ConfigDescription("胸口抵肩时，枪身原点在视线右边多少（负数是往左）。只看枪本身，和装了什么瞄具无关。", new AcceptableValueRange<float>(-0.15f, 0.15f)));
+        ConfigEntry<float> ahead = SettingsLayout.Bind(Config, section, "枪身原点靠前（米）", -0.03f,
+            new ConfigDescription("胸口抵肩时，枪身原点在开镜时的前后位置上再往前多少（负数是往后）。0 是和开镜时一样远：前后位置和开镜一样，按原版对这把枪、这个瞄具的算法算出来。", new AcceptableValueRange<float>(-0.2f, 0.3f)));
+        ConfigEntry<float> cant = SettingsLayout.Bind(Config, section, "倾斜（度）", 60f,
+            new ConfigDescription("胸口抵肩时，枪绕着瞄准线转多少度，正数是枪的上面往左倒（向内），负数往右。", new AcceptableValueRange<float>(-60f, 60f)));
+        ConfigEntry<float> leanCant = SettingsLayout.Bind(Config, section, "探头时额外倾斜（度）", 15f,
+            new ConfigDescription("胸口抵肩时按 Q／E 探头，枪往探头的那一侧倒多少度。姿势本来就往这一侧歪的（默认往左歪，按 Q），在姿势上再多转这么多；歪向另一侧的（按 E），先把姿势本身的角度转回来，再往这一侧转这么多，所以最后枪的上面从竖直往右倒这么多。这是完全探头时的值，探一半就转一半。", new AcceptableValueRange<float>(0f, 45f)));
+        ConfigEntry<float> leanShift = SettingsLayout.Bind(Config, section, "探头时水平移动（米）", 0.05f,
+            new ConfigDescription("胸口抵肩时按 Q／E 探头，枪再往探头的那一侧水平移动多少。这是完全探头时的值，探一半就移一半。0 是不额外移动。", new AcceptableValueRange<float>(0f, 0.2f)));
+        // Two decimals: the slider's value rounded to hundredths of a second.
+        float rounded = Mathf.Round(hold.Value * 100f) / 100f;
+        if (rounded != hold.Value)
+            hold.Value = rounded;
+        hold.SettingChanged += (_, _) =>
+        {
+            float hundredths = Mathf.Round(hold.Value * 100f) / 100f;
+            if (hundredths != hold.Value)
+                hold.Value = hundredths;
+        };
+        void Refresh()
+        {
+            ChestStance.Enabled = enabled.Value;
+            ChestStance.Key = key.Value;
+            ChestStance.HoldSeconds = hold.Value;
+            ChestStance.Drop = drop.Value;
+            ChestStance.Ahead = ahead.Value;
+            ChestStance.Side = side.Value;
+            ChestStance.Cant = cant.Value;
+            ChestStance.LeanCant = leanCant.Value;
+            ChestStance.LeanShift = leanShift.Value;
+        }
+        enabled.SettingChanged += (_, _) => Refresh();
+        key.SettingChanged += (_, _) => Refresh();
+        hold.SettingChanged += (_, _) => Refresh();
+        drop.SettingChanged += (_, _) => Refresh();
+        ahead.SettingChanged += (_, _) => Refresh();
+        side.SettingChanged += (_, _) => Refresh();
+        cant.SettingChanged += (_, _) => Refresh();
+        leanCant.SettingChanged += (_, _) => Refresh();
+        leanShift.SettingChanged += (_, _) => Refresh();
+        Refresh();
+    }
+
+    private void BindSwaySet(string section, string when, AimArms.SwayAmounts target, float sway, float headFollowDefault, float breathDefault)
+    {
+        ConfigEntry<float> swayAmount = BindAmount(section, "摆动", sway,
+            Lang.T(when) + Lang.T("：枪和手臂快的晃动（转视角时的甩动、走路、手上动作等）带来的平移和转动。0 是瞄具钉在眼前不动，1 是游戏原样。"));
+        ConfigEntry<float> headFollow = BindAmount(section, "跟随头部", headFollowDefault,
+            Lang.T(when) + Lang.T("：瞄准方向跟着头的晃动（呼吸、走路颠簸、姿势带来的偏角）走多少，镜头和枪一起跟。0 是只认鼠标方向（探头的歪斜照样保留），1 是完全跟着头。"));
+        ConfigEntry<float> breath = BindAmount(section, "呼吸", breathDefault,
+            Lang.T(when) + Lang.T("：手臂和枪跟着慢晃（多半是呼吸）转多少。摆动滑条只管快的晃动，这个管更慢的那部分。0 是不跟着转，1 是游戏原样。"));
+        void Refresh()
+        {
+            target.GunMove = swayAmount.Value;
+            target.GunTurn = swayAmount.Value;
+            target.ArmMove = swayAmount.Value;
+            target.ArmTurn = swayAmount.Value;
+            target.HeadFollow = headFollow.Value;
+            target.Breath = breath.Value;
+        }
+
+        swayAmount.SettingChanged += (_, _) => Refresh();
+        headFollow.SettingChanged += (_, _) => Refresh();
+        breath.SettingChanged += (_, _) => Refresh();
+        Refresh();
+    }
+
+    private ConfigEntry<float> BindAmount(string section, string key, float defaultValue, string description)
+    {
+        return SettingsLayout.Bind(Config, section, key, defaultValue,
+            new ConfigDescription(description, new AcceptableValueRange<float>(0f, 1f)));
+    }
 }
 
 // The per-frame part, on an object of BepInEx's own that lives as long as the game.
@@ -80,17 +232,21 @@ public sealed class Host : MonoBehaviour
 
     // Kept: the game holds only the native side of it.
     private static Camera.CameraCallback? _preCull;
+    private static Camera.CameraCallback? _postRender;
 
     public void Start()
     {
         _preCull = (Camera.CameraCallback)new Action<Camera>(NewCameraSwitch.UnityPreCull);
         Camera.onPreCull = Il2CppSystem.Delegate.Combine(_preCull, Camera.onPreCull).Cast<Camera.CameraCallback>();
+        _postRender = (Camera.CameraCallback)new Action<Camera>(NewCameraSwitch.PostRender);
+        Camera.onPostRender = Il2CppSystem.Delegate.Combine(Camera.onPostRender, _postRender).Cast<Camera.CameraCallback>();
     }
 
     public void LateUpdate()
     {
         try
         {
+            Plugin.Instance?.AdjustAimDistance();
             NewCameraSwitch.LateUpdate();
         }
         catch (Exception e)

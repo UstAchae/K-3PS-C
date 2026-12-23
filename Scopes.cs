@@ -11,14 +11,9 @@ internal static class Scopes
     {
         if (animation?.ScopeAimTransforms == null || animation.ScopeAimTransforms.Count == 0)
             return null;
-        try
-        {
-            return animation.CurrentScope;
-        }
-        catch (System.ArgumentOutOfRangeException)
-        {
-            return null;
-        }
+        // (asked by the index first: the game's own throw would come here as a costly wrapped one)
+        int index = animation.AimIndex;
+        return index >= 0 && index < animation.ScopeAimTransforms.Count ? animation.CurrentScope : null;
     }
 
     // As the game's list of sights is made again (the gun taken up, or a part of it changed in a raid): the eye's place along the gun is
@@ -27,8 +22,10 @@ internal static class Scopes
     // metre back from the iron sight.
     internal static void DepthAsFirstPerson(ProceduralWeaponAnimation __instance)
     {
+        GamePatches.Ran[(int)GamePatches.Id.Sights] = true;
+        IronSightAlignment.Invalidate();
         if (__instance == null || __instance.FirstPersonPointOfView || !NewCameraSwitch.Enabled
-            || !ReferenceEquals(Comfort.Common.Singleton<GameWorld>.Instance?.MainPlayer?.ProceduralWeaponAnimation, __instance)
+            || !Il2.Same(NewCameraSwitch.MainPlayer?.ProceduralWeaponAnimation, __instance)
             || __instance.ScopeAimTransforms == null || __instance.ScopeAimTransforms.Count == 0)
             return;
         try
@@ -38,7 +35,7 @@ internal static class Scopes
         }
         catch (System.Exception e)
         {
-            NewCameraPlugin.Log?.LogWarning("The eye's place along the gun not worked out again: " + e.Message);
+            Plugin.Log?.LogWarning("The eye's place along the gun not worked out again: " + e.Message);
         }
     }
 }

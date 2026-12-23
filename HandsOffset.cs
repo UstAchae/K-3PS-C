@@ -73,11 +73,6 @@ public static class HandsOffset
         return _frameMean;
     }
 
-    private static readonly HarmonyLib.AccessTools.FieldRef<ProceduralWeaponAnimation, Vector3>? FieldOfViewOffset =
-        HarmonyLib.AccessTools.Field(typeof(ProceduralWeaponAnimation), "_cameraByFOVOffset") != null
-            ? HarmonyLib.AccessTools.FieldRefAccess<ProceduralWeaponAnimation, Vector3>("_cameraByFOVOffset")
-            : null;
-
     // Where the gun's own origin is at the hip from the game's first-person camera (which stands at the hands'
     // CameraOffset in the frame the weapon hangs from, as KnifeSwing has it), in that camera's axes; on average, the
     // walking sway taken out. The held stance puts it that far from the eye.
@@ -86,7 +81,7 @@ public static class HandsOffset
         Transform? frame = animation.HandsContainer.WeaponRoot != null ? animation.HandsContainer.WeaponRoot.parent : null;
         if (frame == null)
             return _hipMean;
-        Vector3 cameraOffset = animation.HandsContainer.CameraOffset + (FieldOfViewOffset != null ? FieldOfViewOffset(animation) : Vector3.zero);
+        Vector3 cameraOffset = animation.HandsContainer.CameraOffset + animation._cameraByFOVOffset;
         Vector3 now = frame.InverseTransformPoint(gun.position) - cameraOffset;
         _hipMean = Time.frameCount - _hipMeanFrame > 2 ? now : Vector3.Lerp(_hipMean, now, Follow());
         _hipMeanFrame = Time.frameCount;

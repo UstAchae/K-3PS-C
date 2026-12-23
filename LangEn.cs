@@ -180,7 +180,7 @@ internal static partial class Lang
         ["前后距离调近快捷键"] = "Aim distance closer key",
         ["瞄准时按住，瞄准的前后距离慢慢变小，枪离镜头更近。不瞄准时这个键不起作用（腰射时同样的键调夜视仪挂架）。"] = "Hold while aiming to slowly decrease the aim distance (gun closer to the camera). Does nothing when not aiming (then the same key adjusts the night vision mount).",
         ["后坐力力度"] = "Recoil strength",
-        ["原版后坐力的力度：枪往后顶、枪口上翻、镜头跟着枪口转、镜头自己的那一下，一起按这个数放大或缩小。1 是原版第一人称，0 是都没有。子弹跟着枪口走。“后坐力”选 SPTRecoilReworkLegacy 时不起作用（那时按它自己的设置）。"] = "Strength of the vanilla recoil: the gun pushing back, the muzzle climbing, the camera turning with the muzzle and its own kick, all scaled by this. 1 is the game's first person, 0 is none. Bullets follow the muzzle. Does nothing with Recoil set to SPTRecoilReworkLegacy (its own settings apply then).",
+        ["原版后坐力的力度：枪往后顶、枪口上翻、镜头跟着枪口转、镜头自己的那一下，一起按这个数放大或缩小。1 是原版第一人称，0 是都没有。子弹跟着枪口走。"] = "Strength of the vanilla recoil: the gun pushing back, the muzzle climbing, the camera turning with the muzzle and its own kick, all scaled by this. 1 is the game's first person, 0 is none. Bullets follow the muzzle.",
         ["瞄准摆动-平时"] = "Aim sway - normal",
         ["平时（不屏息、手臂有体力）"] = "Normally (not holding breath, arms not tired)",
         ["瞄准摆动-屏息"] = "Aim sway - holding breath",

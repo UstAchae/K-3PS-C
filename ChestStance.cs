@@ -1,6 +1,5 @@
 using EFT;
 using EFT.InputSystem;
-using HarmonyLib;
 using UnityEngine;
 
 namespace EFTNewCamera;
@@ -36,7 +35,7 @@ internal static class ChestStance
     // How far the player leans: -1 full to the left, 1 full to the right.
     private static float LeanShare()
     {
-        float tilt = Comfort.Common.Singleton<GameWorld>.Instance?.MainPlayer?.MovementContext?.SmoothedTilt ?? 0f;
+        float tilt = NewCameraSwitch.MainPlayer?.MovementContext?.SmoothedTilt ?? 0f;
         return Mathf.Clamp(tilt / FullLean, -1f, 1f);
     }
 
@@ -58,17 +57,15 @@ internal static class ChestStance
     private static bool _latched;        // in the stance by a click (aim key set to hold), kept until clicked again
     private static bool _peeking;        // held up to the eye from that stance, back to it on the key's release
 
-    private static readonly AccessTools.FieldRef<InputPreset> CurrentPreset = AccessTools.StaticFieldRefAccess<InputPreset>(AccessTools.Field(typeof(InputManager), "_currentPreset"));
-
     // The game's aim key set to aim while held, not to toggle. Read from the combinations the game works with: the
     // settings' press type is given to copies of the preset's own (InputPreset.UpdateBindings), which keep the default.
     private static EPressType AimType()
     {
-        InputCombination[]? working = CurrentPreset()?._workingKeyCombinations;
+        var working = InputManager._currentPreset?._workingKeyCombinations;
         if (working == null)
             return EPressType.Press;
         for (int i = 0; i < working.Length; i++)
-            if (working[i] is InputKeyCombination key && key.GameKey == EGameKey.Aim)
+            if (working[i]?.TryCast<InputKeyCombination>() is { } key && key.GameKey == EGameKey.Aim)
                 return key.Type;
         return EPressType.Press;
     }
@@ -82,6 +79,7 @@ internal static class ChestStance
     // (the tactical device's mode), would otherwise be the game's Ctrl+aim, the next sight.
     internal static bool TranslatePrefix(ref ECommand command, ref InputNode.ETranslateResult __result)
     {
+        GamePatches.Ran[(int)GamePatches.Id.Command] = true;
         // Not this mod's to touch while it is not applied (switched off, the free camera): a press held back here is then
         // never let go (Update is not run), and the game's own sight change, Alt or Ctrl with the aim key, stayed blocked.
         if (!NewCameraSwitch.Applied)
@@ -107,7 +105,7 @@ internal static class ChestStance
             return true;   // the double click's aim, the game's own
         // From the hip a click aims and a hold takes the stance; aimed, a click ends the aim and a hold turns it into the
         // stance.
-        if (Comfort.Common.Singleton<GameWorld>.Instance?.MainPlayer?.HandsController is not Player.FirearmController firearm)
+        if (NewCameraSwitch.MainPlayer is not { } player || AimArms.Firearm(player) is not { } firearm)
             return true;
         _fromAim = firearm.IsAiming;
         _pendingHolds = _latched || AimType() == EPressType.Continuous;
@@ -129,8 +127,9 @@ internal static class ChestStance
     internal static void Update(Player player)
     {
         var hands = player.HandsController;
+        Player.FirearmController? gun = AimArms.Firearm(player);
         // Aim key set to a double click: a press of it watched for a hold (the game gives none for it).
-        if (On && !_pending && !Active && Input.GetKeyDown(Key) && hands is Player.FirearmController && AimType() == EPressType.DoubleClick)
+        if (On && !_pending && !Active && Input.GetKeyDown(Key) && gun != null && AimType() == EPressType.DoubleClick)
         {
             _fromAim = hands.IsAiming;
             _pendingHolds = false;
@@ -139,7 +138,7 @@ internal static class ChestStance
         }
         if (_pending)
         {
-            if (hands is not Player.FirearmController firearm || hands.IsAiming != _fromAim)
+            if (gun is not { } firearm || firearm.IsAiming != _fromAim)
                 _pending = false;              // the aim changed under it (a move of the body, a weapon switch)
             else if (!Input.GetKey(Key) && _pendingHolds)
             {
@@ -170,8 +169,7 @@ internal static class ChestStance
                 {
                     _held = Active = false;
                     _peeking = _easingBack = true;
-                    float buff = 0f;
-                    try { buff = Traverse.Create(firearm).Field("_buffInfo").Field("AimMovementSpeed").GetValue<float>(); } catch { }
+                    float buff = firearm._buffInfo?.AimMovementSpeed ?? 0f;
                     player.MovementContext?.SetAimingSlowdown(true, 0.33f + buff);
                 }
                 else
@@ -225,14 +223,13 @@ internal static class ChestStance
             bool was = Active;
             Active = false;
             _leftTime = Time.time;
-            if (was && aiming && hands is Player.FirearmController letGo)
+            if (was && aiming && gun is { } letGo)
             {
                 if (_heldFromAim)
                 {
                     // Taken from the aim: back to it, the gun easing up to the eye, the aim's slowdown on again.
                     _easingBack = true;
-                    float buff = 0f;
-                    try { buff = Traverse.Create(letGo).Field("_buffInfo").Field("AimMovementSpeed").GetValue<float>(); } catch { }
+                    float buff = letGo._buffInfo?.AimMovementSpeed ?? 0f;
                     player.MovementContext?.SetAimingSlowdown(true, 0.33f + buff);
                 }
                 else
@@ -240,7 +237,7 @@ internal static class ChestStance
             }
             return;
         }
-        if (!aiming && _latched && hands is Player.FirearmController walled && walled.AimingInterruptedByOverlap)
+        if (!aiming && _latched && gun is { } walled && walled.AimingInterruptedByOverlap)
         {
             // The gun against a wall: the game lets the aim go and takes it again once clear (FirearmController's
             // overlap); the stance is kept for that, and taken back with the aim, not left as the aim.
@@ -269,7 +266,7 @@ internal static class ChestStance
             // Ended by a move of the body (a step up, a vault) while the key is still held: the stance waits, and the aim
             // is taken again once the move lets it (tried now and then, not every frame).
             Active = false;
-            if (_held && hands is Player.FirearmController again && Time.time - _retryTime > RetrySeconds)
+            if (_held && gun is { } again && Time.time - _retryTime > RetrySeconds)
             {
                 _retryTime = Time.time;
                 again.ToggleAim();
@@ -317,21 +314,21 @@ internal static class ChestStance
     // The mouse's turn rate: in the stance as through a red dot or a holographic sight, whatever is aimed through (a
     // magnified sight's slower one is for looking through it): the gun's own aim sensitivity, which every collimator in
     // the game shares (0.65), times the player's aiming sensitivity, as the game works it out (UpdateSensitivity).
-    private static readonly AccessTools.FieldRef<Player, System.Func<float>> GetAimingSensitivity = AccessTools.FieldRefAccess<Player, System.Func<float>>("GetAimingSensitivity");
-
     internal static void RotationPostfix(Player __instance, ref float __result)
     {
-        if (!Active || !__instance.IsYourPlayer || __instance.HandsController is not Player.FirearmController { IsAiming: true } firearm)
+        GamePatches.Ran[(int)GamePatches.Id.MouseRate] = true;
+        if (!Active || !__instance.IsYourPlayer || AimArms.Firearm(__instance) is not { IsAiming: true } firearm)
             return;
-        System.Func<float>? aiming = GetAimingSensitivity(__instance);
+        var aiming = __instance.GetAimingSensitivity;
         if (aiming == null || firearm.Item?.Template == null)
             return;
-        __result = Mathf.Lerp(__result, firearm.Item.Template.AimSensitivity * aiming(), Weight);
+        __result = Mathf.Lerp(__result, firearm.Item.Template.AimSensitivity * aiming.Invoke(), Weight);
     }
 
     // The game's aim slowdown, not put on while in the stance.
     internal static bool SlowdownPrefix(MovementContext __instance, bool __0)
     {
-        return !(__0 && Active && __instance == Comfort.Common.Singleton<GameWorld>.Instance?.MainPlayer?.MovementContext);
+        GamePatches.Ran[(int)GamePatches.Id.Slowdown] = true;
+        return !(__0 && Active && Il2.Same(NewCameraSwitch.MainPlayer?.MovementContext, __instance));
     }
 }

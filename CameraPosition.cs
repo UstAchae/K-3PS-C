@@ -11,7 +11,7 @@ internal static class CameraPosition
     // Aimed, the camera goes over to the eye the gun is shouldered for: the right one, or the left one with the gun on
     // the left shoulder (the game's left stance), the gun with it (AimArms places it from the camera). At the chest
     // (ChestStance) the camera stays, and only the gun is placed as from that eye (PoseAcross).
-    internal static bool AimEyeEnabled;   // (with the aim, in the next step: the gun does not follow the camera yet)
+    internal static bool AimEyeEnabled = true;
     internal static float AimEye = 0.03f;            // the eye from the head's middle (m)
     internal static float Vertical;
     internal static float Forward;
@@ -43,7 +43,7 @@ internal static class CameraPosition
     {
         bool aimed = AimEyeEnabled && player.HandsController != null && player.HandsController.IsAiming;
         _aimed = Ease(_aimed, aimed);
-        _viewAiming = aimed;
+        _viewAiming = aimed && !ChestStance.Active;
         _viewAimed = Ease(_viewAimed, _viewAiming);
         bool left = false;
         try { left = player.MovementContext?.LeftStanceController?.LeftStance == true; } catch { }

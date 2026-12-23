@@ -105,7 +105,7 @@ internal static class VestibularView
 
         // Not aimed (the stock at the chest aside: the gun is placed on the balanced view), as in 1.1.1: aimed, the view goes
         // with the head as steadied for the aim.
-        bool free = !(player.HandsController != null && player.HandsController.IsAiming)
+        bool free = (!(player.HandsController != null && player.HandsController.IsAiming) || ChestStance.Active)
             && !movement.IsInMountedState
             && !movement.IsStationaryWeaponInHands
             && Il2.Same(movement.RotationAction, MovementContext.DefaultRotationFunction)

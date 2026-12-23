@@ -333,6 +333,9 @@ internal static partial class AimArms
         _hasObserved = true;
     }
 
+    private static PhysicalBase? _staminaOf;
+    private static Physical? _stamina;
+
     private static void UpdateBreathState(Player player)
     {
         bool holding = false;
@@ -342,6 +345,13 @@ internal static partial class AimArms
             if (player.Physical != null)
             {
                 holding = player.Physical.HoldingBreath;
+                if (!Il2.Same(_staminaOf, player.Physical))
+                {
+                    _staminaOf = player.Physical;
+                    _stamina = _staminaOf.TryCast<Physical>();
+                }
+                if (_stamina != null)
+                    AimStamina.ApplyAimDrain(_stamina);
                 tired = player.Physical.HandsStamina != null && player.Physical.HandsStamina.Exhausted;
             }
         }
@@ -501,7 +511,7 @@ internal static partial class AimArms
         bool aiming = player.HandsController != null && player.HandsController.IsAiming;
         // The stock at the chest leaves the head free, as at the hip: the view goes with the head and the balance, and the gun is
         // placed on that view (AlignToCameraCore), so nothing changes as the stance is let go.
-        float target = aiming && _smoothedHead.sqrMagnitude <= 0.01f ? 1f : 0f;
+        float target = aiming && !ChestStance.Active && _smoothedHead.sqrMagnitude <= 0.01f ? 1f : 0f;
         _headLock = Mathf.MoveTowards(_headLock, target, Time.deltaTime / (target > _headLock ? HeadLockSeconds : LeaveSeconds));
     }
 
@@ -600,7 +610,7 @@ internal static partial class AimArms
         return LookTurn(player.MovementContext, yaw, down);
     }
 
-    // This mod let go of the player: the head's state as at the start. (AimArms' own, with the aim, is not in this line yet.)
+    // This mod let go of the player: the head's state as at the start. (Called from AimArms.Release.)
     internal static void ReleaseHead()
     {
         _smoothedHead = Vector3.zero;

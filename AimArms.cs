@@ -1,9 +1,8 @@
 using System.Collections.Generic;
-using System.Reflection;
-using System.Reflection.Emit;
 using Comfort.Common;
 using EFT;
 using EFT.Animations;
+using EFT.Animations.Recoil;
 using EFT.InventoryLogic;
 using EFT.Settings;
 using HarmonyLib;
@@ -103,14 +102,11 @@ internal static partial class AimArms
     private static Vector3 _carryPivot;
     private static Quaternion _carryTurn = Quaternion.identity;
     private static int _opticFrame = -1;
-    private static readonly AccessTools.FieldRef<ProceduralWeaponAnimation, float> LineOfSightAngle =
-        AccessTools.FieldRefAccess<ProceduralWeaponAnimation, float>("_currentLineOfSightDeltaAngle");
     // The game's own (first-person) recoil, as a whole: the gun's slide back (the hands' position recoil) and flip (the
     // hands' turn recoil, about the recoil pivot), the view's chase of the sight and its turn after the gun
     // (FollowGun), and the view's own kick (CameraRecoil). 1 is the game's first person in all of them (F12 后坐力力度).
     internal static float RecoilStrength = 1f;
-    // With Recoil Rework working, the recoil is the game's and its, as it is without this mod: no strength of ours on it.
-    private static float Strength => RecoilMode.ReworkWorking ? 1f : RecoilStrength;
+    private static float Strength => RecoilStrength;
     private static int _shotFrame = -1;
     private static Vector3? _shotFireport;
 
@@ -127,10 +123,8 @@ internal static partial class AimArms
     // (2.4 times at 144 fps). They step as many times as the game's own physics ticks, as in 1.1.1.
     internal static void EveryFramePrefix(ProceduralWeaponAnimation __instance, ref float deltaTime, ref int nFixedFrames)
     {
-        if (!NewCameraSwitch.Enabled || nFixedFrames < 0 || Time.deltaTime <= 0f)
-            return;
-        Player? player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player == null || !ReferenceEquals(player.ProceduralWeaponAnimation, __instance))
+        GamePatches.Ran[(int)GamePatches.Id.Effectors] = true;
+        if (!NewCameraSwitch.Enabled || nFixedFrames < 0 || Time.deltaTime <= 0f || !Il2.Same(NewCameraSwitch.MainPlayer?.ProceduralWeaponAnimation, __instance))
             return;
         _recoilStepFor = __instance.Shootingg?.CurrentRecoilEffect;
         _recoilSteps = nFixedFrames;
@@ -140,25 +134,37 @@ internal static partial class AimArms
         CalibratedSight.EveryFrame(__instance);
     }
 
-    private static object? _recoilStepFor;
+    private static IRecoilShotEffect? _recoilStepFor;
     private static int _recoilSteps;
     private static float _recoilStepTime;
     private static bool _steppingRecoil;
 
     // NewRecoilShotEffect / OldRecoilShotEffect.FixedUpdate: the one step the frame's springs give the recoil is
-    // taken as the game's own steps of that frame (none on a frame without a physics tick).
-    internal static bool RecoilStepPrefix(object __instance)
+    // taken as the game's own steps of that frame (none on a frame without a physics tick). EFT 1.3.5 steps its recoil
+    // so by itself (CalculateRecoil still takes no account of the time), and it is EveryFramePrefix that would undo it.
+    internal static bool NewRecoilStepPrefix(EFT.Animations.NewRecoil.NewRecoilShotEffect __instance)
     {
-        if (_steppingRecoil || _recoilStepFor == null || !ReferenceEquals(__instance, _recoilStepFor))
+        GamePatches.Ran[(int)GamePatches.Id.RecoilStep] = true;
+        return StepRecoil(__instance.Pointer);
+    }
+
+    internal static bool OldRecoilStepPrefix(OldRecoilShotEffect __instance)
+    {
+        GamePatches.Ran[(int)GamePatches.Id.RecoilStepOld] = true;
+        return StepRecoil(__instance.Pointer);
+    }
+
+    private static bool StepRecoil(System.IntPtr effect)
+    {
+        IRecoilShotEffect? ours = _recoilStepFor;
+        if (_steppingRecoil || ours == null || ours.Pointer != effect)
             return true;
         _recoilStepFor = null;
-        if (__instance is not EFT.Animations.Recoil.IRecoilShotEffect effect)
-            return true;
         _steppingRecoil = true;
         try
         {
             for (int i = 0; i < _recoilSteps; i++)
-                effect.FixedUpdate(_recoilStepTime);
+                ours.FixedUpdate(_recoilStepTime);
         }
         finally
         {
@@ -172,11 +178,11 @@ internal static partial class AimArms
     // (into the hands' springs, which the third-person one then steps on).
     internal static void BreatheAsFirstPerson(ProceduralWeaponAnimation pwa, float deltaTime, int nFixedFrames)
     {
+        GamePatches.Ran[(int)GamePatches.Id.Strategy] = true;
         if (!NewCameraSwitch.Enabled || !NewCameraSwitch.FirstPersonSkeleton || nFixedFrames <= 0 || pwa.HandsContainer?.WeaponRootAnim == null
             || !pwa.enabled || Mathf.Approximately(deltaTime, 0f))
             return;
-        Player? player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player == null || !player.IsYourPlayer || !ReferenceEquals(player.ProceduralWeaponAnimation, pwa))
+        if (!Il2.Same(NewCameraSwitch.MainPlayer?.ProceduralWeaponAnimation, pwa))
             return;
         float step = deltaTime / nFixedFrames;
         for (int i = 0; i < nFixedFrames; i++)
@@ -194,9 +200,27 @@ internal static partial class AimArms
         player.MovementContext?.PlayerAnimator?.SetAiming(false);
     }
 
+    // The gun in the player's hands, or null; the game object told apart from the last one by its address, so the kind is
+    // asked once per thing taken in hand.
+    private static Player.AbstractHandsController? _hands;   // kept, so that its address stays its own
+    private static Player.FirearmController? _firearm;
+
+    internal static Player.FirearmController? Firearm(Player player)
+    {
+        Player.AbstractHandsController? hands = player.HandsController;
+        if (hands == null)
+            return null;
+        if (!Il2.Same(_hands, hands))
+        {
+            _hands = hands;
+            _firearm = hands.TryCast<Player.FirearmController>();
+        }
+        return _firearm;
+    }
+
     // Another mod's stance held as an aim (HandsOffset.SetHeld), from the hip.
     internal static bool HeldStance(Player player) =>
-        HandsOffset.HeldAsked && player.HandsController is Player.FirearmController && !player.HandsController.IsAiming
+        HandsOffset.HeldAsked && Firearm(player) != null && !player.HandsController.IsAiming
         && !(player.MovementContext != null && player.MovementContext.IsInMountedState);
 
     internal static void AlignToCamera(Player player, Vector3 cameraPosition, Quaternion cameraRotation)
@@ -325,7 +349,7 @@ internal static partial class AimArms
                 target = steadyPosition + delay * (placed - bodyPosition) - sightPosition;
                 turn = delay * turn;
             }
-            else if (!aiming && FollowDelay > 0f && player.HandsController is Player.FirearmController && bones.Weapon_Root_Anim != null)
+            else if (!aiming && FollowDelay > 0f && Firearm(player) != null && bones.Weapon_Root_Anim != null)
             {
                 Quaternion delay = _lagLook * Quaternion.Inverse(_smoothLook);
                 if (Settled(delay))
@@ -343,7 +367,7 @@ internal static partial class AimArms
 
         // From the hip too the gun flips with a shot, mounted or not (the game's third person leaves that out; its first
         // person has it, about the mount's centre when mounted).
-        bool hipRecoil = player.HandsController is Player.FirearmController && RecoilMoves(player.ProceduralWeaponAnimation);
+        bool hipRecoil = Firearm(player) != null && RecoilMoves(player.ProceduralWeaponAnimation);
         if (!aiming && !hipRecoil && !_blendAiming && _offset.sqrMagnitude < 0.00000001f && Settled(_turn) && Settled(turn) && _blend >= 1f && !HandsOffset.Pending)
         {
             _hasCarry = false;
@@ -369,7 +393,7 @@ internal static partial class AimArms
             // As it was drawn last frame, against that frame's camera: last frame's carry applied to this frame's bones
             // would put it off by however far the body moved in between, turned by the carry's turn (the stance's cant),
             // and the gun would start the blend with a jump while walking.
-            bool drawnLast = gunPart != null && ReferenceEquals(gunPart, _drawnPart) && _drawnFrame == Time.frameCount - 1;
+            bool drawnLast = gunPart != null && Il2.Same(gunPart, _drawnPart) && _drawnFrame == Time.frameCount - 1;
             _seenFrom = drawnLast
                 ? _drawnSeen
                 : gunPart != null
@@ -396,14 +420,14 @@ internal static partial class AimArms
             // The gun turns, as seen, along the same curve: from how it lay in view when the blend began to how it lies
             // once there. The game's own aim-in turns it in steps (the first-person animation turns it fast and stops
             // halfway), which would otherwise show as the gun halting mid-way.
-            if (gunPart != null && ReferenceEquals(gunPart, _viewTurnPart))
+            if (gunPart != null && Il2.Same(gunPart, _viewTurnPart))
             {
                 Quaternion there = Quaternion.Inverse(cameraRotation) * (turn * gunPart.rotation);
                 _turn = cameraRotation * Quaternion.Slerp(_viewTurnFrom, there, t) * Quaternion.Inverse(gunPart.rotation);
             }
             else
                 _turn = Quaternion.Slerp(_turnFrom, turn, t);
-            if (_blendSeen && gunPart != null && ReferenceEquals(gunPart, _viewTurnPart))
+            if (_blendSeen && gunPart != null && Il2.Same(gunPart, _viewTurnPart))
             {
                 // The part where it is seen along the line, the gun turned about the part itself all the while (the
                 // pivot the stance had): the hip's pivot, the camera, would swing the still-turned gun about as it came.
@@ -426,7 +450,7 @@ internal static partial class AimArms
         Vector3 displacement = _offset;
         Quaternion carryTurn = _turn;
         Vector3 pivot = seenPivot ?? sightPoint ?? (bones.Weapon_Root_Anim != null ? bones.Weapon_Root_Anim.position : Vector3.zero);
-        if (player.HandsController is Player.FirearmController)
+        if (Firearm(player) != null)
         {
             displacement -= SlideBackCut(player.ProceduralWeaponAnimation, bones.Weapon_Root_Anim);
             Recoil(player.ProceduralWeaponAnimation, bones.Weapon_Root_Anim, pivot, ref displacement, ref carryTurn);
@@ -489,7 +513,8 @@ internal static partial class AimArms
             return;
         weapon.SetPositionAndRotation(weaponPosition, weaponRotation);
         _shotFrame = Time.frameCount;
-        _shotFireport = player.HandsController is Player.FirearmController firearm && firearm.CurrentFireport?.Original != null
+        AimReport.Placed(player, weapon, weaponPosition, cameraPosition, cameraRotation, gameAiming && !stance && _blend >= 1f && !_mounted);
+        _shotFireport = Firearm(player) is { } firearm && firearm.CurrentFireport?.Original != null
             ? firearm.CurrentFireport.Original.position
             : (Vector3?)null;
     }
@@ -503,8 +528,7 @@ internal static partial class AimArms
 
     private static bool IsMainFirearmsAnimator(FirearmsAnimator animator)
     {
-        return Singleton<GameWorld>.Instance?.MainPlayer?.HandsController is Player.FirearmController firearm
-            && ReferenceEquals(firearm.FirearmsAnimator, animator);
+        return NewCameraSwitch.MainPlayer is { } player && Il2.Same(Firearm(player)?.FirearmsAnimator, animator);
     }
 
     // A switch of the fire mode, not the mode set again as it was (other mods set it too): each call taken as a switch would keep the
@@ -514,9 +538,10 @@ internal static partial class AimArms
 
     internal static void FireModePostfix(FirearmsAnimator __instance, Weapon.EFireMode __0, bool skipAnimation)
     {
+        GamePatches.Ran[(int)GamePatches.Id.FireMode] = true;
         if (!NewCameraSwitch.Enabled || !IsMainFirearmsAnimator(__instance))
             return;
-        bool switched = ReferenceEquals(_fireModeOf, __instance) && _fireMode != (int)__0;
+        bool switched = Il2.Same(_fireModeOf, __instance) && _fireMode != (int)__0;
         _fireModeOf = __instance;
         _fireMode = (int)__0;
         if (switched && !skipAnimation)
@@ -527,13 +552,15 @@ internal static partial class AimArms
     // gun in hand for every frame.
     internal static void BoltShotPostfix(Player.FirearmController __instance)
     {
-        if (NewCameraSwitch.Enabled && __instance.Item is Weapon { BoltAction: true }
-            && ReferenceEquals(Singleton<GameWorld>.Instance?.MainPlayer?.HandsController, __instance))
+        GamePatches.Ran[(int)GamePatches.Id.Shot] = true;
+        if (NewCameraSwitch.Enabled && Il2.Same(NewCameraSwitch.MainPlayer?.HandsController, __instance)
+            && __instance.Item?.TryCast<Weapon>() is { BoltAction: true })
             StartHandAction(BoltMinSeconds);
     }
 
     internal static void FireModeCheckPostfix(FirearmsAnimator __instance)
     {
+        GamePatches.Ran[(int)GamePatches.Id.FireModeCheck] = true;
         if (NewCameraSwitch.Enabled && IsMainFirearmsAnimator(__instance))
             StartHandAction(FireModeMinSeconds);
     }
@@ -549,7 +576,7 @@ internal static partial class AimArms
         bool idle = true;
         try
         {
-            FirearmsAnimator? animator = (player.HandsController as Player.FirearmController)?.FirearmsAnimator;
+            FirearmsAnimator? animator = Firearm(player)?.FirearmsAnimator;
             if (animator != null)
                 idle = animator.IsIdling() && !animator.Animator.IsInTransition(FirearmsAnimator.HANDS_LAYER_INDEX);
         }
@@ -562,12 +589,12 @@ internal static partial class AimArms
 
     internal static void AdjustShotPrefix(Player.FirearmController __instance, ref Vector3 position, ref Vector3 direction)
     {
+        GamePatches.Ran[(int)GamePatches.Id.ShotVectors] = true;
         if (!NewCameraSwitch.Enabled)
             return;
         if (!_hasCarry || Time.frameCount - _shotFrame > 2)
             return;
-        Player? player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player == null || !ReferenceEquals(player.HandsController, __instance))
+        if (!Il2.Same(NewCameraSwitch.MainPlayer?.HandsController, __instance))
             return;
         if (_shotFireport.HasValue && (__instance.CurrentFireport?.Original?.position - _shotFireport.Value)?.sqrMagnitude < 0.000001f)
             return;
@@ -677,7 +704,7 @@ internal static partial class AimArms
     // Aimed, the game's first-person camera turns after the gun's flip (AddHandRecoilRotateToCamera): toward it at a
     // speed that grows through a burst (CameraToWeaponAngleStep, within CameraToWeaponAngleSpeedRange, the gun's own),
     // held while the recoil is steady, and let go after the shots or off the aim. Ours does the same, by the strength,
-    // after the view is placed. Recoil Rework stops the game's own; with it working, nor does ours.
+    // after the view is placed.
     private static Quaternion _follow = Quaternion.identity;
     private static Quaternion _followTarget = Quaternion.identity;
     private static float _followSpeed;
@@ -697,8 +724,8 @@ internal static partial class AimArms
     {
         ProceduralWeaponAnimation? animation = player.ProceduralWeaponAnimation;
         RotationRecoilProcessBase? hands = animation?.Shootingg?.CurrentRecoilEffect?.HandRotationRecoilEffect;
-        if (animation == null || hands == null || RecoilMode.ReworkWorking || Strength <= 0f
-            || !(player.HandsController is Player.FirearmController))
+        if (animation == null || hands == null || Strength <= 0f
+            || Firearm(player) == null)
         {
             _follow = _followTarget = Quaternion.identity;
             _followSpeed = 0f;
@@ -710,7 +737,7 @@ internal static partial class AimArms
         MovementContext? movement = player.MovementContext;
         bool aimed = player.HandsController.IsAiming && !ChestStance.Active
             && movement != null && !movement.IsInMountedState && !movement.IsStationaryWeaponInHands;
-        bool auto = hands is NewRotationRecoilProcess { AutoFireOn: true };
+        bool auto = hands.TryCast<NewRotationRecoilProcess>() is { AutoFireOn: true };
         Vector3 current = hands.Current * Strength;
         Vector2 range = animation.CameraToWeaponAngleSpeedRange;
         float step = animation.CameraToWeaponAngleStep * Time.deltaTime;
@@ -824,7 +851,7 @@ internal static partial class AimArms
         Transform? weapon = bones?.Weapon_Root_Anim;
         ProceduralWeaponAnimation? animation = player.ProceduralWeaponAnimation;
         if (movement == null || !movement.IsInMountedState || bones == null || head == null || weapon == null
-            || animation?.HandsContainer == null || player.HandsController is not Player.FirearmController firearm)
+            || animation?.HandsContainer == null || Firearm(player) is not { } firearm)
         {
             _hasMountYaw = false;
             return;
@@ -874,8 +901,8 @@ internal static partial class AimArms
         if (_smoothedHead.sqrMagnitude < 0.0001f)
             return;
 
-        Player? player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player != null && ReferenceEquals(player.PlayerBones, bones))
+        Player? player = NewCameraSwitch.MainPlayer;
+        if (player != null)
             ApplyLook(player, bones, _smoothedHead);
     }
 
@@ -885,7 +912,7 @@ internal static partial class AimArms
     {
         ProceduralWeaponAnimation? animation = player.ProceduralWeaponAnimation;
         float strength = Strength;
-        if (animation?.Shootingg?.CurrentRecoilEffect == null || strength <= 0f || !(player.HandsController is Player.FirearmController))
+        if (animation?.Shootingg?.CurrentRecoilEffect == null || strength <= 0f || Firearm(player) == null)
             return cameraRotation;
 
         Vector3 recoil = animation.Shootingg.CurrentRecoilEffect.GetCameraRotationRecoil();
@@ -1048,7 +1075,7 @@ internal static partial class AimArms
         float meanSeconds = Time.time - _meanStart < AimInSeconds ? AimInMeanSeconds : MeanSeconds;
         // Leaning is a change of pose, not sway: while the lean changes, and a little after, the means and centres
         // catch up at once, so the gun follows the lean instead of drifting there over a second or more.
-        float tilt = Singleton<GameWorld>.Instance?.MainPlayer?.MovementContext?.SmoothedTilt ?? 0f;
+        float tilt = NewCameraSwitch.MainPlayer?.MovementContext?.SmoothedTilt ?? 0f;
         if (!sightChanged && Mathf.Abs(tilt - _leanTilt) > 0.001f)
             _leanCatchUntil = Time.time + LeanCatchSeconds;
         _leanTilt = tilt;
@@ -1144,7 +1171,7 @@ internal static partial class AimArms
         {
             // The physical marker axis already contains the iron-sight slope.
             // Applying the native cached slope again would calibrate it twice.
-            if (!ironAligned) zeroing = LineOfSightAngle(animation);
+            if (!ironAligned) zeroing = animation._currentLineOfSightDeltaAngle;
         }
         catch
         {
@@ -1197,6 +1224,10 @@ internal static partial class AimArms
         rotation = _smoothLook * steadyTurn;
     }
 
+    // The point aimed through and the line it looks along, as the gun lies now (AimReport).
+    internal static void SightLine(ProceduralWeaponAnimation animation, Transform bone, out Vector3 position, out Vector3 forward) =>
+        ResolveIronSight(animation, bone, out position, out forward);
+
     private static bool ResolveIronSight(ProceduralWeaponAnimation animation, Transform bone, out Vector3 position, out Vector3 forward)
     {
         if (CalibratedSight.TryResolve(animation, bone, out position, out forward))
@@ -1222,7 +1253,7 @@ internal static partial class AimArms
             return float.NaN;
         float shift = hands.Weapon.localPosition.y;
         float depth = Mathf.Min(plane.Depth, far - shift);
-        if (!ReferenceEquals(animation._currentAimingPlane, _loggedGamePlane) || !ReferenceEquals(animation._farPlane, _loggedGameFar))
+        if (animation._currentAimingPlane?.Pointer != _loggedGamePlane?.Pointer || animation._farPlane?.Pointer != _loggedGameFar?.Pointer)
         {
             _loggedGamePlane = animation._currentAimingPlane;
             _loggedGameFar = animation._farPlane;
@@ -1230,7 +1261,7 @@ internal static partial class AimArms
             float gameDepth = game == null ? float.NaN
                 : animation._farPlane != null ? Mathf.Min(game.Depth, animation._farPlane.Depth - shift) : game.Depth;
             if (game != null && Mathf.Abs(gameDepth - depth) > 0.001f)
-                NewCameraPlugin.Log?.LogInfo($"Eye along the gun {(depth + shift) * 1000f:F0} mm (aim plane {plane.Name}), the game's for this sight as it is set {(gameDepth + shift) * 1000f:F0} mm ({game.Name})");
+                Plugin.Log?.LogInfo($"Eye along the gun {(depth + shift) * 1000f:F0} mm (aim plane {plane.Name}), the game's for this sight as it is set {(gameDepth + shift) * 1000f:F0} mm ({game.Name})");
         }
         return depth + shift;
     }
@@ -1313,7 +1344,10 @@ internal static partial class AimArms
         _freeLookReturning = false;
         _pitchUnderLook = false;
         _headLock = 0f;
-        BodySkins.Restore();
+        ReleaseHead();
+        _hands = null;
+        _firearm = null;
+        _drawnPart = null;
         if (!_suppress)
             return;
 
@@ -1327,23 +1361,23 @@ internal static partial class AimArms
     {
         try
         {
-            if (player.Physical is Physical physical)
+            if (player.Physical?.TryCast<Physical>() is { } physical)
                 physical.Aim(physical._aimMass);
             player.ProceduralWeaponAnimation?.OnAimOrPoseChanged(true);
         }
         catch (System.Exception e)
         {
-            NewCameraPlugin.Log?.LogWarning("Giving the aim back to the game failed: " + e.Message);
+            Plugin.Log?.LogWarning("Giving the aim back to the game failed: " + e.Message);
         }
     }
 
     internal static void SetAimingPrefix(PlayerAnimator __instance, ref bool isAiming)
     {
+        GamePatches.Ran[(int)GamePatches.Id.SetAiming] = true;
         if (!_suppress || !isAiming || !NewCameraSwitch.Enabled)
             return;
 
-        Player? player = Comfort.Common.Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player != null && player.IsYourPlayer && ReferenceEquals(player.MovementContext?.PlayerAnimator, __instance))
+        if (Il2.Same(NewCameraSwitch.MainPlayer?.MovementContext?.PlayerAnimator, __instance))
             isAiming = false;
     }
 }

@@ -4,7 +4,9 @@ using System.Linq;
 using System.Reflection;
 using EFT;
 using EFT.Animations;
+using EFT.CameraControl;
 using EFT.Hideout;
+using EFT.InputSystem;
 using EFT.InventoryLogic;
 using HarmonyLib;
 using RenderStackStructure.Core;
@@ -18,7 +20,8 @@ namespace EFTNewCamera;
 internal static class GamePatches
 {
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
-    internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon, Count }
+    internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
+        SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -56,8 +59,32 @@ internal static class GamePatches
             .SelectMany(t => t.GetMethods(AccessTools.all | BindingFlags.DeclaredOnly))
             .Where(m => m.ReturnType == typeof(Item) && m.GetParameters() is { Length: 2 } p && p[0].ParameterType == typeof(Item) && p[1].ParameterType == typeof(Item)).ToList();
         Patch(harmony, Id.HeldWeapon, held.Count == 1 ? held[0] : null, "SlotView's held-weapon choice", false, postfix: Hook(typeof(HideoutGear), nameof(HideoutGear.HeldPostfix)));
+        // The aim.
+        Patch(harmony, Id.SetAiming, typeof(PlayerAnimator), "SetAiming", new[] { typeof(bool) }, true, prefix: Hook(typeof(AimArms), nameof(AimArms.SetAimingPrefix)));
+        Patch(harmony, Id.Sights, typeof(ProceduralWeaponAnimation), "FindAimTransforms", Type.EmptyTypes, true, postfix: Hook(typeof(Scopes), nameof(Scopes.DepthAsFirstPerson)));
+        Patch(harmony, Id.Fov, typeof(CameraManagerRs), "SetFov", new[] { typeof(float), typeof(float), typeof(bool) }, false, prefix: Hook(typeof(AimFieldOfView), nameof(AimFieldOfView.SetFovPrefix)));
+        Patch(harmony, Id.FireMode, typeof(FirearmsAnimator), "SetFireMode", null, false, postfix: Hook(typeof(AimArms), nameof(AimArms.FireModePostfix)));
+        Patch(harmony, Id.FireModeCheck, typeof(FirearmsAnimator), "TriggerFiremodeCheck", Type.EmptyTypes, false, postfix: Hook(typeof(AimArms), nameof(AimArms.FireModeCheckPostfix)));
+        Patch(harmony, Id.Shot, typeof(Player.FirearmController), "InitiateShot", null, false, postfix: Hook(typeof(AimArms), nameof(AimArms.BoltShotPostfix)));
+        Patch(harmony, Id.ShotVectors, typeof(Player.FirearmController), "AdjustShotVectors", null, false, prefix: Hook(typeof(AimArms), nameof(AimArms.AdjustShotPrefix)));
+        Patch(harmony, Id.AimDrain, typeof(Physical), "Aim", new[] { typeof(float) }, false, prefix: Hook(typeof(AimStamina), nameof(AimStamina.AimPrefix)));
+        Patch(harmony, Id.HoldBreath, typeof(Physical), "HoldBreath", new[] { typeof(bool) }, false, postfix: Hook(typeof(AimStamina), nameof(AimStamina.HoldBreathPostfix)));
+        Patch(harmony, Id.Command, typeof(FirearmHandsInputTranslator), "TranslateCommand", new[] { typeof(ECommand) }, true, prefix: Hook(typeof(GamePatches), nameof(CommandPrefix)));
+        Patch(harmony, Id.MouseRate, typeof(Player), "GetRotationMultiplier", Type.EmptyTypes, true, postfix: Hook(typeof(ChestStance), nameof(ChestStance.RotationPostfix)));
+        Patch(harmony, Id.Slowdown, typeof(MovementContext), "SetAimingSlowdown", null, false, prefix: Hook(typeof(ChestStance), nameof(ChestStance.SlowdownPrefix)));
+        // The sway and the recoil.
+        Patch(harmony, Id.Effectors, typeof(ProceduralWeaponAnimation), "ProcessEffectors", null, true, prefix: Hook(typeof(AimArms), nameof(AimArms.EveryFramePrefix)));
+        Patch(harmony, Id.Strategy, typeof(ThirdPersonStrategy), "ProcessEffectors", null, true, prefix: Hook(typeof(AimArms), nameof(AimArms.BreatheAsFirstPerson)));
+        Patch(harmony, Id.RecoilStep, typeof(EFT.Animations.NewRecoil.NewRecoilShotEffect), "FixedUpdate", null, false, prefix: Hook(typeof(AimArms), nameof(AimArms.NewRecoilStepPrefix)));
+        Patch(harmony, Id.RecoilStepOld, typeof(OldRecoilShotEffect), "FixedUpdate", null, false, prefix: Hook(typeof(AimArms), nameof(AimArms.OldRecoilStepPrefix)));
+        // The lasers on the player.
+        Patch(harmony, Id.Laser, typeof(LaserBeam), "LateUpdate", Type.EmptyTypes, false, prefix: Hook(typeof(LaserReplay), nameof(LaserReplay.LateUpdatePrefix)));
         Plugin.Log?.LogInfo($"{Patched.Count(p => p != null)} of {Patched.Length} game methods patched.");
     }
+
+    // The gun's commands, before the game takes them: the aim key's (ChestStance), then the range keys (CalibratedSight).
+    private static bool CommandPrefix(ref ECommand command, ref InputNode.ETranslateResult __result) =>
+        ChestStance.TranslatePrefix(ref command, ref __result) && CalibratedSight.TranslatePrefix(command, ref __result);
 
     private static HarmonyMethod Hook(Type owner, string name, int priority = -1) => new(AccessTools.Method(owner, name)) { priority = priority };
 

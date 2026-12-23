@@ -1,4 +1,3 @@
-using Comfort.Common;
 using EFT;
 using UnityEngine;
 
@@ -13,8 +12,8 @@ internal static class AimStamina
 
     internal static bool AimPrefix(Physical __instance, float mass)
     {
-        Player? player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player == null || !ReferenceEquals(player.Physical, __instance))
+        GamePatches.Ran[(int)GamePatches.Id.AimDrain] = true;
+        if (!Il2.Same(NewCameraSwitch.MainPlayer?.Physical, __instance))
             return true;
         if (!NewCameraSwitch.Enabled)
         {
@@ -30,8 +29,8 @@ internal static class AimStamina
 
     internal static void HoldBreathPostfix(Physical __instance)
     {
-        Player? player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player == null || !ReferenceEquals(player.Physical, __instance) || !NewCameraSwitch.Enabled)
+        GamePatches.Ran[(int)GamePatches.Id.HoldBreath] = true;
+        if (!NewCameraSwitch.Enabled || !Il2.Same(NewCameraSwitch.MainPlayer?.Physical, __instance))
             return;
         ApplyAimDrain(__instance);
     }
@@ -43,7 +42,7 @@ internal static class AimStamina
 
     private static void SetAimDrain(Physical physical, bool active)
     {
-        if (!ReferenceEquals(_drainOwner, physical))
+        if (!Il2.Same(_drainOwner, physical))
         {
             _drainOwner = physical;
             _aimDrain = false;

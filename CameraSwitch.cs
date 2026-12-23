@@ -119,13 +119,16 @@ internal static class NewCameraSwitch
             player!.PointOfView = EPointOfView.ThirdPerson;
         if (!_applied)
         {
+            AimFieldOfView.Reset();
             VestibularView.Reset();
             _appliedAt = Time.time;
             Plugin.Log?.LogInfo($"Third-person skeleton on: player {player!.GetIl2CppType().Name}, view was {view}, now {player.PointOfView}; camera {(GameCamera is Camera c ? c.name : "none")}.");
         }
         ChooseSkeleton(player!);
         CameraNear.Apply();
+        ChestStance.Update(player!);
         CameraPosition.UpdateAimEye(player!);
+        AimArms.Apply(player!);
         BodySkins.EnsureBody(player!);
         HideoutCinemachine.Update(player!);
         HideoutGear.Update(player!);
@@ -168,10 +171,11 @@ internal static class NewCameraSwitch
     {
         CameraPosition.ResetAimEye();
         CameraNear.Release();
-        AimArms.ReleaseHead();
+        AimArms.Release(player);
         BodyVisibility.Restore();
         HideoutGear.Release(player);
         HideoutCinemachine.Release();
+        ChestStance.Release();
         _skeletonOf = null;
         PoseHead = null;
         if (player == null || Enabled)
@@ -179,6 +183,7 @@ internal static class NewCameraSwitch
         // Switched off: the game's own view back at once, not at the next aim or pose change.
         if (player.PointOfView != EPointOfView.FirstPerson)
             player.PointOfView = EPointOfView.FirstPerson;
+        AimArms.GiveBackAim(player);
     }
 
     private static int _mainPlacedFrame = -1;
@@ -196,6 +201,12 @@ internal static class NewCameraSwitch
     // is not. Whichever comes first places the camera; the other finds it placed.
     internal static void UnityPreCull(Camera camera) => PreCull(camera, false);
 
+    internal static void PostRender(Camera camera)
+    {
+        if (_poseFrame == Time.frameCount && Il2.Same(camera, GameCamera))
+            AimReport.Drawn();
+    }
+
     private static void PreCull(Camera camera, bool stack)
     {
         try
@@ -205,6 +216,16 @@ internal static class NewCameraSwitch
         catch (Exception e)
         {
             Il2.Once($"Placing the camera failed (said once): {e}");
+        }
+        try
+        {
+            // The lasers held back for the gun to be placed: run now, whether or not it was.
+            if (camera != null && Il2.Same(camera, GameCamera))
+                LaserReplay.Run();
+        }
+        catch (Exception e)
+        {
+            Il2.Once($"The lasers failed (said once): {e}");
         }
     }
 
@@ -235,6 +256,7 @@ internal static class NewCameraSwitch
         _mainPlacedFrame = frame;
 
         AimArms.UnliftHead(head);
+        AimArms.FollowMountedGun(player);
         Quaternion headRotation = head.rotation;
         Vector3 headPosition = head.position;
         _poseRotation = CameraDirection.Resolve(headRotation);
@@ -243,8 +265,28 @@ internal static class NewCameraSwitch
         // 2.0.1: another mod turning the eyes (EyeTurn): the eye's place from the head as before, the view turned
         _poseRotation = EyeTurn.Apply(_poseRotation);
         AimArms.ObserveHead(player, _posePosition, _poseRotation);
+        // The stock at the chest: the view balanced first, and the gun placed on the view as it is seen. So too another
+        // mod's stance held as an aim (HandsOffset.SetHeld).
+        bool balancedFirst = ChestStance.Active || AimArms.HeldStance(player);
         _headTurn = Quaternion.identity;
-        Balance(player, headPosition);
+        if (balancedFirst)
+            Balance(player, headPosition);
+        AimArms.AlignToCamera(player, _posePosition, _poseRotation);
+        if (AimArms.TrackMountedSight(player))
+        {
+            headRotation = head.rotation;
+            headPosition = head.position;
+            _poseRotation = CameraDirection.Resolve(headRotation);
+            _posePosition = CameraPosition.Resolve(headPosition, _poseRotation);
+            PoseFromHead = CameraPosition.Offset(_poseRotation);
+            _headTurn = Quaternion.identity;
+        }
+        if (!balancedFirst)
+            Balance(player, headPosition);
+        // The recoil on the view, in the order the game's first-person camera takes it: its turn after the gun's flip
+        // (aimed), then the camera recoil.
+        _poseRotation = AimArms.FollowGun(player, _poseRotation);
+        _poseRotation = AimArms.CameraRecoil(player, _poseRotation);
         PoseHead = head;
         head.rotation = _headTurn * headRotation;
         AimArms.LiftHead(head);

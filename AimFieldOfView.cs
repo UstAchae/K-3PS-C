@@ -1,90 +1,38 @@
-using System.Collections.Generic;
-using System.Reflection;
-using System.Reflection.Emit;
 using Comfort.Common;
-using EFT;
-using EFT.Animations;
 using EFT.CameraControl;
 using EFT.Settings;
-using HarmonyLib;
+using UnityEngine;
 
 namespace EFTNewCamera;
 
-// The game narrows the view while aiming: game FOV - CameraManager.AimDeltaFov for iron sights and
-// CameraManager.OpticsFov for optics. Both are constants, compiled into each caller as plain numbers,
-// so the numbers are swapped where the aim FOV is worked out instead of undoing the result in SetFov.
+// The game narrows the view while aiming: the game's field of view less 15 degrees for iron sights and red dots, 35 for a
+// magnified sight. In the third-person view it asks for that only as the free look is let go of while aiming (Player.Look;
+// ProceduralWeaponAnimation asks in first person alone, read from 1.3.5's machine code). Asked for our player, the set
+// field of view is given instead. (2.x changed the two numbers in the callers, which native code does not allow.)
 internal static class AimFieldOfView
 {
-    private static bool _installed;
+    private const float IronLess = 15f, Optic = 35f;
 
-    internal static void Install()
-    {
-        if (_installed)
-            return;
-
-        Harmony harmony = new Harmony(NewCameraPlugin.PluginGuid + ".fov");
-        HarmonyMethod transpiler = new HarmonyMethod(typeof(AimFieldOfView), nameof(KeepGameFov));
-        PatchIfFound(harmony, AccessTools.Method(typeof(ProceduralWeaponAnimation), nameof(ProceduralWeaponAnimation.OnAimOrPoseChanged)), transpiler);
-        PatchIfFound(harmony, AccessTools.Method(typeof(ProceduralWeaponAnimation), nameof(ProceduralWeaponAnimation.OnFovChange)), transpiler);
-        // Third person only reaches this one: letting go of free look while aiming.
-        PatchIfFound(harmony, AccessTools.Method(typeof(Player), nameof(Player.Look)), transpiler);
-        _installed = true;
-    }
+    // The field of view set in the game's options, or NaN when they are not there.
+    private static float Set() => Singleton<SettingsManager>.Instantiated
+        ? Singleton<SettingsManager>.Instance.Game.Settings.FieldOfView.Value
+        : float.NaN;
 
     // Called once when the new camera takes over, in case a first-person aim or sprint FOV is still on.
     internal static void Reset()
     {
-        if (!Singleton<SettingsManager>.Instantiated || CameraManager.Instance == null)
+        float set = Set();
+        if (!float.IsNaN(set) && CameraManager.Exist)
+            CameraManager.Instance?.SetFov(set, 0.3f, true);
+    }
+
+    internal static void SetFovPrefix(ref float __0)
+    {
+        GamePatches.Ran[(int)GamePatches.Id.Fov] = true;
+        if (!NewCameraSwitch.Enabled || !NewCameraSwitch.Applied || NewCameraSwitch.MainPlayer?.HandsController is not { IsAiming: true })
             return;
-
-        CameraManager.Instance.SetFov(Singleton<SettingsManager>.Instance.Game.Settings.FieldOfView.Value, 0.3f);
-    }
-
-    private static void PatchIfFound(Harmony harmony, MethodInfo? target, HarmonyMethod transpiler)
-    {
-        if (target != null)
-            harmony.Patch(target, transpiler: transpiler);
-    }
-
-    private static float IronSightDelta(float delta)
-    {
-        return NewCameraSwitch.Enabled ? 0f : delta;
-    }
-
-    private static float OpticFov(float fov)
-    {
-        if (!NewCameraSwitch.Enabled || !Singleton<SettingsManager>.Instantiated)
-            return fov;
-
-        return Singleton<SettingsManager>.Instance.Game.Settings.FieldOfView.Value;
-    }
-
-    // Only the numbers between the IsOptic check and the SetFov call are touched. Player.Look has
-    // other 15s that have nothing to do with the view.
-    private static IEnumerable<CodeInstruction> KeepGameFov(IEnumerable<CodeInstruction> instructions)
-    {
-        MethodInfo isOptic = AccessTools.PropertyGetter(typeof(ProceduralWeaponAnimation.SightNBone), nameof(ProceduralWeaponAnimation.SightNBone.IsOptic));
-        MethodInfo setFov = AccessTools.Method(typeof(CameraManager), nameof(CameraManager.SetFov));
-        MethodInfo delta = AccessTools.Method(typeof(AimFieldOfView), nameof(IronSightDelta));
-        MethodInfo optic = AccessTools.Method(typeof(AimFieldOfView), nameof(OpticFov));
-        List<CodeInstruction> list = new List<CodeInstruction>(instructions);
-        bool armed = false;
-        for (int i = 0; i < list.Count; i++)
-        {
-            CodeInstruction instruction = list[i];
-            if (instruction.Calls(isOptic))
-                armed = true;
-            else if (instruction.Calls(setFov))
-                armed = false;
-            else if (armed && instruction.opcode == OpCodes.Ldc_R4 && instruction.operand is float value)
-            {
-                if (value == CameraManager.AimDeltaFov && i + 1 < list.Count && list[i + 1].opcode == OpCodes.Sub)
-                    list.Insert(++i, new CodeInstruction(OpCodes.Call, delta));
-                else if (value == CameraManager.OpticsFov)
-                    list.Insert(++i, new CodeInstruction(OpCodes.Call, optic));
-            }
-        }
-
-        return list;
+        float set = Set();
+        if (Mathf.Abs(__0 - (set - IronLess)) < 0.01f || Mathf.Abs(__0 - Optic) < 0.01f)
+            __0 = set;
     }
 }
