@@ -223,8 +223,8 @@ internal static class OpticPicture
             return;
         }
         AimArms.CarryOptic(_camera);
-        OpticElevation.Apply(_camera);
         OpticSight? sight = _manager?.CurrentOpticSight;
+        OpticElevation.Apply(_camera, sight, _manager?._crosshairOpticController is { IsEnabled: true });
         OpticInfinity.Place(sight, _camera, _manager!._isScreenMode, eye);
         SightReport.Picture(sight, _camera, _manager);
     }

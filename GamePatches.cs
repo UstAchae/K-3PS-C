@@ -32,7 +32,7 @@ internal static class GamePatches
     {
         Harmony harmony = new Harmony(Plugin.PluginGuid);
         // The camera, before anything of the frame is worked out from it.
-        Patch(harmony, Id.PreCull, typeof(RenderStack), "OnCameraPreCull", new[] { typeof(Camera) }, true, prefix: Hook(typeof(NewCameraSwitch), nameof(NewCameraSwitch.RenderStackPreCull)));
+        Patch(harmony, Id.PreCull, typeof(RenderStack), "OnCameraPreCull", new[] { typeof(Camera) }, true, prefix: Hook(typeof(NewCameraSwitch), nameof(NewCameraSwitch.RenderStackPreCull)), postfix: Hook(typeof(OpticElevation), nameof(OpticElevation.AfterPreCull)));
         // The body and the head.
         Patch(harmony, Id.VisualPass, typeof(Player), "VisualPass", Type.EmptyTypes, true, postfix: Hook(typeof(AimArms), nameof(AimArms.VisualPassPostfix), Priority.Last));
         // (Player.MovementUpdate, which only calls this one, is built into its caller.)

@@ -14,11 +14,13 @@ namespace EFTNewCamera;
 // Russian scopes, the mark over the picture, by the turret's real click.
 //
 // How it is done on 1.3.5 (read from its machine code): RenderStack resets the sight camera's projection at every pre-cull
-// and works everything of the frame out from it, so a matrix written over it is lost. The camera's lens shift is part of
-// what the reset gives, and is used instead: an off-axis view, nothing turned. The mark is drawn by the same camera, with
-// the projection asked for as it is drawn (CrosshairFeatureRenderer.Render; under the thermal sights
-// CrosshairEffect.SetAdjustableProjectionMatrices), so it would go along: for that moment it is given its own.
-// (No mark is drawn in the lens itself any more; 2.x's LegacyReticle has nothing to do here.)
+// (so what was set before is lost, the camera's lens shift too: 3.0.0-dev.5) and works everything of the frame out from it
+// at the pre-render. So the shift is written in between, right after RenderStack's pre-cull: an off-axis view, nothing turned.
+//
+// The mark is one of two. A picture on the lens (the Razor, the PSO-1): drawn over the main frame with the lens, it stays by
+// itself as the scene moves, and is moved by moving the picture (LegacyReticle). Or a model of its own before the sight's
+// camera: drawn with the projection asked for at that moment (CrosshairFeatureRenderer.Render; under the thermal sights
+// CrosshairEffect.SetAdjustableProjectionMatrices), it would go along, and is given its own then.
 internal static class OpticElevation
 {
     // Explicit B list, plus C/D as requested. Unconfirmed optics and A remain native.
@@ -96,9 +98,7 @@ internal static class OpticElevation
     private static float _repeatAt;
     private static int _heldFrame = -1, _smoothFrame = -1;
 
-    private static Camera? _camera;      // the one shifted
-    private static bool _ownPhysical;
-    private static float _direction;     // of the lens shift against the projection's, found out once
+    private static bool _markIsModel;
     private static float _picture, _mark;   // what is added to the projection's m12: the picture's, and the mark's when drawn
     private static Setting? _shown;
 
@@ -226,11 +226,12 @@ internal static class OpticElevation
             Il2.Once($"Elevation keys left to the game: {(scope.ScopePrefabCache != null ? scope.ScopePrefabCache.name : "sight")} ({mod.Item.TemplateId}), scope {mod.SelectedScope}, optic {scope.IsOptic}.");
     }
 
-    // The frame's shift laid on the sight's camera, before it is culled.
-    internal static void Apply(Camera camera)
+    // The frame's shift, before the sight's camera is culled.
+    internal static void Apply(Camera camera, OpticSight? sight, bool markIsModel)
     {
         Setting? setting = Target();
         _shown = setting;
+        _markIsModel = markIsModel;
         _picture = _mark = 0f;
         float shift = 0f;
         if (setting != null)
@@ -244,49 +245,26 @@ internal static class OpticElevation
             }
             shift = Mathf.Tan(setting.Shown / 1000f) / Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * 0.5f);
         }
-        if (setting is { MovesMark: true })
-        {
-            _mark = shift;
-            shift = 0f;
-        }
-        else
-        {
+        bool movesMark = setting is { MovesMark: true };
+        if (!movesMark)
             _picture = shift;
-            _mark = -shift;
-        }
-        if (_camera != null && !Il2.Same(_camera, camera))
-            Release();
-        if (_camera == null)
-        {
-            if (shift == 0f)
-                return;
-            Take(camera);
-        }
-        camera.lensShift = new Vector2(0f, shift * 0.5f * _direction);
+        if (markIsModel)
+            _mark = movesMark ? shift : -shift;
+        if (movesMark && !markIsModel)
+            LegacyReticle.Apply(sight, shift);
+        else
+            LegacyReticle.Release();
     }
 
-    // The lens shift counts only on a "physical" camera; its field of view stays the game's.
-    private static void Take(Camera camera)
+    // RenderStack's pre-cull is over: the projection it reset is moved, and the frame is worked out from that.
+    internal static void AfterPreCull(Camera __0)
     {
-        _camera = camera;
-        float view = camera.fieldOfView;
-        _ownPhysical = !camera.usePhysicalProperties;
-        if (_ownPhysical)
-        {
-            camera.usePhysicalProperties = true;
-            camera.gateFit = Camera.GateFitMode.Vertical;
-            camera.fieldOfView = view;
-        }
-        if (_direction != 0f)
+        if (_picture == 0f || __0 == null || !OpticPicture.IsCamera(__0))
             return;
-        camera.lensShift = Vector2.zero;
-        camera.ResetProjectionMatrix();
-        Matrix4x4 plain = camera.projectionMatrix;
-        camera.lensShift = new Vector2(0f, 0.1f);
-        camera.ResetProjectionMatrix();
-        float moved = camera.projectionMatrix.m12 - plain.m12;
-        _direction = moved < 0f ? -1f : 1f;
-        Plugin.Log?.LogInfo($"Elevation by the lens shift: a tenth of it moves the projection by {moved:0.000} (0.2 wanted); field of view {view:0.00} kept as {camera.fieldOfView:0.00}, scale {plain.m11:0.00} ({1f / Mathf.Tan(view * Mathf.Deg2Rad * 0.5f):0.00} wanted).");
+        __0.ResetProjectionMatrix();   // (never added twice)
+        Matrix4x4 moved = __0.projectionMatrix;
+        moved.m12 += _picture;
+        __0.projectionMatrix = moved;
     }
 
     // The mark as it is drawn: the projection it asks the camera for, without the picture's shift (or with its own).
@@ -300,30 +278,36 @@ internal static class OpticElevation
     {
         GamePatches.Ran[(int)GamePatches.Id.Mark] = true;
         __state = default;
+        if (_shown == null || __instance._context?.Camera is not { } camera || !OpticPicture.IsCamera(camera))
+            return;
+        Say(camera, _shown);
         if (_mark != 0f)
-            Lend(__instance._context?.Camera, ref __state);
+            Lend(camera, ref __state);
     }
 
     internal static void ThermalMarkPrefix(ImageEffectContext __0, out Kept __state)
     {
         GamePatches.Ran[(int)GamePatches.Id.ThermalMark] = true;
         __state = default;
-        if (_mark != 0f)
-            Lend(__0?.Camera, ref __state);
+        if (_mark != 0f && __0?.Camera is { } camera && OpticPicture.IsCamera(camera))
+            Lend(camera, ref __state);
     }
 
-    private static void Lend(Camera? camera, ref Kept kept)
+    // What the frame is really drawn with, once for each sight, at its first setting that stands.
+    private static void Say(Camera camera, Setting setting)
     {
-        if (camera == null || !OpticPicture.IsCamera(camera))
+        if (setting.Said || setting.Shown == 0f || setting.Shown != setting.Wanted)
             return;
+        setting.Said = true;
+        Plugin.Log?.LogInfo($"Elevation of {setting.Name}: {setting.Shown:0.000} mrad set, {setting.Step:0.0000} a click; the picture is drawn {camera.nonJitteredProjectionMatrix.m12:0.0000} off the middle, {camera.projectionMatrix.m12:0.0000} with the jitter ({_picture:0.0000} wanted); "
+            + $"the mark is {(_markIsModel ? $"a model, moved by {_mark:0.0000} against it" : $"a picture on the lens, {LegacyReticle.State}")}.");
+    }
+
+    private static void Lend(Camera camera, ref Kept kept)
+    {
         kept.Projection = camera.projectionMatrix;
         kept.Steady = camera.nonJitteredProjectionMatrix;
         kept.Camera = camera;
-        if (_shown is { Said: false } setting && setting.Shown == setting.Wanted)
-        {
-            setting.Said = true;
-            Plugin.Log?.LogInfo($"Elevation of {setting.Name}: {setting.Shown:0.000} mrad set, {setting.Step:0.0000} a click; the picture is drawn {kept.Steady.m12:0.0000} off the middle ({_picture:0.0000} wanted), the mark {kept.Steady.m12 + _mark:0.0000}.");
-        }
         Matrix4x4 own = kept.Projection;
         own.m12 += _mark;
         Matrix4x4 steady = kept.Steady;
@@ -340,21 +324,10 @@ internal static class OpticElevation
         __state.Camera.nonJitteredProjectionMatrix = __state.Steady;
     }
 
-    // The sight's camera as the game had it.
     internal static void Release()
     {
         _picture = _mark = 0f;
         _shown = null;
-        if (_camera != null)
-        {
-            _camera.lensShift = Vector2.zero;
-            if (_ownPhysical)
-            {
-                float view = _camera.fieldOfView;
-                _camera.usePhysicalProperties = false;
-                _camera.fieldOfView = view;
-            }
-        }
-        _camera = null;
+        LegacyReticle.Release();
     }
 }
