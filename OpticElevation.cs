@@ -13,14 +13,15 @@ namespace EFTNewCamera;
 // The elevation of the magnified sights by PageUp and PageDown (2.x): the picture moves behind the mark, or, on the old
 // Russian scopes, the mark over the picture, by the turret's real click.
 //
-// How it is done on 1.3.5 (read from its machine code): RenderStack resets the sight camera's projection at every pre-cull
-// (so what was set before is lost, the camera's lens shift too: 3.0.0-dev.5) and works everything of the frame out from it
-// at the pre-render. So the shift is written in between, right after RenderStack's pre-cull: an off-axis view, nothing turned.
+// How it is done on 1.3.5: the sight's camera is turned up or down by the setting (4 mrad at most) as the game sets it on the
+// gun (OpticCameraUpdaterRs.SyncTransform), before anything is worked out from it. A shift of its projection, as in 2.x, does
+// not do here: RenderStack resets it every frame, and written after that (3.0.0-dev.6) it is not what the game's own culling
+// had reckoned with, so things in the sight went and came.
 //
-// The mark is one of two. A picture on the lens (the Razor, the PSO-1): drawn over the main frame with the lens, it stays by
-// itself as the scene moves, and is moved by moving the picture (LegacyReticle). Or a model of its own before the sight's
-// camera: drawn with the projection asked for at that moment (CrosshairFeatureRenderer.Render; under the thermal sights
-// CrosshairEffect.SetAdjustableProjectionMatrices), it would go along, and is given its own then.
+// The mark is one of two. A picture on the lens (the Razor, the PSO-1), drawn over the main frame: it stays by itself as the
+// scene moves, and is moved by moving the picture (LegacyReticle). Or a model fixed before the sight's camera: it stays too, as
+// it turns with it, and is moved by the projection it asks for as it is drawn (CrosshairFeatureRenderer.Render; under the
+// thermal sights CrosshairEffect.SetAdjustableProjectionMatrices).
 internal static class OpticElevation
 {
     // Explicit B list, plus C/D as requested. Unconfirmed optics and A remain native.
@@ -99,7 +100,9 @@ internal static class OpticElevation
     private static int _heldFrame = -1, _smoothFrame = -1;
 
     private static bool _markIsModel;
-    private static float _picture, _mark;   // what is added to the projection's m12: the picture's, and the mark's when drawn
+    private static float _turn;          // of the sight's camera, degrees down, for the next time the game sets it on the gun
+    private static float _turned;        // as it stands now
+    private static float _mark;          // the mark's own shift, when it is a model: added to the projection's m12 as it is drawn
     private static Setting? _shown;
 
     // The range keys taken from the game before it changes the sight's own zeroing.
@@ -226,48 +229,61 @@ internal static class OpticElevation
             Il2.Once($"Elevation keys left to the game: {(scope.ScopePrefabCache != null ? scope.ScopePrefabCache.name : "sight")} ({mod.Item.TemplateId}), scope {mod.SelectedScope}, optic {scope.IsOptic}.");
     }
 
-    // The frame's shift, before the sight's camera is culled.
+    // The setting worked out for the frame; the mark is moved with it, and the camera turned as it is next set on the gun.
     internal static void Apply(Camera camera, OpticSight? sight, bool markIsModel)
     {
         Setting? setting = Target();
         _shown = setting;
         _markIsModel = markIsModel;
-        _picture = _mark = 0f;
-        float shift = 0f;
-        if (setting != null)
+        _turn = _mark = 0f;
+        if (setting == null)
         {
-            if (_smoothFrame != Time.frameCount)
-            {
-                _smoothFrame = Time.frameCount;
-                setting.Shown = Mathf.Lerp(setting.Shown, setting.Wanted, 1f - Mathf.Exp(-Time.unscaledDeltaTime / SmoothSeconds));
-                if (Mathf.Abs(setting.Shown - setting.Wanted) < 0.00001f)
-                    setting.Shown = setting.Wanted;
-            }
-            shift = Mathf.Tan(setting.Shown / 1000f) / Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * 0.5f);
-        }
-        bool movesMark = setting is { MovesMark: true };
-        if (!movesMark)
-            _picture = shift;
-        if (markIsModel)
-            _mark = movesMark ? shift : -shift;
-        if (movesMark && !markIsModel)
-            LegacyReticle.Apply(sight, shift);
-        else
             LegacyReticle.Release();
-    }
-
-    // RenderStack's pre-cull is over: the projection it reset is moved, and the frame is worked out from that.
-    internal static void AfterPreCull(Camera __0)
-    {
-        if (_picture == 0f || __0 == null || !OpticPicture.IsCamera(__0))
             return;
-        __0.ResetProjectionMatrix();   // (never added twice)
-        Matrix4x4 moved = __0.projectionMatrix;
-        moved.m12 += _picture;
-        __0.projectionMatrix = moved;
+        }
+        if (_smoothFrame != Time.frameCount)
+        {
+            _smoothFrame = Time.frameCount;
+            setting.Shown = Mathf.Lerp(setting.Shown, setting.Wanted, 1f - Mathf.Exp(-Time.unscaledDeltaTime / SmoothSeconds));
+            if (Mathf.Abs(setting.Shown - setting.Wanted) < 0.00001f)
+                setting.Shown = setting.Wanted;
+        }
+        if (!setting.MovesMark)
+        {
+            // (PageDown, a negative setting: the scene goes up, so the camera down.)
+            _turn = -setting.Shown / 1000f * Mathf.Rad2Deg;
+            LegacyReticle.Release();
+            return;
+        }
+        float shift = Mathf.Tan(setting.Shown / 1000f) / Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * 0.5f);
+        if (markIsModel)
+        {
+            _mark = shift;
+            LegacyReticle.Release();
+        }
+        else
+            LegacyReticle.Apply(sight, shift);
     }
 
-    // The mark as it is drawn: the projection it asks the camera for, without the picture's shift (or with its own).
+    // The game has just set the sight's camera on the gun (anew each time, so the turn never adds up).
+    internal static void SyncPostfix(OpticCameraUpdaterRs __instance)
+    {
+        GamePatches.Ran[(int)GamePatches.Id.OpticSync] = true;
+        _turned = _turn;
+        if (_turn == 0f)
+            return;
+        Transform camera = __instance.transform;
+        camera.rotation *= Quaternion.Euler(_turn, 0f, 0f);
+    }
+
+    // The sight's own axis, which the mark is on: the camera's without the turn.
+    internal static Vector3 Axis(Camera camera)
+    {
+        Transform at = camera.transform;
+        return _turned == 0f ? at.forward : at.rotation * Quaternion.Euler(-_turned, 0f, 0f) * Vector3.forward;
+    }
+
+    // The mark as it is drawn: the projection it asks the camera for, with its own shift.
     internal struct Kept
     {
         internal Camera? Camera;
@@ -299,8 +315,8 @@ internal static class OpticElevation
         if (setting.Said || setting.Shown == 0f || setting.Shown != setting.Wanted)
             return;
         setting.Said = true;
-        Plugin.Log?.LogInfo($"Elevation of {setting.Name}: {setting.Shown:0.000} mrad set, {setting.Step:0.0000} a click; the picture is drawn {camera.nonJitteredProjectionMatrix.m12:0.0000} off the middle, {camera.projectionMatrix.m12:0.0000} with the jitter ({_picture:0.0000} wanted); "
-            + $"the mark is {(_markIsModel ? $"a model, moved by {_mark:0.0000} against it" : $"a picture on the lens, {LegacyReticle.State}")}.");
+        Plugin.Log?.LogInfo($"Elevation of {setting.Name}: {setting.Shown:0.000} mrad set, {setting.Step:0.0000} a click; the sight's camera stands turned by {Vector3.Angle(Axis(camera), camera.transform.forward) * Mathf.Deg2Rad * 1000f:0.000} mrad, its projection {camera.nonJitteredProjectionMatrix.m12:0.0000} off the middle; "
+            + $"the mark is {(_markIsModel ? $"a model, moved by {_mark:0.0000}" : $"a picture on the lens, {LegacyReticle.State}")}.");
     }
 
     private static void Lend(Camera camera, ref Kept kept)
@@ -326,7 +342,7 @@ internal static class OpticElevation
 
     internal static void Release()
     {
-        _picture = _mark = 0f;
+        _turn = _mark = 0f;
         _shown = null;
         LegacyReticle.Release();
     }

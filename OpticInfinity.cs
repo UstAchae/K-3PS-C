@@ -40,7 +40,7 @@ internal static class OpticInfinity
             return;
         }
         _own = material.GetVector(DirectionId);
-        Vector4 direction = OpticInfinityMath.Direction(lens.localToWorldMatrix, _own, material.GetVector(ShiftsId).x, eye, optic.transform.forward, share);
+        Vector4 direction = OpticInfinityMath.Direction(lens.localToWorldMatrix, _own, material.GetVector(ShiftsId).x, eye, OpticElevation.Axis(optic), share);
         Set(lens, direction);
         _on = lens;
     }

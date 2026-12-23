@@ -23,7 +23,7 @@ internal static class GamePatches
 {
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
-        SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, Count }
+        SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, OpticSync, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -32,7 +32,7 @@ internal static class GamePatches
     {
         Harmony harmony = new Harmony(Plugin.PluginGuid);
         // The camera, before anything of the frame is worked out from it.
-        Patch(harmony, Id.PreCull, typeof(RenderStack), "OnCameraPreCull", new[] { typeof(Camera) }, true, prefix: Hook(typeof(NewCameraSwitch), nameof(NewCameraSwitch.RenderStackPreCull)), postfix: Hook(typeof(OpticElevation), nameof(OpticElevation.AfterPreCull)));
+        Patch(harmony, Id.PreCull, typeof(RenderStack), "OnCameraPreCull", new[] { typeof(Camera) }, true, prefix: Hook(typeof(NewCameraSwitch), nameof(NewCameraSwitch.RenderStackPreCull)));
         // The body and the head.
         Patch(harmony, Id.VisualPass, typeof(Player), "VisualPass", Type.EmptyTypes, true, postfix: Hook(typeof(AimArms), nameof(AimArms.VisualPassPostfix), Priority.Last));
         // (Player.MovementUpdate, which only calls this one, is built into its caller.)
@@ -78,6 +78,7 @@ internal static class GamePatches
         Patch(harmony, Id.Optics, typeof(ProceduralWeaponAnimation), "UpdateOptics", new[] { typeof(bool) }, true, prefix: Hook(typeof(OpticPicture), nameof(OpticPicture.UpdateOpticsPrefix)), finalizer: Hook(typeof(OpticPicture), nameof(OpticPicture.UpdateOpticsFinalizer)));
         Patch(harmony, Id.OpticRefresh, typeof(CameraManagerRs), "RefreshCurrentOpticSight", Type.EmptyTypes, true, prefix: Hook(typeof(OpticPicture), nameof(OpticPicture.RefreshPrefix)), finalizer: Hook(typeof(OpticPicture), nameof(OpticPicture.RefreshFinalizer)));
         Patch(harmony, Id.AimChanged, typeof(ProceduralWeaponAnimation), "OnAimOrPoseChanged", new[] { typeof(bool) }, true, postfix: Hook(typeof(OpticPicture), nameof(OpticPicture.AimChangedPostfix)));
+        Patch(harmony, Id.OpticSync, typeof(OpticCameraUpdaterRs), "SyncTransform", Type.EmptyTypes, false, postfix: Hook(typeof(OpticElevation), nameof(OpticElevation.SyncPostfix)));
         // The mark in them, as it is drawn.
         Patch(harmony, Id.Mark, typeof(CrosshairFeatureRenderer), "Render", Type.EmptyTypes, false, prefix: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkPrefix)), finalizer: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkFinalizer)));
         Patch(harmony, Id.ThermalMark, typeof(CrosshairEffect), "SetAdjustableProjectionMatrices", null, false, prefix: Hook(typeof(OpticElevation), nameof(OpticElevation.ThermalMarkPrefix)), finalizer: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkFinalizer)));

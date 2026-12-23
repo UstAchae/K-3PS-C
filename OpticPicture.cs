@@ -224,7 +224,14 @@ internal static class OpticPicture
         }
         AimArms.CarryOptic(_camera);
         OpticSight? sight = _manager?.CurrentOpticSight;
-        OpticElevation.Apply(_camera, sight, _manager?._crosshairOpticController is { IsEnabled: true });
+        try
+        {
+            OpticElevation.Apply(_camera, sight, _manager?._crosshairOpticController is { IsEnabled: true });
+        }
+        catch (System.Exception e)
+        {
+            Il2.Once($"The elevation failed (said once): {e}");   // (the picture is placed all the same)
+        }
         OpticInfinity.Place(sight, _camera, _manager!._isScreenMode, eye);
         SightReport.Picture(sight, _camera, _manager);
     }

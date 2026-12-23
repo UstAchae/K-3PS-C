@@ -1,5 +1,6 @@
 using EFT.CameraControl;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace EFTNewCamera;
 
@@ -13,6 +14,7 @@ internal static class LegacyReticle
     private static Texture? _source;
     private static RenderTexture? _shifted;
     private static MaterialPropertyBlock? _block;
+    private static CommandBuffer? _draw;
     private static float _drawn = float.NaN, _ratio = 1f;
 
     internal static string State => _shifted != null ? $"moved by {_drawn:0.0000} of itself" : "left where it is";
@@ -50,9 +52,12 @@ internal static class LegacyReticle
         float uv = -0.5f * shift * 10f * _ratio;
         if (float.IsNaN(_drawn) || Mathf.Abs(uv - _drawn) > 0.0000001f)
         {
-            RenderTexture active = RenderTexture.active;
-            Graphics.Blit(_source, _shifted, Vector2.one, new Vector2(0f, uv));
-            RenderTexture.active = active;
+            // (Graphics.Blit with an offset is not in the game's build of Unity; what the command buffer's own Blits call is.)
+            _draw ??= new CommandBuffer { name = "Reticle moved" };
+            _draw.Clear();
+            RenderTargetIdentifier to = new RenderTargetIdentifier(_shifted);
+            _draw.Blit_Texture(_source, ref to, null, -1, Vector2.one, new Vector2(0f, uv), -1, 0);
+            Graphics.ExecuteCommandBuffer(_draw);
             _drawn = uv;
         }
         Put(_shifted!);
