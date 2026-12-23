@@ -34,7 +34,9 @@ internal static class GamePatches
         Patch(harmony, Id.Movement, typeof(MovementContext), "ManualUpdate", new[] { typeof(float) }, true, postfix: Hook(typeof(AimArms), nameof(AimArms.MovementUpdatePostfix)));
         Patch(harmony, Id.Look, typeof(Player), "Look", null, true,
             prefix: Hook(typeof(AimArms), nameof(AimArms.LookPrefix)), postfix: Hook(typeof(AimArms), nameof(AimArms.LookPostfix)));
-        Patch(harmony, Id.IsVisible, AccessTools.PropertyGetter(typeof(Player), nameof(Player.IsVisible)), "Player.IsVisible", true, postfix: Hook(typeof(AimArms), nameof(AimArms.VisiblePostfix)));
+        // (EFT 1.3.5's VisualPass no longer asks this for the player's own body, read from its machine code; others, as the
+        // shot effects, still do.)
+        Patch(harmony, Id.IsVisible, AccessTools.PropertyGetter(typeof(Player), nameof(Player.IsVisible)), "Player.IsVisible", false, postfix: Hook(typeof(AimArms), nameof(AimArms.VisiblePostfix)));
         Patch(harmony, Id.RotateHead, typeof(PlayerBones), "RotateHead", null, true,
             prefix: Hook(typeof(AimArms), nameof(AimArms.RotateHeadPrefix)), postfix: Hook(typeof(AimArms), nameof(AimArms.RotateHeadPostfix), Priority.Last));
         Patch(harmony, Id.SetStrategy, typeof(ProceduralWeaponAnimation), "SetStrategy", new[] { typeof(EPointOfView) }, false, prefix: Hook(typeof(AimArms), nameof(AimArms.SetStrategyPrefix)));
