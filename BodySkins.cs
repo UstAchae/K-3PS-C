@@ -16,13 +16,13 @@ internal static class BodySkins
         public bool UpdateWhenOffscreen;
     }
 
-    private static int _skinOwnerId;
+    private static System.IntPtr _skinOwnerId;
     internal static readonly List<Transform> Upperarms = new();
     private static readonly List<SkinState> Skins = new();
 
     internal static void EnsureUpperarms(Player player)
     {
-        int ownerId = player.GetInstanceID();
+        System.IntPtr ownerId = player.Pointer;
         if (_skinOwnerId == ownerId && Upperarms.Count > 0)
             return;
 
@@ -54,11 +54,11 @@ internal static class BodySkins
         }
     }
 
-    private static int _bodySkinOwner = int.MinValue;
+    private static System.IntPtr _bodySkinOwner;
 
     internal static void EnsureBody(Player player)
     {
-        int ownerId = player.GetInstanceID();
+        System.IntPtr ownerId = player.Pointer;
         if (_bodySkinOwner == ownerId)
             return;
 
@@ -81,11 +81,37 @@ internal static class BodySkins
         Skins.Add(new SkinState
         {
             Renderer = renderer,
-            ForceMatrix = renderer.forceMatrixRecalculationPerRender,
+            ForceMatrix = ForceMatrix(renderer),
             UpdateWhenOffscreen = renderer.updateWhenOffscreen
         });
-        renderer.forceMatrixRecalculationPerRender = true;
+        ForceMatrix(renderer, true);
         renderer.updateWhenOffscreen = true;
+    }
+
+    // The game itself does not use this switch, so its build may have none (SPT 5.0.0: a call that then throws). Without
+    // it, bones moved after the frame's update may be drawn as they were before; all else goes on.
+    private static bool _noForceMatrix;
+
+    private static bool ForceMatrix(SkinnedMeshRenderer renderer)
+    {
+        if (_noForceMatrix)
+            return false;
+        try { return renderer.forceMatrixRecalculationPerRender; }
+        catch (System.Exception e) { NoForceMatrix(e); return false; }
+    }
+
+    private static void ForceMatrix(SkinnedMeshRenderer renderer, bool on)
+    {
+        if (_noForceMatrix)
+            return;
+        try { renderer.forceMatrixRecalculationPerRender = on; }
+        catch (System.Exception e) { NoForceMatrix(e); }
+    }
+
+    private static void NoForceMatrix(System.Exception e)
+    {
+        _noForceMatrix = true;
+        Plugin.Log?.LogWarning($"The skins cannot be made to follow late bone moves ({e.GetType().Name}); the head's balance turn may not show on the body.");
     }
 
     private static bool IsUpperarm(string name)
@@ -100,13 +126,13 @@ internal static class BodySkins
         {
             if (skin.Renderer == null)
                 continue;
-            skin.Renderer.forceMatrixRecalculationPerRender = skin.ForceMatrix;
+            ForceMatrix(skin.Renderer, skin.ForceMatrix);
             skin.Renderer.updateWhenOffscreen = skin.UpdateWhenOffscreen;
         }
 
         Skins.Clear();
         Upperarms.Clear();
-        _skinOwnerId = 0;
-        _bodySkinOwner = int.MinValue;
+        _skinOwnerId = System.IntPtr.Zero;
+        _bodySkinOwner = System.IntPtr.Zero;
     }
 }

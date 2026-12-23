@@ -29,7 +29,7 @@ internal static partial class Lang
                 return false;
             System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(path), "\"Language\"\\s*:\\s*\"([^\"]*)\"");
             bool zh = m.Success && (m.Groups[1].Value.StartsWith("ch", StringComparison.OrdinalIgnoreCase) || m.Groups[1].Value.StartsWith("zh", StringComparison.OrdinalIgnoreCase));
-            NewCameraPlugin.Log?.LogInfo("F12 language: " + (zh ? "Chinese" : "English") + " (the game's \"" + (m.Success ? m.Groups[1].Value : "?") + "\", " + path + ")");
+            Plugin.Log?.LogInfo("F12 language: " + (zh ? "Chinese" : "English") + " (the game's \"" + (m.Success ? m.Groups[1].Value : "?") + "\", " + path + ")");
             return zh;
         }
         catch { return false; }
@@ -46,7 +46,7 @@ internal static partial class Lang
         if (zh.EndsWith(NotInstalledZh, StringComparison.Ordinal))
             return T(zh.Substring(0, zh.Length - NotInstalledZh.Length)) + En[NotInstalledZh];
         if (zh.Any(c => c >= '\u4e00' && c <= '\u9fff'))
-            NewCameraPlugin.Log?.LogWarning("No English for: " + zh);
+            Plugin.Log?.LogWarning("No English for: " + zh);
         return zh;
     }
 

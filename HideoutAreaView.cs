@@ -1,7 +1,6 @@
 using EFT;
 using EFT.Hideout;
 using EFT.UI;
-using HarmonyLib;
 
 namespace EFTNewCamera;
 
@@ -11,36 +10,22 @@ namespace EFTNewCamera;
 // closed, and the player's input ignored. The overview from the hideout's start, with no walking to go back to, is as it was.
 internal static class HideoutAreaView
 {
-    private static readonly AccessTools.FieldRef<GamePlayerOwner, IBattleUIScreenController> BattleScreen =
-        AccessTools.FieldRefAccess<GamePlayerOwner, IBattleUIScreenController>("BattleUIScreenController");
-    private static readonly AccessTools.FieldRef<HideoutScreenOverlay, HideoutScreenRear> Rear =
-        AccessTools.FieldRefAccess<HideoutScreenOverlay, HideoutScreenRear>("_hideoutRear");
-
     private static bool _fromWalking;
     private static HideoutPlayerOwner? _holding;
 
     // Over the walking view now: Escape is the screen's, as in the game's overview.
     internal static bool Holding => _holding != null;
 
-    internal static void Install()
+    internal static void EnterPrefix(bool firstPerson, bool returnToFirstPerson)
     {
-        Harmony harmony = new Harmony(NewCameraPlugin.PluginGuid + ".hideoutarea");
-        harmony.Patch(AccessTools.Method(typeof(HideoutScreenRear), nameof(HideoutScreenRear.EnterHideoutMode)),
-            prefix: new HarmonyMethod(AccessTools.Method(typeof(HideoutAreaView), nameof(EnterPrefix))));
-        harmony.Patch(AccessTools.Method(typeof(HideoutPlayerOwner), nameof(HideoutPlayerOwner.SetPointOfView)),
-            prefix: new HarmonyMethod(AccessTools.Method(typeof(HideoutAreaView), nameof(ViewPrefix))));
-        harmony.Patch(AccessTools.Method(typeof(HideoutScreenOverlay), nameof(HideoutScreenOverlay.EnterHideoutMode)),
-            postfix: new HarmonyMethod(AccessTools.Method(typeof(HideoutAreaView), nameof(LeavePostfix))));
-    }
-
-    private static void EnterPrefix(bool firstPerson, bool returnToFirstPerson)
-    {
+        GamePatches.Ran[(int)GamePatches.Id.HideoutArea] = true;
         _fromWalking = !firstPerson && returnToFirstPerson && NewCameraSwitch.Enabled;
     }
 
-    private static bool ViewPrefix(HideoutPlayerOwner __instance, bool firstPerson)
+    internal static bool ViewPrefix(HideoutPlayerOwner __instance, bool firstPerson)
     {
-        if (_holding != null && !ReferenceEquals(_holding, __instance))
+        GamePatches.Ran[(int)GamePatches.Id.HideoutView] = true;
+        if (_holding != null && !Il2.Same(_holding, __instance))
             _holding = null;
         if (_holding != null)
         {
@@ -48,7 +33,7 @@ internal static class HideoutAreaView
                 return false;
             _holding = null;
             __instance.FirstPersonMode = true;
-            BattleScreen(__instance).ShowScreen(EFT.UI.Screens.EScreenState.Queued);
+            __instance.BattleUIScreenController.ShowScreen(EFT.UI.Screens.EScreenState.Queued);
             GamePlayerOwner.SetIgnoreInput(false);
             return false;
         }
@@ -57,16 +42,17 @@ internal static class HideoutAreaView
         _fromWalking = false;
         _holding = __instance;
         __instance.FirstPersonMode = false;
-        if (!BattleScreen(__instance).Closed)
-            BattleScreen(__instance).CloseScreen();
+        if (!__instance.BattleUIScreenController.Closed)
+            __instance.BattleUIScreenController.CloseScreen();
         GamePlayerOwner.SetIgnoreInput(true);
         return false;
     }
 
     // The game waits out its flight back before it gives the player back; there is none.
-    private static void LeavePostfix(HideoutScreenOverlay __instance)
+    internal static void LeavePostfix(HideoutScreenOverlay __instance)
     {
+        GamePatches.Ran[(int)GamePatches.Id.HideoutBack] = true;
         if (_holding != null)
-            Rear(__instance).SetPointOfView(firstPerson: true);
+            __instance._hideoutRear.SetPointOfView(firstPerson: true);
     }
 }

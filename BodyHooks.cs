@@ -34,6 +34,6 @@ public static class CameraPose
         Action<Player>? placed = Placed;
         if (placed == null) return;
         try { placed(player); }
-        catch (Exception e) { NewCameraPlugin.Log?.LogWarning($"CameraPose.Placed: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { Plugin.Log?.LogWarning($"CameraPose.Placed: {e.GetType().Name}: {e.Message}"); }
     }
 }

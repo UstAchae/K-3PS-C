@@ -1,8 +1,6 @@
-using System.Reflection;
 using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
-using HarmonyLib;
 
 namespace EFTNewCamera;
 
@@ -17,53 +15,31 @@ namespace EFTNewCamera;
 // Per frame only two references are compared.
 internal static class HideoutGear
 {
-    private static readonly AccessTools.FieldRef<PlayerBody, InventoryEquipment> BodyEquipment = AccessTools.FieldRefAccess<PlayerBody, InventoryEquipment>("_equipment");
-
     private static HideoutPlayer? _bound;
-    private static bool _installed;
-
-    internal static void Install(Harmony harmony)
-    {
-        if (_installed)
-            return;
-        _installed = true;
-        // The slot views' choice of what to show, the item worn or none while it is held: a compiler-made lambda, found
-        // by what it takes and gives.
-        int found = 0;
-        foreach (System.Type nested in typeof(PlayerBody.SlotView).GetNestedTypes(AccessTools.all))
-        {
-            foreach (MethodInfo method in nested.GetMethods(AccessTools.all | BindingFlags.DeclaredOnly))
-            {
-                ParameterInfo[] parameters = method.GetParameters();
-                if (method.ReturnType != typeof(Item) || parameters.Length != 2 || parameters[0].ParameterType != typeof(Item) || parameters[1].ParameterType != typeof(Item))
-                    continue;
-                harmony.Patch(method, postfix: new HarmonyMethod(AccessTools.Method(typeof(HideoutGear), nameof(HeldPostfix))));
-                found++;
-            }
-        }
-        if (found != 1)
-            NewCameraPlugin.Log?.LogWarning($"Hideout model: found {found} of 1 held-weapon choices; in the shooting range a weapon held may also be seen worn");
-    }
 
     // A copy of the worn item held (the range's): not shown worn either.
-    private static void HeldPostfix(Item? __0, Item? __1, ref Item? __result)
+    // (After PlayerBody.SlotView's choice of what to show: the item worn, or none while it is held.)
+    internal static void HeldPostfix(Item? __0, Item? __1, ref Item? __result)
     {
-        if (__result == null || __1 == null || _bound == null || !ReferenceEquals(Singleton<GameWorld>.Instance?.MainPlayer, _bound))
+        GamePatches.Ran[(int)GamePatches.Id.HeldWeapon] = true;
+        if (__result == null || __1 == null || _bound == null || !Il2.Same(NewCameraSwitch.MainPlayer, _bound))
             return;
-        if (__1.TemplateId == __0!.TemplateId && __1.CurrentAddress?.Container is Slot held && __0.CurrentAddress?.Container is Slot worn && held.ID == worn.ID)
+        if (__1.TemplateId == __0!.TemplateId && HeldIn(__1) is Slot held && HeldIn(__0) is Slot worn && held.ID == worn.ID)
             __result = null;
     }
 
+    private static Slot? HeldIn(Item item) => item.CurrentAddress?.Container?.TryCast<Slot>();
+
     internal static void Update(Player player)
     {
-        if (player is HideoutPlayer hideout && Dress(hideout, hideout.OriginalInventory?.Inventory?.Equipment))
+        if (player.TryCast<HideoutPlayer>() is HideoutPlayer hideout && Dress(hideout, hideout.OriginalInventory?.Inventory?.Equipment))
             _bound = hideout;
     }
 
     // This mod let go of the player: the model back on the range's copy, as the game has it.
     internal static void Release(Player? player)
     {
-        if (_bound != null && ReferenceEquals(player, _bound))
+        if (_bound != null && Il2.Same(player, _bound))
             Dress(_bound, _bound.ShootingRangeInventory?.Inventory?.Equipment);
         _bound = null;
     }
@@ -72,10 +48,10 @@ internal static class HideoutGear
     private static bool Dress(HideoutPlayer hideout, InventoryEquipment? equipment)
     {
         PlayerBody? body = hideout.PlayerBody;
-        if (body == null || equipment == null || ReferenceEquals(body.Equipment, equipment))
+        if (body == null || equipment == null || Il2.Same(body.Equipment, equipment))
             return false;
         body.Equipment = equipment;
-        BodyEquipment(body) = equipment;
+        body._equipment = equipment;
         Slot backpack = equipment.GetSlot(EquipmentSlot.Backpack);
         foreach (EquipmentSlot name in PlayerBody.SlotNames)
         {
@@ -88,10 +64,9 @@ internal static class HideoutGear
             }
             catch (System.Exception e)
             {
-                NewCameraPlugin.Log?.LogInfo($"Hideout gear: the old view of {name} could not be let go of ({e.GetType().Name}).");
+                Plugin.Log?.LogInfo($"Hideout gear: the old view of {name} could not be let go of ({e.GetType().Name}).");
             }
         }
-        HideoutNightVision.Refresh(hideout);
         return true;
     }
 }

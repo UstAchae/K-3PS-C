@@ -1,17 +1,18 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using Comfort.Common;
 using EFT;
-using EFT.CameraControl;
 using EFT.InventoryLogic;
 using EFT.Visual;
-using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace EFTNewCamera;
 
+// The own body as the camera on its head sees it: the head only as a shadow, the helmet, face cover and glasses as chosen
+// in F12. What the game had is kept and handed back. (SPT 5.0.0: the renderers of a slot are read once per model and kept in
+// managed arrays, read again when the game puts a model on or refreshes the body; keys are the objects' own pointers, held
+// by the wrapper kept with them.)
 internal static class BodyVisibility
 {
     internal static bool ShowHead;
@@ -33,36 +34,19 @@ internal static class BodyVisibility
         }
     }
 
-    private static readonly Dictionary<int, RendererState> OriginalRenderers = new();
+    private static readonly Dictionary<IntPtr, RendererState> OriginalRenderers = new();
     // The head skin as the game had it before it was shown: active, and each renderer's layer and off-screen update.
     private static LoddedSkin? _headSkin;
     private static bool _headActive;
     private static int _headLayer;
-    private static readonly List<(Renderer Renderer, int Layer, bool Offscreen)> HeadRenderers = new();
-    private static readonly Dictionary<int, Renderer[]> EquipmentRenderers = new();
-    private static readonly Dictionary<int, bool> HeadDevices = new();   // by renderer: on a helmet's night-vision or thermal device
+    private static Renderer[] _headAll = Array.Empty<Renderer>();
+    private static readonly List<(Renderer Renderer, SkinnedMeshRenderer? Skinned, int Layer, bool Offscreen)> HeadRenderers = new();
+    // By slot: the model its renderers were read from, and them.
+    private static readonly Dictionary<EquipmentSlot, (GameObject Model, Renderer[] Renderers)> SlotCache = new();
+    private static readonly Dictionary<IntPtr, bool> HeadDevices = new();   // by renderer: on a helmet's night-vision or thermal device
+    private static readonly EquipmentSlot[] HeadSlots = { EquipmentSlot.Headwear, EquipmentSlot.FaceCover, EquipmentSlot.Eyewear };
     private static Player? _trackedPlayer;
     private static int _nextCachePruneFrame;
-    private static bool _installed;
-
-    internal static void Install()
-    {
-        if (_installed)
-            return;
-
-        Harmony harmony = new Harmony(NewCameraPlugin.PluginGuid + ".body");
-        MethodInfo? updateRenders = AccessTools.Method(typeof(PlayerBody), nameof(PlayerBody.UpdatePlayerRenders));
-        MethodInfo? updatePostfix = typeof(BodyVisibility).GetMethod(nameof(UpdatePlayerRendersPostfix), BindingFlags.NonPublic | BindingFlags.Static);
-        if (updateRenders != null && updatePostfix != null)
-            harmony.Patch(updateRenders, postfix: new HarmonyMethod(updatePostfix) { priority = Priority.Last });
-
-        MethodInfo? parentModel = AccessTools.Method(typeof(PlayerBody.SlotView), "CreateAndParent", new[] { typeof(PlayerBody), typeof(GameObject) });
-        MethodInfo? parentPostfix = typeof(BodyVisibility).GetMethod(nameof(ParentEquipmentModelPostfix), BindingFlags.NonPublic | BindingFlags.Static);
-        if (parentModel != null && parentPostfix != null)
-            harmony.Patch(parentModel, postfix: new HarmonyMethod(parentPostfix) { priority = Priority.Last });
-
-        _installed = true;
-    }
 
     internal static void Apply(Player player)
     {
@@ -73,7 +57,7 @@ internal static class BodyVisibility
         if (body == null || !player.IsYourPlayer)
             return;
 
-        if (!ReferenceEquals(_trackedPlayer, player))
+        if (!Il2.Same(_trackedPlayer, player))
         {
             Restore();
             _trackedPlayer = player;
@@ -81,10 +65,10 @@ internal static class BodyVisibility
 
         Prune();
         SetHead(body, ShowHead);
-        foreach (EquipmentSlot slot in PlayerBody.SlotNames)
+        foreach (EquipmentSlot slot in HeadSlots)
         {
             if (body.SlotViews.TryGetByKey(slot, out PlayerBody.SlotView? view) && view != null)
-                ApplySlot(player, view);
+                ApplySlot(slot, view);
         }
     }
 
@@ -101,34 +85,43 @@ internal static class BodyVisibility
         }
 
         OriginalRenderers.Clear();
-        EquipmentRenderers.Clear();
+        SlotCache.Clear();
         HeadDevices.Clear();
         _trackedPlayer = null;
         _nextCachePruneFrame = 0;
     }
 
-    private static void UpdatePlayerRendersPostfix(PlayerBody __instance)
+    // After PlayerBody.UpdatePlayerRenders.
+    internal static void UpdatePlayerRendersPostfix(PlayerBody __instance)
     {
+        GamePatches.Ran[(int)GamePatches.Id.BodyRenders] = true;
         if (!NewCameraSwitch.Enabled)
             return;
 
-        Player? player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player == null || !ReferenceEquals(player.PlayerBody, __instance))
+        Player? player = NewCameraSwitch.MainPlayer;
+        if (player == null || !Il2.Same(player.PlayerBody, __instance))
             return;
 
+        SlotCache.Clear();
+        _headAll = Array.Empty<Renderer>();
         Apply(player);
     }
 
-    private static void ParentEquipmentModelPostfix(PlayerBody.SlotView __instance)
+    // After PlayerBody.SlotView.CreateAndParent.
+    internal static void ParentEquipmentModelPostfix(PlayerBody.SlotView __instance)
     {
+        GamePatches.Ran[(int)GamePatches.Id.SlotModel] = true;
         if (!NewCameraSwitch.Enabled)
             return;
 
-        Player? player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player == null || __instance._playerBody == null || !ReferenceEquals(player.PlayerBody, __instance._playerBody))
+        Player? player = NewCameraSwitch.MainPlayer;
+        if (player == null || !Il2.Same(player.PlayerBody, __instance._playerBody))
             return;
 
-        ApplySlot(player, __instance);
+        EquipmentSlot slot = __instance.EquipmentSlot;
+        SlotCache.Remove(slot);
+        if (Array.IndexOf(HeadSlots, slot) >= 0)
+            ApplySlot(slot, __instance);
     }
 
     private static void SetHead(PlayerBody body, bool visible)
@@ -136,18 +129,20 @@ internal static class BodyVisibility
         if (!body.BodySkins.TryGetValue(EBodyModelPart.Head, out LoddedSkin? skin) || skin == null)
             return;
 
-        IEnumerable<Renderer> renderers = skin.GetRenderers();
-        Snapshot(renderers);
-        if (!ReferenceEquals(_headSkin, skin))
+        if (!Il2.Same(_headSkin, skin) || _headAll.Length == 0 || Destroyed(_headAll))
         {
             RestoreHead();
             _headSkin = skin;
             _headActive = skin.gameObject.activeSelf;
             _headLayer = skin.gameObject.layer;
-            foreach (Renderer renderer in renderers)
+            _headAll = skin.GetComponentsInChildren<Renderer>(true);
+            Snapshot(_headAll);
+            foreach (Renderer renderer in _headAll)
             {
-                if (renderer != null)
-                    HeadRenderers.Add((renderer, renderer.gameObject.layer, renderer is SkinnedMeshRenderer s && s.updateWhenOffscreen));
+                if (renderer == null)
+                    continue;
+                SkinnedMeshRenderer? skinned = renderer.TryCast<SkinnedMeshRenderer>();
+                HeadRenderers.Add((renderer, skinned, renderer.gameObject.layer, skinned != null && skinned.updateWhenOffscreen));
             }
         }
         if (!skin.gameObject.activeSelf)
@@ -157,44 +152,55 @@ internal static class BodyVisibility
         skin.SetShadowCastingMode(visible ? ShadowCastingMode.On : ShadowCastingMode.ShadowsOnly);
         if (visible)
         {
-            foreach (Renderer renderer in renderers)
+            foreach ((_, SkinnedMeshRenderer? skinned, _, _) in HeadRenderers)
             {
-                if (renderer is SkinnedMeshRenderer skinned)
+                if (skinned != null)
                     skinned.updateWhenOffscreen = true;
             }
         }
 
-        int playerLayer = LayerMask.NameToLayer("Player");
-        Camera? camera = Camera.main;
-        bool cameraSeesPlayer = playerLayer < 0 || camera == null || (camera.cullingMask & (1 << playerLayer)) != 0;
+        if (_playerLayer == int.MinValue)
+            _playerLayer = LayerMask.NameToLayer("Player");
+        Camera? camera = NewCameraSwitch.GameCamera;
+        bool cameraSeesPlayer = _playerLayer < 0 || camera == null || (camera.cullingMask & (1 << _playerLayer)) != 0;
         if (visible && !cameraSeesPlayer)
             skin.SetLayer(0);
-        else if (!visible && playerLayer >= 0)
-            skin.SetLayer(playerLayer);
+        else if (!visible && _playerLayer >= 0)
+            skin.SetLayer(_playerLayer);
     }
 
-    private static void ApplySlot(Player player, PlayerBody.SlotView slotView)
-    {
-        if (slotView.EquipmentSlot != EquipmentSlot.Headwear
-            && slotView.EquipmentSlot != EquipmentSlot.FaceCover
-            && slotView.EquipmentSlot != EquipmentSlot.Eyewear)
-            return;
+    private static int _playerLayer = int.MinValue;
 
-        Snapshot(slotView.Renderers);
-        Renderer[] renderers = SlotRenderers(slotView);
-        Snapshot(renderers);
-        if (!ShownSlot(slotView.EquipmentSlot))
-        {
-            // A helmet hidden leaves the night vision or thermal goggles on it, with the mount they hang from: the
-            // player looks through them.
-            Transform? keep = slotView.EquipmentSlot == EquipmentSlot.Headwear && slotView.Model != null ? slotView.Model.transform : null;
-            Hide(slotView.Renderers, keep);
-            Hide(renderers, keep);
+    private static void ApplySlot(EquipmentSlot slot, PlayerBody.SlotView view)
+    {
+        GameObject? model = view.Model;
+        if (model == null)
             return;
+        if (!SlotCache.TryGetValue(slot, out (GameObject Model, Renderer[] Renderers) kept) || !Il2.Same(kept.Model, model) || Destroyed(kept.Renderers))
+        {
+            Renderer[] inModel = model.GetComponentsInChildren<Renderer>(true);
+            // The game's own list too: a slot's renderers need not all hang under its model.
+            Renderer[] listed = Il2.Copy(view.Renderers);
+            HashSet<IntPtr> seen = new();
+            List<Renderer> all = new(inModel.Length + listed.Length);
+            foreach (Renderer[] some in new[] { inModel, listed })
+                foreach (Renderer renderer in some)
+                    if (renderer != null && seen.Add(renderer.Pointer))
+                        all.Add(renderer);
+            kept = (model, all.ToArray());
+            SlotCache[slot] = kept;
+            Snapshot(kept.Renderers);
         }
 
-        Show(slotView.Renderers);
-        Show(renderers);
+        if (ShownSlot(slot))
+        {
+            foreach (Renderer renderer in kept.Renderers)
+                Show(renderer);
+            return;
+        }
+        // A helmet hidden leaves the night vision or thermal goggles on it, with the mount they hang from: the
+        // player looks through them.
+        Hide(kept.Renderers, slot == EquipmentSlot.Headwear ? model.transform : null);
     }
 
     // Under the helmet's night-vision slot (its mount and the device on it), or part of a night-vision or thermal device.
@@ -209,79 +215,13 @@ internal static class BodyVisibility
         return false;
     }
 
-    private static bool ShownSlot(EquipmentSlot slot)
+    private static bool ShownSlot(EquipmentSlot slot) => slot switch
     {
-        switch (slot)
-        {
-            case EquipmentSlot.Headwear:
-                return ShowHeadwear;
-            case EquipmentSlot.FaceCover:
-                return ShowFaceCover;
-            case EquipmentSlot.Eyewear:
-                return ShowEyewear;
-            default:
-                return true;
-        }
-    }
-
-    private static Renderer[] SlotRenderers(PlayerBody.SlotView slotView)
-    {
-        if (slotView.Model == null)
-            return Array.Empty<Renderer>();
-
-        int modelId = slotView.Model.GetInstanceID();
-        if (!EquipmentRenderers.TryGetValue(modelId, out Renderer[] renderers) || Destroyed(renderers))
-        {
-            renderers = slotView.Model.GetComponentsInChildren<Renderer>(true);
-            EquipmentRenderers[modelId] = renderers;
-        }
-
-        return renderers;
-    }
-
-    private static readonly FieldInfo? CameraManagerInstance = AccessTools.Field(typeof(CameraManager), "instance");
-    private static Type? _nightRendererType;
-    private static MethodInfo? _usesCustomPipeline;
-    private static bool _nightResolved;
-    private static readonly object?[] PipelineArgument = new object?[1];
-
-    internal static CameraManager? Cameras => CameraManagerInstance?.GetValue(null) as CameraManager;
-
-    internal static Type? NightRendererType
-    {
-        get
-        {
-            EnsureNightTypes();
-            return _nightRendererType;
-        }
-    }
-
-    internal static bool UsesNightPipeline(BSG.CameraEffects.NightVision nightVision)
-    {
-        EnsureNightTypes();
-        if (_usesCustomPipeline == null)
-            return false;
-        PipelineArgument[0] = nightVision;
-        return _usesCustomPipeline.Invoke(null, PipelineArgument) is true;
-    }
-
-    private static void EnsureNightTypes()
-    {
-        if (_nightResolved)
-            return;
-
-        _nightResolved = true;
-        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
-        {
-            if (!string.Equals(assembly.GetName().Name, "BorkelRNVG", StringComparison.Ordinal))
-                continue;
-
-            _nightRendererType = assembly.GetType("BorkelRNVG.Controllers.RealisticNightVisionRenderer");
-            Type? helper = assembly.GetType("BorkelRNVG.Helpers.NvgHelper");
-            _usesCustomPipeline = helper?.GetMethod("UsesCustomPipeline", BindingFlags.Public | BindingFlags.Static);
-            return;
-        }
-    }
+        EquipmentSlot.Headwear => ShowHeadwear,
+        EquipmentSlot.FaceCover => ShowFaceCover,
+        EquipmentSlot.Eyewear => ShowEyewear,
+        _ => true,
+    };
 
     private static void Prune()
     {
@@ -289,40 +229,19 @@ internal static class BodyVisibility
             return;
 
         _nextCachePruneFrame = Time.frameCount + 600;
-        List<int>? dead = null;
-        foreach (KeyValuePair<int, RendererState> pair in OriginalRenderers)
+        List<IntPtr>? dead = null;
+        foreach (KeyValuePair<IntPtr, RendererState> pair in OriginalRenderers)
         {
-            if (pair.Value.Renderer != null)
-                continue;
-
-            dead ??= new List<int>();
-            dead.Add(pair.Key);
+            if (pair.Value.Renderer == null)
+                (dead ??= new List<IntPtr>()).Add(pair.Key);
         }
-
-        if (dead != null)
-        {
-            foreach (int key in dead)
-            {
-                OriginalRenderers.Remove(key);
-                HeadDevices.Remove(key);
-            }
-        }
-
-        dead = null;
-        foreach (KeyValuePair<int, Renderer[]> pair in EquipmentRenderers)
-        {
-            if (!Destroyed(pair.Value))
-                continue;
-
-            dead ??= new List<int>();
-            dead.Add(pair.Key);
-        }
-
         if (dead == null)
             return;
-
-        foreach (int key in dead)
-            EquipmentRenderers.Remove(key);
+        foreach (IntPtr key in dead)
+        {
+            OriginalRenderers.Remove(key);
+            HeadDevices.Remove(key);
+        }
     }
 
     private static bool Destroyed(Renderer[] renderers)
@@ -332,18 +251,17 @@ internal static class BodyVisibility
             if (renderer == null)
                 return true;
         }
-
         return false;
     }
 
     private static void RestoreHead()
     {
-        foreach ((Renderer renderer, int layer, bool offscreen) in HeadRenderers)
+        foreach ((Renderer renderer, SkinnedMeshRenderer? skinned, int layer, bool offscreen) in HeadRenderers)
         {
             if (renderer == null)
                 continue;
             renderer.gameObject.layer = layer;
-            if (renderer is SkinnedMeshRenderer skinned)
+            if (skinned != null)
                 skinned.updateWhenOffscreen = offscreen;
         }
         HeadRenderers.Clear();
@@ -354,23 +272,15 @@ internal static class BodyVisibility
                 _headSkin.gameObject.SetActive(_headActive);
         }
         _headSkin = null;
+        _headAll = Array.Empty<Renderer>();
     }
 
-    private static void Snapshot(IEnumerable<Renderer> renderers)
+    private static void Snapshot(Renderer[] renderers)
     {
         foreach (Renderer renderer in renderers)
         {
-            if (renderer != null && !OriginalRenderers.ContainsKey(renderer.GetInstanceID()))
-                OriginalRenderers.Add(renderer.GetInstanceID(), new RendererState(renderer));
-        }
-    }
-
-    private static void Show(IEnumerable<Renderer> renderers)
-    {
-        foreach (Renderer renderer in renderers)
-        {
-            if (renderer != null)
-                Show(renderer);
+            if (renderer != null && !OriginalRenderers.ContainsKey(renderer.Pointer))
+                OriginalRenderers.Add(renderer.Pointer, new RendererState(renderer));
         }
     }
 
@@ -382,25 +292,20 @@ internal static class BodyVisibility
     }
 
     // keep: the helmet whose head-mounted devices stay shown.
-    private static void Hide(IEnumerable<Renderer> renderers, Transform? keep)
+    private static void Hide(Renderer[] renderers, Transform? keep)
     {
         foreach (Renderer renderer in renderers)
         {
-            if (renderer == null)
-                continue;
             bool device = false;
-            if (keep != null && !HeadDevices.TryGetValue(renderer.GetInstanceID(), out device))
-                HeadDevices[renderer.GetInstanceID()] = device = OnHeadDevice(renderer.transform, keep);
+            if (keep != null && !HeadDevices.TryGetValue(renderer.Pointer, out device))
+                HeadDevices[renderer.Pointer] = device = OnHeadDevice(renderer.transform, keep);
             if (device)
+            {
                 Show(renderer);
-            else
-                Hide(renderer);
+                continue;
+            }
+            renderer.enabled = true;
+            renderer.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
         }
-    }
-
-    private static void Hide(Renderer renderer)
-    {
-        renderer.enabled = true;
-        renderer.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
     }
 }

@@ -11,7 +11,7 @@ internal static class CameraPosition
     // Aimed, the camera goes over to the eye the gun is shouldered for: the right one, or the left one with the gun on
     // the left shoulder (the game's left stance), the gun with it (AimArms places it from the camera). At the chest
     // (ChestStance) the camera stays, and only the gun is placed as from that eye (PoseAcross).
-    internal static bool AimEyeEnabled = true;
+    internal static bool AimEyeEnabled;   // (with the aim, in the next step: the gun does not follow the camera yet)
     internal static float AimEye = 0.03f;            // the eye from the head's middle (m)
     internal static float Vertical;
     internal static float Forward;
@@ -43,21 +43,19 @@ internal static class CameraPosition
     {
         bool aimed = AimEyeEnabled && player.HandsController != null && player.HandsController.IsAiming;
         _aimed = Ease(_aimed, aimed);
-        _viewAiming = aimed && !ChestStance.Active;
+        _viewAiming = aimed;
         _viewAimed = Ease(_viewAimed, _viewAiming);
         bool left = false;
         try { left = player.MovementContext?.LeftStanceController?.LeftStance == true; } catch { }
         _side = Mathf.MoveTowards(_side, left ? -1f : 1f, 2f * Time.deltaTime / SideSeconds);
         float u = 0.5f * (_side + 1f);
         float side = 2f * u * u * (3f - 2f * u) - 1f;
-        // The eye from the head's middle: the set distance, or, a goggle worn, where its eyepiece stands before that eye
-        // (NightVisionEyepieces.EyeFromMiddle).
-        float eye = NightVisionEyepieces.EyeFromMiddle(side, AimEye);
+        // The eye from the head's middle: the set distance. (With the eyepieces: where a worn goggle's stands before it.)
+        float eye = AimEye;
         float pose = Mathf.Lerp(Across, side * eye, Smooth(_aimed));
         AimingEyeAcross = side * eye;
         AimSide = side;
-        // A monocular's bare eye aiming (TwoEyes.cs): the camera stays where it is, that eye's gun is drawn in from it.
-        Horizontal = Mathf.Lerp(Across, TwoEyes.AimAcross(side * eye), Smooth(_viewAimed));
+        Horizontal = Mathf.Lerp(Across, side * eye, Smooth(_viewAimed));
         PoseAcross = pose - Horizontal;
     }
 

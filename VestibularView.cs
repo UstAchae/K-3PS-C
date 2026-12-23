@@ -1,5 +1,6 @@
 using EFT;
 using EFT.Ballistics;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace EFTNewCamera;
@@ -32,7 +33,7 @@ internal static class VestibularView
     // How fast the eyes refocus when the line moves onto something nearer or farther, as eyes do in about 0.2 s.
     // Smoothed as 1 / distance, so a wall edge in front of the sky does not swing the point.
     private const float RefocusSeconds = 0.15f;
-    private static readonly RaycastHit[] Hits = new RaycastHit[16];
+    private static Il2CppStructArray<RaycastHit>? _hits;   // the game's own kind of array, made once
     private static bool _hasFocus;
     private static float _focus;
 
@@ -47,7 +48,7 @@ internal static class VestibularView
 
     private static float _weight;
     private static bool _has;
-    private static int _owner;
+    private static System.IntPtr _owner;
     private static Vector3 _eyeFirst;
     private static Vector3 _eyeSteady;
 
@@ -88,7 +89,7 @@ internal static class VestibularView
         Vector3 eye = Quaternion.Inverse(yawFrame) * (cameraPosition - root);
 
         // The filters run every frame, also while the effect is off, so nothing jumps when it comes back.
-        int owner = player.GetInstanceID();
+        System.IntPtr owner = player.Pointer;
         if (!_has || owner != _owner)
         {
             _eyeFirst = _eyeSteady = eye;
@@ -104,15 +105,13 @@ internal static class VestibularView
 
         // Not aimed (the stock at the chest aside: the gun is placed on the balanced view), as in 1.1.1: aimed, the view goes
         // with the head as steadied for the aim.
-        bool free = (!(player.HandsController != null && player.HandsController.IsAiming) || ChestStance.Active)
+        bool free = !(player.HandsController != null && player.HandsController.IsAiming)
             && !movement.IsInMountedState
             && !movement.IsStationaryWeaponInHands
-            && movement.RotationAction == MovementContext.DefaultRotationFunction
+            && Il2.Same(movement.RotationAction, MovementContext.DefaultRotationFunction)
             && player.BtrState == EPlayerBtrState.Outside;
         _weight = Mathf.MoveTowards(_weight, free ? 1f : 0f, Time.deltaTime / FadeSeconds);
-        // A knife's swing: the eyes stay fully on the point (crouched, the swing bent the body and took the view ~20 deg
-        // down with it, and the blade, placed from the view, with the view). Last frame's swing weight.
-        float amount = Mathf.Lerp(Strength, 1f, KnifeSwing.GazeHold) * _weight * _weight * (3f - 2f * _weight);
+        float amount = Strength * _weight * _weight * (3f - 2f * _weight);
         if (amount <= 0.0001f)
         {
             _hasFocus = false;
@@ -161,12 +160,13 @@ internal static class VestibularView
     // Distance to the first thing a bullet could hit along the line, leaving out the player's own body.
     private static float Look(Player player, Vector3 eye, Vector3 forward)
     {
-        int count = Physics.RaycastNonAlloc(eye, forward, Hits, FarthestDistance, BallisticsCalculatorConstants.HitMask, QueryTriggerInteraction.Ignore);
+        Il2CppStructArray<RaycastHit> hits = _hits ??= new Il2CppStructArray<RaycastHit>(16);
+        int count = Physics.RaycastNonAlloc(eye, forward, hits, FarthestDistance, BallisticsCalculatorConstants.HitMask, QueryTriggerInteraction.Ignore);
         Transform self = ((Component)player).transform;
         float nearest = FarthestDistance;
         for (int i = 0; i < count; i++)
         {
-            RaycastHit hit = Hits[i];
+            RaycastHit hit = hits[i];
             if (hit.collider == null || hit.distance >= nearest)
                 continue;
             if (player.PlayerBones != null && player.PlayerBones.BodyPartCollidersHashSet.Contains(hit.collider))
@@ -183,14 +183,14 @@ internal static class VestibularView
     {
         try
         {
-            Player.AbstractHandsController? hands = player.HandsController as Player.AbstractHandsController;
+            Player.AbstractHandsController? hands = player.HandsController;
             if (hands != null && hands.IsInventoryOpen())
                 return true;
-            if (player.HandsController is Player.MedsController || player.HandsController is Player.QuickUseItemController)
+            if (hands != null && (hands.TryCast<Player.MedsController>() != null || hands.TryCast<Player.QuickUseItemController>() != null))
                 return true;
             // Sprinting is left out: actions stop a sprint, and the sprint pose may not count as the hands' idle.
             if (player.MovementContext?.CurrentState?.Name != EPlayerState.Sprint
-                && player.HandsController is Player.FirearmController firearm && firearm.FirearmsAnimator != null
+                && hands?.TryCast<Player.FirearmController>() is Player.FirearmController firearm && firearm.FirearmsAnimator != null
                 && (!firearm.FirearmsAnimator.IsIdling() || firearm.FirearmsAnimator.Animator.IsInTransition(FirearmsAnimator.HANDS_LAYER_INDEX)))
                 return true;
         }

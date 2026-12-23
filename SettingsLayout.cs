@@ -74,7 +74,7 @@ internal static class SettingsLayout
         description ??= new ConfigDescription(string.Empty);
         if (!Places.TryGetValue(Id(section, key), out (string Section, int Order) place))
         {
-            NewCameraPlugin.Log?.LogWarning($"Settings layout: no place for [{section}] {key}");
+            Plugin.Log?.LogWarning($"Settings layout: no place for [{section}] {key}");
             return config.Bind(section, key, defaultValue, description);
         }
         TakeOver(config, new ConfigDefinition(section, key), new ConfigDefinition(place.Section, key));
@@ -138,7 +138,7 @@ internal static class SettingsLayout
         PropertyInfo? property = typeof(ConfigFile).GetProperty("Entries", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
         if (property?.GetValue(config) is not Dictionary<ConfigDefinition, ConfigEntryBase> entries)
         {
-            NewCameraPlugin.Log?.LogWarning("Settings layout: the config's entries were not found; the groups keep the order they were bound in.");
+            Plugin.Log?.LogWarning("Settings layout: the config's entries were not found; the groups keep the order they were bound in.");
             return;
         }
         Dictionary<string, int> groupIndex = new();

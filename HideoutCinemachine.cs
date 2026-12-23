@@ -18,16 +18,16 @@ internal static class HideoutCinemachine
 
     internal static void Update(Player player)
     {
-        if (player is not HideoutPlayer)
+        if (player.TryCast<HideoutPlayer>() == null)
             return;
-        Camera? camera = CameraManager.Instance?.Camera;
+        Camera? camera = NewCameraSwitch.GameCamera;
         if (camera == null)
             return;
         if (camera != _searched)
         {
             Release();
             _searched = camera;
-            _brain = camera.GetComponent("CinemachineBrain") as Behaviour;
+            _brain = camera.GetComponent("CinemachineBrain")?.TryCast<Behaviour>();
         }
         if (_brain != null && _brain.enabled)
         {

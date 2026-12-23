@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The SPT 5.0.0 line (EFT 1.3.5, IL2CPP, BepInEx 6). Only the files ported so far are compiled; the others in this
+       folder are still as 2.1.0 (SPT 4.1.6) has them. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>JustachaeThirdPersonCamera</AssemblyName>
+    <RootNamespace>EFTNewCamera</RootNamespace>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=K-3PS-C</PathMap>
+    <BaseIntermediateOutputPath>_build\obj\</BaseIntermediateOutputPath>
+    <OutputPath>_build\bin\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Game Condition="'$(Game)' == ''">D:\games\SPT-5.0.0</Game>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Plugin.cs;CameraSwitch.cs;Il2.cs;GamePatches.cs;AimHead.cs;PoseMath.cs" />
+    <Compile Include="CameraPosition.cs;CameraDirection.cs;CameraNear.cs;EyeTurn.cs;BodyHooks.cs;VestibularView.cs" />
+    <Compile Include="BodyVisibility.cs;BodySkins.cs;InteractionRay.cs" />
+    <Compile Include="HideoutCinemachine.cs;HideoutGear.cs;HideoutWorkout.cs;HideoutEscape.cs;HideoutAreaView.cs" />
+    <Compile Include="SettingsLayout.cs;Lang.cs;LangEn.cs;ConfigurationManagerAttributes.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="$(Game)\BepInEx\core\BepInEx.Core.dll;$(Game)\BepInEx\core\BepInEx.Unity.IL2CPP.dll;$(Game)\BepInEx\core\Il2CppInterop.Runtime.dll;$(Game)\BepInEx\core\Il2CppInterop.Common.dll;$(Game)\BepInEx\core\0Harmony.dll" Private="false" />
+    <Reference Include="$(Game)\BepInEx\interop\*.dll" Exclude="$(Game)\BepInEx\interop\netstandard.dll" Private="false" />
+  </ItemGroup>
+</Project>

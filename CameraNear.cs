@@ -17,8 +17,8 @@ internal static class CameraNear
 
     internal static void Apply()
     {
-        Camera? camera = CameraManager.Instance?.Camera;
-        if (!ReferenceEquals(camera, _camera))
+        Camera? camera = NewCameraSwitch.GameCamera;
+        if (camera != _camera)
         {
             Release();
             _camera = camera;

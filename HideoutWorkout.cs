@@ -21,7 +21,7 @@ internal static class HideoutWorkout
     // Placed: nothing else of this mod's applies during a workout.
     internal static bool Place(Player? player, Camera camera)
     {
-        if (player is not HideoutPlayer hideout || !hideout.CustomAnimationsAreProcessing)
+        if (player?.TryCast<HideoutPlayer>() is not HideoutPlayer hideout || !hideout.CustomAnimationsAreProcessing)
         {
             _working = false;
             return false;
