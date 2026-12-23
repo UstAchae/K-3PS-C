@@ -12,7 +12,9 @@ namespace EFTNewCamera;
 // is asked for on an aim only then, and it and CameraManagerRs.RefreshCurrentOpticSight each look at the point of view
 // again (read from 1.3.5's machine code). For our player they are asked, and read it as first person while they run, so the
 // game's own choice of the sight, its screens and its lenses holds. In the chest stance they are not: nothing is looked
-// through, and no sight renders the scene again. (2.x turned the sights on and off itself.)
+// through, and no sight renders the scene again. (2.x turned the sights on and off itself.) The list of the gun's magnified
+// sights they go through (_optics) the game fills in first person only too (UpdateSightsAfterNewCollection): empty, nothing
+// was ever turned on (3.0.0-dev.3). It is filled here, by the game's own rule.
 //
 // The red dots: the game draws the marks of those on a list, and a sight goes on it only at the moment it is enabled, if the
 // camera is listening by then. A gun made ready before the camera is never put on it, and its glass stays empty until it is
@@ -59,7 +61,26 @@ internal static class OpticPicture
     internal static void UpdateOpticsPrefix(ProceduralWeaponAnimation __instance, out bool __state)
     {
         GamePatches.Ran[(int)GamePatches.Id.Optics] = true;
+        FillOptics(__instance);
         __state = AsFirstPerson(__instance);
+    }
+
+    // (UpdateOptics comes as the aim, the sight or the view changes, not every frame.)
+    private static void FillOptics(ProceduralWeaponAnimation animation)
+    {
+        if (animation._pointOfView != EPointOfView.ThirdPerson || !Ours(animation))
+            return;
+        var optics = animation._optics;
+        var sights = animation.ScopeAimTransforms;
+        if (optics == null || sights == null)
+            return;
+        optics.Clear();
+        for (int i = 0; i < sights.Count; i++)
+        {
+            var sight = sights[i];
+            if (sight?.ScopePrefabCache is { } cache && cache != null && cache.HasOptics)
+                optics.Add(sight);
+        }
     }
 
     internal static void UpdateOpticsFinalizer(ProceduralWeaponAnimation __instance, bool __state)
@@ -112,7 +133,14 @@ internal static class OpticPicture
             _listedAt = Time.time;
             try
             {
+                // The camera takes the sight looked through from the player it was given.
+                if (CameraManager.Exist && CameraManager.Instance?.TryCast<CameraManagerRs>() is { } cameras && !Il2.Same(cameras._opticSightSource, animation))
+                {
+                    Il2.Once("The camera did not follow the player's sights: given the player.");
+                    cameras.SetPlayer(player);
+                }
                 ListMarks(animation);
+                SightReport.Gun(animation);
             }
             catch (System.Exception e)
             {
@@ -156,6 +184,7 @@ internal static class OpticPicture
         if (_camera == null || !_camera.isActiveAndEnabled)
         {
             OpticInfinity.Release();
+            SightReport.NoPicture(_manager);
             return;
         }
         AimArms.CarryOptic(_camera);

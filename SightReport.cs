@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using EFT;
+using EFT.Animations;
 using EFT.CameraControl;
 using UnityEngine;
 
@@ -11,6 +13,9 @@ internal static class SightReport
 {
     private const int Most = 12, PictureFrames = 60;
     private static readonly HashSet<IntPtr> Marks = new(), Pictures = new();
+    private static readonly HashSet<(IntPtr, int)> Guns = new();
+    private static float _missing;
+    private static int _missingSaid;
     private static IntPtr _picture;
     private static int _frames;
     private static float _offMost, _turnMost;
@@ -23,6 +28,55 @@ internal static class SightReport
         float off = renderer != null ? Vector3.Distance(renderer.bounds.center, sight.transform.position) : float.NaN;
         Plugin.Log?.LogInfo($"Red dot {sight.name}: {(missing ? "was NOT on the game's list, put on it" : "on the game's list already")}; renderer {renderer != null}, material {(sight.Material is { } m && m != null ? m.shader.name : "none")}, "
             + $"mesh {sight.Mesh != null}, its bounds {off * 1000f:0} mm from it.");
+    }
+
+    // Every sight of the gun in hand as the game has it, said once for each and each time its mode changes.
+    internal static void Gun(ProceduralWeaponAnimation animation)
+    {
+        var sights = animation.ScopeAimTransforms;
+        if (sights == null || Guns.Count >= Most * 2)
+            return;
+        for (int i = 0; i < sights.Count; i++)
+        {
+            var sight = sights[i];
+            if (sight == null)
+                continue;
+            ScopePrefabCache? cache = sight.ScopePrefabCache;
+            if (!Guns.Add((sight.Pointer, cache != null ? cache.CurrentModeId : -1)))
+                continue;
+            string modes = "none";
+            if (cache != null && cache._scopeModeInfos is { } infos)
+            {
+                modes = "";
+                for (int j = 0; j < infos.Length; j++)
+                {
+                    CollimatorSight? dot = infos[j]?.CollimatorSight;
+                    OpticSight? optic = infos[j]?.OpticSight;
+                    modes += $"[{j}: red dot {(dot == null ? "none" : dot.isActiveAndEnabled ? "on" : "off")}, magnified {(optic == null ? "none" : optic.isActiveAndEnabled ? "on" : "off")}]";
+                }
+            }
+            Plugin.Log?.LogInfo($"Sight {i} of the gun, {(sight.Bone != null ? sight.Bone.name : "no bone")} of {(cache != null ? cache.name : "no scope model")}: uses the sight camera {sight.UsesOpticCamera}, has a magnified one {cache != null && cache.HasOptics}, mode {(cache != null ? cache.CurrentModeId : -1)}, modes {modes}.");
+        }
+    }
+
+    // Aimed through a magnified sight, and its camera still off after a second: where it stopped.
+    internal static void NoPicture(OpticCameraManagerRs? manager)
+    {
+        if (_missingSaid >= 3)
+            return;
+        ProceduralWeaponAnimation? animation = NewCameraSwitch.MainPlayer?.ProceduralWeaponAnimation;
+        if (animation == null || ChestStance.Active || !animation.IsAiming || Scopes.Current(animation) is not { } scope || !scope.UsesOpticCamera)
+        {
+            _missing = 0f;
+            return;
+        }
+        float before = _missing;
+        _missing += Time.deltaTime;
+        if (before >= 1f || _missing < 1f)
+            return;
+        _missingSaid++;
+        Plugin.Log?.LogWarning($"Aimed through a magnified sight, but its camera is off: the gun's list has {animation._optics?.Count ?? -1}, the player's sight {(animation.CurrentOpticSight is { } a && a != null ? a.name : "none")}, "
+            + $"the camera's {(manager?.CurrentOpticSight is { } b && b != null ? b.name : "none")}, sight camera there {manager?.Camera != null}, view {animation._pointOfView}.");
     }
 
     internal static void Picture(OpticSight? sight, Camera camera, OpticCameraManagerRs manager)
