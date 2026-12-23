@@ -16,7 +16,7 @@ public sealed class Plugin : BasePlugin
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
     public const string PluginVersion = "3.0.0";
-    public const string Stage = "3.0.0-dev.2";   // (a BepInEx version has no room for it: said in the log)
+    public const string Stage = "3.0.0-dev.3";   // (a BepInEx version has no room for it: said in the log)
 
     internal new static ManualLogSource? Log;
     internal static Plugin? Instance;
@@ -29,7 +29,7 @@ public sealed class Plugin : BasePlugin
         Bind();
         GamePatches.Install();
         AddComponent<Host>();
-        Log.LogInfo($"K-3PS-C {Stage}: the third-person skeleton, the camera, the aim, the recoil and the lasers; the magnified sights' pictures, the eyepieces and the thermal are not in yet.");
+        Log.LogInfo($"K-3PS-C {Stage}: the third-person skeleton, the camera, the aim, the recoil, the lasers and the sights' pictures; the eyepieces and the thermal are not in yet.");
     }
 
     // A setting's value given to the code now and at each change.

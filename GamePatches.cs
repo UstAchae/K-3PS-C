@@ -21,7 +21,7 @@ internal static class GamePatches
 {
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
-        SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Count }
+        SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -72,6 +72,10 @@ internal static class GamePatches
         Patch(harmony, Id.Command, typeof(FirearmHandsInputTranslator), "TranslateCommand", new[] { typeof(ECommand) }, true, prefix: Hook(typeof(GamePatches), nameof(CommandPrefix)));
         Patch(harmony, Id.MouseRate, typeof(Player), "GetRotationMultiplier", Type.EmptyTypes, true, postfix: Hook(typeof(ChestStance), nameof(ChestStance.RotationPostfix)));
         Patch(harmony, Id.Slowdown, typeof(MovementContext), "SetAimingSlowdown", null, false, prefix: Hook(typeof(ChestStance), nameof(ChestStance.SlowdownPrefix)));
+        // The magnified sights' pictures.
+        Patch(harmony, Id.Optics, typeof(ProceduralWeaponAnimation), "UpdateOptics", new[] { typeof(bool) }, true, prefix: Hook(typeof(OpticPicture), nameof(OpticPicture.UpdateOpticsPrefix)), finalizer: Hook(typeof(OpticPicture), nameof(OpticPicture.UpdateOpticsFinalizer)));
+        Patch(harmony, Id.OpticRefresh, typeof(CameraManagerRs), "RefreshCurrentOpticSight", Type.EmptyTypes, true, prefix: Hook(typeof(OpticPicture), nameof(OpticPicture.RefreshPrefix)), finalizer: Hook(typeof(OpticPicture), nameof(OpticPicture.RefreshFinalizer)));
+        Patch(harmony, Id.AimChanged, typeof(ProceduralWeaponAnimation), "OnAimOrPoseChanged", new[] { typeof(bool) }, true, postfix: Hook(typeof(OpticPicture), nameof(OpticPicture.AimChangedPostfix)));
         // The sway and the recoil.
         Patch(harmony, Id.Effectors, typeof(ProceduralWeaponAnimation), "ProcessEffectors", null, true, prefix: Hook(typeof(AimArms), nameof(AimArms.EveryFramePrefix)));
         Patch(harmony, Id.Strategy, typeof(ThirdPersonStrategy), "ProcessEffectors", null, true, prefix: Hook(typeof(AimArms), nameof(AimArms.BreatheAsFirstPerson)));

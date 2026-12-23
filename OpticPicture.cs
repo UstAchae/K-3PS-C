@@ -1,306 +1,175 @@
 using EFT;
 using EFT.Animations;
 using EFT.CameraControl;
+using RenderStackStructure.ScopeMaskRenderingStructure;
 using UnityEngine;
 
 namespace EFTNewCamera;
 
+// The pictures in the magnified sights and the marks of the red dots, for the player seen in third person.
+//
+// The magnified sights: the game turns a sight's own camera on only in first person: ProceduralWeaponAnimation.UpdateOptics
+// is asked for on an aim only then, and it and CameraManagerRs.RefreshCurrentOpticSight each look at the point of view
+// again (read from 1.3.5's machine code). For our player they are asked, and read it as first person while they run, so the
+// game's own choice of the sight, its screens and its lenses holds. In the chest stance they are not: nothing is looked
+// through, and no sight renders the scene again. (2.x turned the sights on and off itself.)
+//
+// The red dots: the game draws the marks of those on a list, and a sight goes on it only at the moment it is enabled, if the
+// camera is listening by then. A gun made ready before the camera is never put on it, and its glass stays empty until it is
+// taken out anew. The sights of the gun in hand are put on it here (the list holds each once).
 internal static class OpticPicture
 {
-    private static int _frame = -1;
-    private static OpticSight? _held;
-    // The other sights' optics this turned off (QuietOthers), turned back on when it lets go.
-    private static readonly System.Collections.Generic.List<OpticSight> _quieted = new System.Collections.Generic.List<OpticSight>();
+    private static int _readFrame = -1;
+    private static OpticCameraManagerRs? _manager;
+    private static Camera? _camera;
+
+    private static bool _stance, _aiming;
+    private static int _aimIndex = -1;
+    private static bool _changed = true;
+    private static float _listedAt;
+    private const float ListAgainSeconds = 1f;   // of aiming (the camera may have been made anew)
+
+    private static void Read()
+    {
+        if (_readFrame == Time.frameCount)
+            return;
+        _readFrame = Time.frameCount;
+        _manager = CameraManager.Exist ? CameraManager.Instance?.OpticCameraManager?.TryCast<OpticCameraManagerRs>() : null;
+        _camera = _manager?.Camera;
+    }
 
     internal static bool IsCamera(Camera camera)
     {
-        try
-        {
-            Camera? optic = CameraManager.Instance?.OpticCameraManager?.Camera;
-            return optic != null && optic.GetInstanceID() == camera.GetInstanceID();
-        }
-        catch
-        {
-            return false;
-        }
+        Read();
+        return Il2.Same(camera, _camera);
     }
 
-    internal static void Apply(Player player)
+    private static bool Ours(ProceduralWeaponAnimation? animation) =>
+        NewCameraSwitch.Enabled && Il2.Same(NewCameraSwitch.MainPlayer?.ProceduralWeaponAnimation, animation);
+
+    // Read as first person, if it is ours to; true when it was changed, and has to be put back.
+    private static bool AsFirstPerson(ProceduralWeaponAnimation? animation)
     {
-        if (_frame == Time.frameCount)
+        if (animation == null || animation._pointOfView != EPointOfView.ThirdPerson || ChestStance.Active || !Ours(animation))
+            return false;
+        animation._pointOfView = EPointOfView.FirstPerson;
+        return true;
+    }
+
+    internal static void UpdateOpticsPrefix(ProceduralWeaponAnimation __instance, out bool __state)
+    {
+        GamePatches.Ran[(int)GamePatches.Id.Optics] = true;
+        __state = AsFirstPerson(__instance);
+    }
+
+    internal static void UpdateOpticsFinalizer(ProceduralWeaponAnimation __instance, bool __state)
+    {
+        if (__state)
+            __instance._pointOfView = EPointOfView.ThirdPerson;
+    }
+
+    internal static void RefreshPrefix(CameraManagerRs __instance, out bool __state)
+    {
+        GamePatches.Ran[(int)GamePatches.Id.OpticRefresh] = true;
+        __state = AsFirstPerson(__instance._opticSightSource);
+    }
+
+    internal static void RefreshFinalizer(CameraManagerRs __instance, bool __state)
+    {
+        if (__state && __instance._opticSightSource is { } animation)
+            animation._pointOfView = EPointOfView.ThirdPerson;
+    }
+
+    // An aim taken or let go, another sight or another of its modes: in first person the game asks for the sights itself.
+    internal static void AimChangedPostfix(ProceduralWeaponAnimation __instance, bool __0)
+    {
+        GamePatches.Ran[(int)GamePatches.Id.AimChanged] = true;
+        if (__instance._pointOfView == EPointOfView.ThirdPerson && Ours(__instance))
+            __instance.UpdateOptics(__0);
+    }
+
+    // The game's list of the gun's sights was made again.
+    internal static void SightsChanged() => _changed = true;
+
+    // Once a frame, after the stance is known.
+    internal static void Update(Player player)
+    {
+        ProceduralWeaponAnimation? animation = player.ProceduralWeaponAnimation;
+        if (animation == null)
             return;
-        _frame = Time.frameCount;
-
-        try
+        if (ChestStance.Active != _stance)
         {
-            ProceduralWeaponAnimation? animation = player.ProceduralWeaponAnimation;
-            OpticCameraManager? manager = CameraManager.Instance?.OpticCameraManager;
-            if (animation == null || manager == null)
-            {
-                ReleaseHeld();
-                return;
-            }
-
-            bool aiming = player.HandsController != null && player.HandsController.IsAiming;
-            ProceduralWeaponAnimation.SightNBone? scope = Scopes.Current(animation);
-            // The stock at the chest (ChestStance): nothing is looked through, so no sight makes its picture (the game
-            // would render its whole scene again for it every frame); the sight aimed through next is turned on again.
-            // (Only while the stance is held, 1.9.36: by its weight, which eases out as the gun comes back up to the eye,
-            // the sight stayed off all the way up and came on at the end, its lens black before the eye and then the
-            // picture; the user's, 2026-11-27: "从抵肩瞄准回到瞄准时，能看到光学瞄具从变黑变回工作状态的切换，这里穿帮
-            // 了". Let go, it is on again from the first frame, the gun still down at the chest.)
-            if (aiming && ChestStance.Active)
-            {
-                ReleaseHeld();
-                if (animation.ScopeAimTransforms != null)
-                    foreach (ProceduralWeaponAnimation.SightNBone sat in animation.ScopeAimTransforms)
-                    {
-                        OpticSight? optic = sat.ScopePrefabCache != null ? sat.ScopePrefabCache.CurrentModOpticSight : null;
-                        if (optic == null || !optic.enabled)
-                            continue;
-                        optic.enabled = false;
-                        if (!_quieted.Contains(optic))
-                            _quieted.Add(optic);
-                    }
-                return;
-            }
-            OpticSight? picture = null;
-            if (aiming && scope != null)
-            {
-                OpticSight? sight = Resolve(animation);
-                if (WantsPicture(scope, sight) && sight != null && sight.gameObject.activeInHierarchy)
-                    picture = sight;
-            }
-
-            // 正在看普通放大镜时，画面留给它。否则打开枪上那块自己出画面的屏幕（MP-155 智能瞄具）。
-            // 通过全息、红点瞄准时屏幕不开：开着的瞄具镜片登记在游戏那里，游戏就不把准星放到超分之后画，准星会拖影。
-            bool throughCollimator = aiming && picture == null && scope?.ScopePrefabCache != null && scope.ScopePrefabCache.HasCollimators;
-            OpticSight? screen = picture == null && !throughCollimator ? FindScreen(animation) : null;
-            OpticSight? show = picture ?? screen;
-            if (show == null)
-            {
-                ReleaseHeld();
-                return;
-            }
-
-            QuietOthers(animation, show);
-            Hold(show);
+            _stance = ChestStance.Active;
+            animation.UpdateOptics(false);
         }
-        catch
+        bool aiming = animation.IsAiming;
+        int index = animation.AimIndex;
+        if (_changed || aiming != _aiming || index != _aimIndex || aiming && Time.time - _listedAt > ListAgainSeconds)
         {
+            _changed = false;
+            _aiming = aiming;
+            _aimIndex = index;
+            _listedAt = Time.time;
+            try
+            {
+                ListMarks(animation);
+            }
+            catch (System.Exception e)
+            {
+                Il2.Once($"The red dots' marks were not listed (said once): {e}");
+            }
         }
     }
 
-    // Handed back to the game: the sights this turned off on again, and the held one on only if the player still aims
-    // through it (the game switches it as the aim changes from then on).
-    internal static void Release(Player? player)
+    private static void ListMarks(ProceduralWeaponAnimation animation)
     {
-        try
-        {
-            foreach (OpticSight sight in _quieted)
-            {
-                if (sight != null && !sight.enabled)
-                    sight.enabled = true;
-            }
-            if (_held != null)
-            {
-                bool aimed = player?.HandsController != null && player.HandsController.IsAiming && player.ProceduralWeaponAnimation != null
-                    && Same(Resolve(player.ProceduralWeaponAnimation), _held);
-                OpticSight.OpticSightState.Value = new OpticSight.OpticSightStatus
-                {
-                    IsEnabled = aimed,
-                    OpticSight = _held
-                };
-            }
-        }
-        catch
-        {
-        }
-
-        _quieted.Clear();
-        _held = null;
-        _frame = -1;
-    }
-
-    private static void ReleaseHeld()
-    {
-        if (_held == null)
+        Read();
+        var controller = _manager?._scopeOverlayController;
+        ScopeOverlay? overlay = controller?._feature?.TryCast<ScopeOverlay>();
+        var sights = animation.ScopeAimTransforms;
+        if (controller == null || overlay == null || sights == null)
             return;
-
-        try
+        for (int i = 0; i < sights.Count; i++)
         {
-            OpticSight.OpticSightStatus state = OpticSight.OpticSightState.Value;
-            if (Same(state.OpticSight, _held))
+            var modes = sights[i]?.ScopePrefabCache?._scopeModeInfos;
+            if (modes == null)
+                continue;
+            for (int j = 0; j < modes.Length; j++)
             {
-                OpticSight.OpticSightState.Value = new OpticSight.OpticSightStatus
-                {
-                    IsEnabled = false,
-                    OpticSight = _held
-                };
+                CollimatorSight? sight = modes[j]?.CollimatorSight;
+                if (sight == null || !sight.isActiveAndEnabled)
+                    continue;
+                int before = Listed(overlay);
+                controller.AddCollimator(sight.Cast<ICollimatorSight>());
+                SightReport.Mark(sight, Listed(overlay) > before);
             }
         }
-        catch
+    }
+
+    private static int Listed(ScopeOverlay overlay) => overlay._collimatorSights?.Count ?? 0;
+
+    // The gun, the head and the camera are placed for the frame: the sight's camera, which the game put on the gun as it
+    // was posed, goes with the gun, and the picture is laid where it stands at infinity.
+    internal static void Placed(Vector3 eye)
+    {
+        Read();
+        if (_camera == null || !_camera.isActiveAndEnabled)
         {
-        }
-
-        _held = null;
-    }
-
-    // 普通放大瞄具走 IsOptic。斜边热成像和带专用瞄准面的智能瞄具（MP-155 Ultima）不是这条，
-    // 但身上仍有热成像或夜视画面，第三人称下也要打开。
-    private static bool WantsPicture(ProceduralWeaponAnimation.SightNBone scope, OpticSight? sight)
-    {
-        if (scope.IsOptic)
-            return true;
-
-        if (sight != null && sight.IsThermalSightAvailableAt45Degrees)
-            return true;
-
-        if (scope.ScopePrefabCache != null && scope.ScopePrefabCache.CurrentModHasOptics)
-            return true;
-
-        if (scope.Mod != null && !string.IsNullOrEmpty(scope.Mod.CustomAimPlane) && sight != null)
-            return true;
-
-        return HasScopeFilter(sight);
-    }
-
-    private static bool HasScopeFilter(OpticSight? sight)
-    {
-        if (sight?.ScopeData == null)
-            return false;
-
-        try
-        {
-            object data = sight.ScopeData;
-            if (Flag(data, "ThermalVisionData", "ThermalVision"))
-                return true;
-
-            return Flag(data, "NightVisionData", "NightVision");
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool Flag(object owner, string childName, string flagName)
-    {
-        object? child = owner.GetType().GetProperty(childName)?.GetValue(owner)
-            ?? owner.GetType().GetField(childName)?.GetValue(owner);
-        if (child == null)
-            return false;
-
-        object? flag = child.GetType().GetProperty(flagName)?.GetValue(child)
-            ?? child.GetType().GetField(flagName)?.GetValue(child);
-        return flag is bool on && on;
-    }
-
-    // 第三人称下游戏不会跑第一人称那套开关。智能瞄具的屏幕不占当前瞄准位，也要单独打开。
-    // 斜边热成像（T12W 之类）也带专用瞄准面，但只在侧过枪通过它瞄准时才要画面（WantsPicture 管）：一直开着的话，
-    // 游戏一直登记着它的镜片，就不再把全息、红点的准星放到超分之后画，准星回到 DLSS 混合的画面里拖影。
-    private static OpticSight? FindScreen(ProceduralWeaponAnimation animation)
-    {
-        if (animation.ScopeAimTransforms == null)
-            return null;
-
-        OpticSight? screen = null;
-        foreach (ProceduralWeaponAnimation.SightNBone sat in animation.ScopeAimTransforms)
-        {
-            ScopePrefabCache? cache = sat.ScopePrefabCache;
-            if (cache == null || !cache.CurrentModHasOptics || cache.CurrentModOpticSight == null)
-                continue;
-
-            bool ownScreen = cache.CurrentModIgnoreOpticsForCameraPlane
-                || (sat.Mod != null && !string.IsNullOrEmpty(sat.Mod.CustomAimPlane));
-            if (!ownScreen || !cache.CurrentModOpticSight.gameObject.activeInHierarchy
-                || cache.CurrentModOpticSight.IsThermalSightAvailableAt45Degrees)
-                continue;
-
-            screen = cache.CurrentModOpticSight;
-        }
-
-        return screen;
-    }
-
-    private static void QuietOthers(ProceduralWeaponAnimation animation, OpticSight keep)
-    {
-        if (animation.ScopeAimTransforms == null)
+            OpticInfinity.Release();
             return;
-
-        foreach (ProceduralWeaponAnimation.SightNBone sat in animation.ScopeAimTransforms)
-        {
-            OpticSight? sight = sat.ScopePrefabCache != null ? sat.ScopePrefabCache.CurrentModOpticSight : null;
-            if (sight == null || Same(sight, keep) || !sight.enabled)
-                continue;
-
-            sight.enabled = false;
-            if (!_quieted.Contains(sight))
-                _quieted.Add(sight);
         }
+        AimArms.CarryOptic(_camera);
+        OpticSight? sight = _manager?.CurrentOpticSight;
+        OpticInfinity.Place(sight, _camera, _manager!._isScreenMode, eye);
+        SightReport.Picture(sight, _camera, _manager);
     }
 
-    private static void Hold(OpticSight sight)
+    internal static void Release()
     {
-        if (!sight.enabled)
-            sight.enabled = true;
-        sight.LensFade(false);
-
-        OpticSight? current = CameraManager.Instance?.OpticCameraManager?.CurrentOpticSight;
-        if (current != null && !Same(current, sight))
-        {
-            OpticSight.OpticSightState.Value = new OpticSight.OpticSightStatus
-            {
-                IsEnabled = false,
-                OpticSight = current
-            };
-        }
-
-        OpticSight.OpticSightStatus state = OpticSight.OpticSightState.Value;
-        if (!state.IsEnabled || !Same(state.OpticSight, sight))
-        {
-            OpticSight.OpticSightState.Value = new OpticSight.OpticSightStatus
-            {
-                IsEnabled = true,
-                OpticSight = sight
-            };
-        }
-
-        _held = sight;
-    }
-
-    internal static OpticSight? ResolveForElevation(ProceduralWeaponAnimation.SightNBone scope)
-    {
-        Transform? bone = scope.Bone;
-        if (bone == null) return null;
-        ScopePrefabCache? cache = bone.GetComponentInParent<ScopePrefabCache>(true);
-        if (cache != null && cache.CurrentModHasOptics && cache.CurrentModOpticSight != null)
-            return cache.CurrentModOpticSight;
-        return bone.GetComponentInParent<OpticSight>(true) ?? bone.GetComponentInChildren<OpticSight>(true);
-    }
-
-    private static OpticSight? Resolve(ProceduralWeaponAnimation animation)
-    {
-        Transform? bone = Scopes.Current(animation)?.Bone;
-        if (bone == null)
-            return null;
-
-        ScopePrefabCache? cache = bone.GetComponentInParent<ScopePrefabCache>(true);
-        if (cache != null && cache.CurrentModHasOptics && cache.CurrentModOpticSight != null)
-            return cache.CurrentModOpticSight;
-
-        OpticSight? sight = bone.GetComponentInParent<OpticSight>(true);
-        if (sight != null)
-            return sight;
-
-        return bone.GetComponentInChildren<OpticSight>(true);
-    }
-
-    private static bool Same(Object? left, Object? right)
-    {
-        if (left == null || right == null)
-            return left == right;
-
-        return left.GetInstanceID() == right.GetInstanceID();
+        OpticInfinity.Release();
+        _stance = _aiming = false;
+        _aimIndex = -1;
+        _changed = true;
+        _readFrame = -1;
     }
 }

@@ -127,6 +127,7 @@ internal static class NewCameraSwitch
         ChooseSkeleton(player!);
         CameraNear.Apply();
         ChestStance.Update(player!);
+        OpticPicture.Update(player!);
         CameraPosition.UpdateAimEye(player!);
         AimArms.Apply(player!);
         BodySkins.EnsureBody(player!);
@@ -171,6 +172,7 @@ internal static class NewCameraSwitch
     {
         CameraPosition.ResetAimEye();
         CameraNear.Release();
+        OpticPicture.Release();
         AimArms.Release(player);
         BodyVisibility.Restore();
         HideoutGear.Release(player);
@@ -231,12 +233,22 @@ internal static class NewCameraSwitch
 
     private static void OnCameraPreCull(Camera camera, bool stack)
     {
-        if (!Enabled || camera == null || !Il2.Same(camera, GameCamera))
+        if (!Enabled || camera == null)
+            return;
+        bool main = Il2.Same(camera, GameCamera);
+        // A magnified sight's camera, culled before the main one: the gun it sits on is placed for the frame first.
+        if (!main && (GameCamera == null || !OpticPicture.IsCamera(camera)))
             return;
 
         Player? player = MainPlayer;
-        if (player == null || HideoutWorkout.Place(player, camera))
+        if (player == null || main && HideoutWorkout.Place(player, camera))
             return;
+        if (!main)
+        {
+            if (_mainPlacedFrame == Time.frameCount)
+                return;
+            camera = GameCamera!;
+        }
         int frame = Time.frameCount;
         if (_mainPlacedFrame == frame)
         {
@@ -293,6 +305,7 @@ internal static class NewCameraSwitch
         _poseFrame = frame;
         CameraPose.RaisePlaced(player);
         camera.transform.SetPositionAndRotation(_posePosition, _poseRotation);
+        OpticPicture.Placed(_posePosition);
 
         _fromHead = Vector3.Distance(_posePosition, headPosition);
         _lookOff = Vector3.Angle(_poseRotation * Vector3.forward, player.HandsRotation * Vector3.forward);

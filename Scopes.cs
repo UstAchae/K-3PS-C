@@ -24,6 +24,7 @@ internal static class Scopes
     {
         GamePatches.Ran[(int)GamePatches.Id.Sights] = true;
         IronSightAlignment.Invalidate();
+        OpticPicture.SightsChanged();
         if (__instance == null || __instance.FirstPersonPointOfView || !NewCameraSwitch.Enabled
             || !Il2.Same(NewCameraSwitch.MainPlayer?.ProceduralWeaponAnimation, __instance)
             || __instance.ScopeAimTransforms == null || __instance.ScopeAimTransforms.Count == 0)
