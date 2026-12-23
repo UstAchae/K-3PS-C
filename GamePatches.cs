@@ -23,7 +23,7 @@ internal static class GamePatches
 {
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
-        SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, OpticSync, AimSteady, Count }
+        SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -83,6 +83,7 @@ internal static class GamePatches
         // The mark in them, as it is drawn.
         Patch(harmony, Id.Mark, typeof(CrosshairFeatureRenderer), "Render", Type.EmptyTypes, false, prefix: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkPrefix)), finalizer: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkFinalizer)));
         Patch(harmony, Id.ThermalMark, typeof(CrosshairEffect), "SetAdjustableProjectionMatrices", null, false, prefix: Hook(typeof(OpticElevation), nameof(OpticElevation.ThermalMarkPrefix)), finalizer: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkFinalizer)));
+        Patch(harmony, Id.LensMark, typeof(CrosshairEffect), "Render", null, false, prefix: Hook(typeof(LegacyReticle), nameof(LegacyReticle.DrawPrefix)), postfix: Hook(typeof(LegacyReticle), nameof(LegacyReticle.DrawPostfix)));
         // The sway and the recoil.
         Patch(harmony, Id.Effectors, typeof(ProceduralWeaponAnimation), "ProcessEffectors", null, true, prefix: Hook(typeof(AimArms), nameof(AimArms.EveryFramePrefix)));
         Patch(harmony, Id.Strategy, typeof(ThirdPersonStrategy), "ProcessEffectors", null, true, prefix: Hook(typeof(AimArms), nameof(AimArms.BreatheAsFirstPerson)));

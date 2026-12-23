@@ -1,4 +1,5 @@
 using EFT.CameraControl;
+using RenderStackStructure.ImageEffects.CrosshairEffectStructure;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -6,7 +7,9 @@ namespace EFTNewCamera;
 
 // The mark of the old scopes whose drum moves it (PU, PSO-1): a picture on the lens (_MarkTex), moved by drawing it shifted
 // into a texture of our own. The game draws the mark with what it finds on the lens's renderer first, then its material
-// (CrosshairEffectHelper.CopyTexture), so the texture is put on the renderer only.
+// (CrosshairEffectHelper.CopyTexture), so the texture is put on the renderer only. And only as the mark is drawn: laying the
+// sight's picture (ScopeOverlayRenderer.RecordLens) the game sets a block of its own on the lens every frame, with no mark in
+// it, so one put there earlier was gone by then, and the mark never moved (up to 3.0.0-dev.8).
 internal static class LegacyReticle
 {
     private static readonly int MarkId = Shader.PropertyToID("_MarkTex");
@@ -16,6 +19,8 @@ internal static class LegacyReticle
     private static MaterialPropertyBlock? _block;
     private static CommandBuffer? _draw;
     private static float _drawn = float.NaN;
+    private static OpticSight? _sight;
+    private static bool _said;
 
     internal static string State => _shifted != null ? $"moved by {_drawn:0.0000} of itself" : "left where it is";
 
@@ -41,6 +46,7 @@ internal static class LegacyReticle
                 return;
             }
             _lens = lens;
+            _sight = sight;
             _source = source;
             _shifted = new RenderTexture(source.width, source.height, 0, RenderTextureFormat.ARGB32)
                 { name = "Reticle moved", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
@@ -60,7 +66,22 @@ internal static class LegacyReticle
             Graphics.ExecuteCommandBuffer(_draw);
             _drawn = uv;
         }
-        Put(_shifted!);
+    }
+
+    internal static void DrawPrefix()
+    {
+        GamePatches.Ran[(int)GamePatches.Id.LensMark] = true;
+        if (_shifted != null && _lens != null)
+            Put(_shifted);
+    }
+
+    // What the mark was really drawn with, said once for each sight.
+    internal static void DrawPostfix(CrosshairEffect __instance)
+    {
+        if (_said || _shifted == null || _lens == null || !Il2.Same(__instance._opticSight as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase, _sight))
+            return;
+        _said = true;
+        Plugin.Log?.LogInfo($"The mark on {_lens.name} is drawn with the moved picture: {Il2.Same(__instance._propertyBlock?.GetTexture(MarkId), _shifted)}.");
     }
 
     // What the game set on the lens is kept.
@@ -82,8 +103,10 @@ internal static class LegacyReticle
             Object.Destroy(_shifted);
         }
         _lens = null;
+        _sight = null;
         _source = null;
         _shifted = null;
+        _said = false;
         _drawn = float.NaN;
     }
 }

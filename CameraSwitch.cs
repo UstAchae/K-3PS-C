@@ -267,6 +267,7 @@ internal static class NewCameraSwitch
             return;
         _mainPlacedFrame = frame;
 
+        GunBounds.Before();
         AimArms.UnliftHead(head);
         AimArms.FollowMountedGun(player);
         Quaternion headRotation = head.rotation;

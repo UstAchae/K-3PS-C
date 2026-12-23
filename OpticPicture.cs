@@ -152,7 +152,7 @@ internal static class OpticPicture
                     cameras.SetPlayer(player);
                 }
                 if (changed)
-                    GunOcclusion.Changed(player);
+                    GunBounds.Changed(player);
                 ListMarks(animation);
                 GiveMark(scope);
                 SightReport.Gun(animation);
@@ -237,13 +237,14 @@ internal static class OpticPicture
         }
         OpticInfinity.Place(sight, _camera, _manager!._isScreenMode, eye);
         SightReport.Picture(sight, _camera, _manager);
+        GunBounds.After(_camera);
     }
 
     internal static void Release()
     {
         OpticInfinity.Release();
         OpticElevation.Release();
-        GunOcclusion.Release();
+        GunBounds.Release();
         _dot = null;
         _mode = -1;
         _stance = _aiming = false;
