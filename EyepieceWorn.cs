@@ -95,6 +95,7 @@ internal static partial class NightVisionEyepieces
         _ready = present && filter != null && ImageReady;
         bool switchedOn = _ready && item?.Togglable != null && item.Togglable.On;
         _split = present && _ready ? FlipProgress(switchedOn) : 0f;
+        KeepInStep(player, item, filter, switchedOn);
         bool filterOn = filter != null && filter.On;
         // The picture comes on once the goggles are down and the game's own switching is through, as in the vanilla view.
         bool powered = switchedOn && _split >= 0.999f && filterOn && !filter!.InProcessSwitching;
@@ -103,6 +104,7 @@ internal static partial class NightVisionEyepieces
         if (on && !Active)
             Il2.Once($"Eyepieces: {_device.Node}'s tubes on.");
         Active = on;
+        KeepSharp(filter, on && !filter!.InProcessSwitching);
         KeepGlow(present ? _worn : null);
         if (present)
             Note(filter);
@@ -215,6 +217,7 @@ internal static partial class NightVisionEyepieces
         Array.Clear(_power);
         _switched = false;
         KeepGlow(null);
+        KeepSharp(Filter(), false);
         if (_lenses != null)
             UnityEngine.Object.Destroy(_lenses);
         _lenses = null;
@@ -297,6 +300,64 @@ internal static partial class NightVisionEyepieces
             Il2.Once($"Eyepieces: the game's filter lay over the whole frame for {_filterShown} frame(s) with goggles worn ({(_body != null ? _device.Node : "none found")}).");
             _filterShown = 0;
         }
+    }
+
+    // The game switches its night vision only as the goggles are switched. A pair already on as the hideout (or a raid) is
+    // entered was switched before there was anything to hear it, and the lenses stayed dark until another was put on
+    // (2026-12-23): when the two have not agreed for a moment, the game is told of the goggles once more, and, should that
+    // do nothing, its night vision is switched here.
+    private const float StepSeconds = 0.5f;
+    private const int ToldFirst = 2, MostTries = 20;
+    private static float _apartSince = -1f;
+    private static int _tries;
+
+    private static void KeepInStep(Player player, NightVisionComponent? item, NightVisionController? filter, bool switchedOn)
+    {
+        if (!_ready || item == null || filter == null || filter.On == switchedOn)
+        {
+            if (_tries > 0 && filter != null)
+                Plugin.Log?.LogInfo($"Eyepieces: the game's night vision is {(filter.On ? "on" : "off")} as the goggles are, after {_tries} tries.");
+            _apartSince = -1f;
+            _tries = 0;
+            return;
+        }
+        if (filter.InProcessSwitching || _apartSince < 0f)
+        {
+            _apartSince = Time.time;
+            return;
+        }
+        if (Time.time - _apartSince < StepSeconds || _tries >= MostTries)
+            return;
+        _apartSince = Time.time;
+        _tries++;
+        if (_tries == 1)
+            Plugin.Log?.LogInfo($"Eyepieces: the goggles are {(switchedOn ? "on" : "off")} and the game's night vision is not (enabled {filter.Enabled}); told again.");
+        if (_tries <= ToldFirst)
+            player.NightVisionObserver?.OnSet();
+        else
+        {
+            if (switchedOn && item.Template != null)
+                filter.ApplyTemplate(item.Template.Cast<INightVisionComponentTemplate>());
+            filter.StartSwitch(switchedOn);
+        }
+    }
+
+    // The game blurs what is near with the night vision on, after the lenses are laid in: the goggles' own blur ran over the
+    // edge of the picture in them, a grey rim along it. Left to the player's own setting while this mod draws the lenses.
+    private static bool _sharp;
+
+    private static void KeepSharp(NightVisionController? filter, bool ours)
+    {
+        if (ours == _sharp)
+            return;
+        _sharp = ours;
+        DepthOfFieldController? blur = filter?._depthOfField;
+        if (blur == null)
+            return;
+        bool was = blur._effect?.IsEnabled == true;
+        blur.Apply(!ours && filter!.On);
+        if (ours)
+            Il2.Once($"Eyepieces: the game's near blur with the night vision on was {was}, now {blur._effect?.IsEnabled == true}.");
     }
 
     // Each tube's output: struck a moment after the switch, each on its own, up over a moment, and gone like phosphor.

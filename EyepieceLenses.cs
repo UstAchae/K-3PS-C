@@ -176,7 +176,7 @@ internal static partial class NightVisionEyepieces
         float least = (rim + EyeClear) * scale;
         if (along >= least)
             return shift;
-        Il2.Once($"Eyepieces: an eye held back before its eyepiece ({along * 1000f:0.0} mm from its mouth, kept to {least * 1000f:0.0}).");
+        Il2.Once("Eyepieces: an eye held back before its eyepiece.");
         return shift + axis * ((least - along) * Mathf.Clamp01(_split));
     }
 

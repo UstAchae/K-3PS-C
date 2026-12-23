@@ -140,7 +140,25 @@ internal static partial class NightVisionEyepieces
         }
     }
 
-    private static bool _filled;
+    private static bool _filled, _orderNoted;
+
+    // Said once: what the game draws over the frame before and after the lenses are laid in.
+    private static void NoteOrder(GameEffects effects, Camera camera)
+    {
+        System.Text.StringBuilder text = new("Eyepieces: before them");
+        Il2CppSystem.Collections.Generic.List<IImageEffect> list = effects._imageEffects;
+        for (int i = 0; i < list.Count; i++)
+            text.Append(i == 0 ? " " : ", ").Append(list[i].Cast<Il2CppSystem.Object>().GetIl2CppType().Name).Append(list[i].IsEnabled ? " (on)" : "");
+        string ours = effects._commandBuffer.name;
+        text.Append($"; drawn in \"{ours}\"");
+        foreach (CameraEvent at in new[] { CameraEvent.BeforeImageEffects, CameraEvent.AfterImageEffects, CameraEvent.AfterEverything })
+        {
+            text.Append($"; {at}:");
+            foreach (CommandBuffer buffer in camera.GetCommandBuffers(at))
+                text.Append(' ').Append(buffer.name).Append(',');
+        }
+        Plugin.Log?.LogInfo(text.ToString());
+    }
 
     private static void Render(GameEffects effects, FeatureContext context, Camera camera)
     {
@@ -169,6 +187,11 @@ internal static partial class NightVisionEyepieces
         bool enabled = effects.HasEnabledEffects;
         RenderTargetIdentifier frame = enabled ? context.GetCameraTarget(point) : context.GetCurrentActive(point);
         Compose(effects._commandBuffer, frame, size);
+        if (Active && !_orderNoted)
+        {
+            _orderNoted = true;
+            NoteOrder(effects, camera);
+        }
         Il2.Once($"Eyepieces: the frame there is {size.width}x{size.height} {size.graphicsFormat}, at {point}, {(enabled ? "after the game's effects" : "with none of the game's effects on")}; the camera draws {camera.pixelWidth}x{camera.pixelHeight}.");
     }
 
