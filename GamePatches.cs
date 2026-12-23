@@ -23,7 +23,8 @@ internal static class GamePatches
 {
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
-        SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady, Count }
+        SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady,
+        ImageEffects, NightFilter, NightMask, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -84,6 +85,15 @@ internal static class GamePatches
         Patch(harmony, Id.Mark, typeof(CrosshairFeatureRenderer), "Render", Type.EmptyTypes, false, prefix: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkPrefix)), finalizer: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkFinalizer)));
         Patch(harmony, Id.ThermalMark, typeof(CrosshairEffect), "SetAdjustableProjectionMatrices", null, false, prefix: Hook(typeof(OpticElevation), nameof(OpticElevation.ThermalMarkPrefix)), finalizer: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkFinalizer)));
         Patch(harmony, Id.LensMark, typeof(CrosshairEffect), "Render", null, false, prefix: Hook(typeof(LegacyReticle), nameof(LegacyReticle.DrawPrefix)), postfix: Hook(typeof(LegacyReticle), nameof(LegacyReticle.DrawPostfix)));
+        // The night vision in the eyepieces.
+        Patch(harmony, Id.ImageEffects, typeof(RenderStackStructure.Core.ImageEffects), "Render", Type.EmptyTypes, true, postfix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.ImageEffectsPostfix)));
+        Patch(harmony, Id.NightFilter, typeof(RenderStackStructure.ImageEffects.NightVisionStructure.NightVision), "Render", null, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.FilterPrefix)));
+        Patch(harmony, Id.NightMask, typeof(RenderStackStructure.ImageEffects.TextureMaskStructure.TextureMask), "Render", null, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.MaskPrefix)));
+        Patch(harmony, Id.HideoutNight, HideoutNight.Choice(typeof(NightVisionComponent)), "HideoutPlayer's night-vision choice", false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.NightVisionPrefix)));
+        Patch(harmony, Id.HideoutThermal, HideoutNight.Choice(typeof(ThermalVisionComponent)), "HideoutPlayer's thermal choice", false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.ThermalPrefix)));
+        Patch(harmony, Id.HideoutNightHandler, typeof(HideoutPlayer), "NightVisionHandler", Type.EmptyTypes, false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.HandlerPrefix)));
+        Patch(harmony, Id.HideoutThermalHandler, typeof(HideoutPlayer), "ThermalVisionHandler", Type.EmptyTypes, false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.ThermalHandlerPrefix)));
+        Patch(harmony, Id.HideoutNightButton, typeof(HideoutScreenOverlay), "EnableNightVisionButton", Type.EmptyTypes, false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.ButtonPrefix)));
         // The sway and the recoil.
         Patch(harmony, Id.Effectors, typeof(ProceduralWeaponAnimation), "ProcessEffectors", null, true, prefix: Hook(typeof(AimArms), nameof(AimArms.EveryFramePrefix)));
         Patch(harmony, Id.Strategy, typeof(ThirdPersonStrategy), "ProcessEffectors", null, true, prefix: Hook(typeof(AimArms), nameof(AimArms.BreatheAsFirstPerson)));

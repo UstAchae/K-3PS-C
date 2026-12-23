@@ -1,0 +1,390 @@
+using System;
+using EFT;
+using EFT.CameraControl;
+using EFT.InventoryLogic;
+using EFT.Visual;
+using UnityEngine;
+
+namespace EFTNewCamera;
+
+// The goggles worn: found on the player's model, their lenses' places hung on it, how far they are flipped down and how
+// bright their tubes are. The eyepieces show the night vision in the lenses alone; the game's own filter over the frame
+// is left out meanwhile (EyepieceImage.cs), so what is seen past the goggles is the naked eye's.
+// (From NightVisionEyepieces.cs for the SPT 5.0.0 line. Not in yet: the pods swung up one by one, the mount set by keys,
+// the shade of the sealed eyecups, the near blur, the infrared lights, the thermal and the other mods' pictures.)
+internal static partial class NightVisionEyepieces
+{
+    internal static bool EyepieceGlow;              // the lenses' light spread over the glass and eyecups (F12)
+    internal static float EyeShift = 0.8f;          // how far each half of the device comes in, as a share of the way from its centre lens
+    internal static bool Active { get; private set; }
+
+    private const int CentreLensA = 0, CentreLensB = 2;   // each eyecup's first lens; which is left is decided against the camera
+    private const int SearchFrames = 30, UnknownFrames = 300;
+    private const float HoldFilterSeconds = 1f;
+    private const float FlipSettleSeconds = 3f;
+    private const float WarmUp = 0.15f;           // seconds from switch-on to full output
+    private const float Strike = 0.45f;           // the output the tubes jump to the moment they are switched on
+    private const float Afterglow = 0.025f;       // the phosphor's decay time once switched off (s)
+    private const float Stagger = 0.12f;          // the longest a tube lags the switch (s)
+    private const float LensBrightness = 1.15f;   // the lenses against the dark around them
+    private const float GlowStrength = 0.55f;     // their light spread over the glass and eyecups
+    private const float Distortion = 0.1f;        // pincushion: the share by which a line of sight at FieldEdge looks nearer the axis,
+    private const float FieldEdge = 25f;          // degrees off a tube's axis, for an eye DistortionFar from the lenses
+
+    private static readonly int PowerId = Shader.PropertyToID("_Power"), LampId = Shader.PropertyToID("_Lamp");
+    private static readonly int TubePowerId = Shader.PropertyToID("_TubePower"), TubeMottleId = Shader.PropertyToID("_TubeMottle");
+
+    private static Device _device = Devices[0];
+    private static Transform? _body;                // the goggles' own node: the tubes are given in its frame
+    private static NightVisionDevice? _worn;        // the game's component over it
+    private static CurveRotator? _rotator;
+    private static GameObject? _lenses;
+    private static Transform[] _lensNodes = Array.Empty<Transform>();
+    private static Vector4[] _lensFloors = Array.Empty<Vector4>();   // each lens's centre on the floor in its node's frame, w its radius
+    private static float _split;                    // how far the goggles are down before the eyes
+    private static int _searchedFrame = -1000;
+    private static IntPtr _unknown;                 // the item worn whose model is none of ours: not looked for as often
+
+    private static bool BinocularOn => _split > 0.001f && _body != null;
+
+    // The game's night-vision filter to be left out this frame.
+    private static bool FilterOff => Active || BinocularOn || HoldFilter;
+
+    private static NightVisionController? Filter()
+    {
+        if (!CameraManager.Exist)
+            return null;
+        return CameraManager.Instance?.EffectsController?.TryCast<EmptyEffectController>()?._nightVisionController;
+    }
+
+    internal static void Update(Player player)
+    {
+        if (!LoadShaders())
+            return;
+        NightVisionComponent? item = player.NightVisionObserver?.Component;
+        if (_body == null && item == null && !Active && !HoldFilter && !_filterWasOn)
+            return;
+        if (CupsChanged())
+        {
+            Plugin.Log?.LogInfo($"Eyepieces: {_device.Node}'s eyecups {(_device.CupOff ? "put on" : "taken off")}.");
+            Release();
+        }
+        // Looked for when there is none or the one had is gone, put away or no longer the one worn.
+        bool gone = _body == null || !_body.gameObject.activeInHierarchy || !Il2.Same(_body.root, player.transform.root) || WornElsewhere(item);
+        int every = item == null ? int.MaxValue : Time.time < _holdFilterUntil ? 1 : item.Pointer == _unknown ? UnknownFrames : SearchFrames;
+        if (gone && Time.frameCount - _searchedFrame >= every)
+        {
+            _searchedFrame = Time.frameCount;
+            Transform? found = FindDevice(player, item, out Device kind, out NightVisionDevice? device);
+            if (!Il2.Same(found, _body))
+            {
+                if (_body is not null)
+                    Release();
+                _searchedFrame = Time.frameCount;
+                if (found != null)
+                    Attach(found, kind, device);
+            }
+            _unknown = found == null && item != null ? item.Pointer : IntPtr.Zero;
+        }
+        else if (gone && item == null && _body is not null)
+            Release();
+
+        NightVisionController? filter = Filter();
+        KeepFilterHeld(item, filter);
+        bool present = _body != null && _body.gameObject.activeInHierarchy;
+        _ready = present && filter != null && ImageReady;
+        bool switchedOn = _ready && item?.Togglable != null && item.Togglable.On;
+        _split = present && _ready ? FlipProgress(switchedOn) : 0f;
+        bool filterOn = filter != null && filter.On;
+        // The picture comes on once the goggles are down and the game's own switching is through, as in the vanilla view.
+        bool powered = switchedOn && _split >= 0.999f && filterOn && !filter!.InProcessSwitching;
+        float power = Power(powered);
+        bool on = _ready && (powered || power > 0.01f && filterOn);
+        if (on && !Active)
+            Il2.Once($"Eyepieces: {_device.Node}'s tubes on.");
+        Active = on;
+        KeepGlow(present ? _worn : null);
+        if (present)
+            Note(filter);
+    }
+
+    // The goggles on the player's model that are not the ones worn: another pair put on.
+    private static bool WornElsewhere(NightVisionComponent? item) => item != null && _worn != null && !Il2.Same(_worn._nightVision, item);
+
+    private static readonly EquipmentSlot[] FaceSlots = { EquipmentSlot.Headwear, EquipmentSlot.FaceCover, EquipmentSlot.Eyewear };
+
+    private static Transform? FindDevice(Player player, NightVisionComponent? item, out Device kind, out NightVisionDevice? worn)
+    {
+        kind = _device;
+        worn = null;
+        PlayerBody? body = player.PlayerBody;
+        if (body == null || item == null)
+            return null;
+        string unknown = "";
+        Transform? other = null;
+        foreach (EquipmentSlot slot in FaceSlots)
+        {
+            if (!body.SlotViews.TryGetByKey(slot, out PlayerBody.SlotView? view) || view == null || view.Model == null)
+                continue;
+            foreach (NightVisionDevice device in view.Model.GetComponentsInChildren<NightVisionDevice>(true))
+            {
+                bool its = Il2.Same(device._nightVision, item);
+                foreach (Transform node in device.GetComponentsInChildren<Transform>(true))
+                {
+                    string name = node.name;
+                    foreach (Device known in Devices)
+                    {
+                        if (known.Thermal || name != known.Node || !node.gameObject.activeInHierarchy)
+                            continue;
+                        if (known.CupNode.Length > 0 && HasCups(node, known) == known.CupOff)
+                            continue;
+                        if (!its && other != null)
+                            continue;
+                        kind = known;
+                        worn = device;
+                        if (its)
+                            return node;
+                        other = node;
+                    }
+                }
+                unknown = device.name;
+            }
+        }
+        // (A pair on the face whose model holds another item object than the one the player's night vision follows.)
+        if (other != null)
+        {
+            Il2.Once($"Eyepieces: {kind.Node} taken by its model; its item is another object than the one worn.");
+            return other;
+        }
+        if (unknown.Length > 0)
+            Il2.Once($"Eyepieces: the goggles worn ({unknown}) are none this mod knows; the game's own filter is left to them.");
+        return null;
+    }
+
+    private static T? Above<T>(Transform from) where T : Component
+    {
+        for (Transform? at = from; at != null; at = at.parent)
+        {
+            T? found = at.GetComponent<T>();
+            if (found != null)
+                return found;
+        }
+        return null;
+    }
+
+    private static void Attach(Transform body, Device kind, NightVisionDevice? device)
+    {
+        _device = kind;
+        _body = body;
+        _worn = device;
+        _rotator = Above<CurveRotator>(body);
+        int layer = body.gameObject.layer;
+        _lenses = new GameObject("Justachae NVG eyepieces") { layer = layer };
+        _lenses.transform.SetParent(body, false);
+        _lensNodes = new Transform[kind.Tubes.Length];
+        _lensFloors = new Vector4[kind.Tubes.Length];
+        for (int i = 0; i < kind.Tubes.Length; i++)
+        {
+            Tube tube = kind.Tubes[i];
+            GameObject lens = new GameObject("lens " + i) { layer = layer };
+            Transform at = lens.transform;
+            at.SetParent(_lenses.transform, false);
+            Vector3 normal = tube.Normal.normalized;
+            at.localPosition = tube.Centre;
+            at.localRotation = Quaternion.LookRotation(normal, Vector3.forward);
+            _lensNodes[i] = at;
+            // The lens's centre on the floor, in this lens node's own frame (its forward along the axis), and its radius.
+            Vector3 floor = tube.LensRadius > 0f ? tube.Lens : tube.Centre - normal * kind.FloorDepth;
+            Vector3 local = Quaternion.Inverse(at.localRotation) * (floor - tube.Centre);
+            _lensFloors[i] = new Vector4(local.x, local.y, local.z, tube.LensRadius > 0f ? tube.LensRadius : kind.LensRadius);
+        }
+        BindPlaces();
+        Plugin.Log?.LogInfo($"Eyepieces: {kind.Node} found on the head, under {_slot!.name}; {(_rotator != null ? "it flips" : "it does not flip")}; {_parts.Count} parts.");
+    }
+
+    // The goggles gone from the face, or this mod let go of: all handed back.
+    internal static void Release()
+    {
+        _ready = false;
+        ShowDeviceAgain();
+        KeepAmbient(false);
+        ClearBuffers();
+        _direct = false;
+        Active = false;
+        Array.Clear(_warm);
+        Array.Clear(_power);
+        _switched = false;
+        KeepGlow(null);
+        if (_lenses != null)
+            UnityEngine.Object.Destroy(_lenses);
+        _lenses = null;
+        _lensNodes = Array.Empty<Transform>();
+        _lensFloors = Array.Empty<Vector4>();
+        ReleasePlaces();
+        _body = null;
+        _worn = null;
+        _rotator = null;
+        _rotatorReversed = false;
+        _flipTarget = -1f;
+        _flipWasOn = false;
+        _flipSeenMoving = false;
+        _split = 0f;
+        _searchedFrame = -1000;
+        ReleaseTargets();
+    }
+
+    // How far the goggles are flipped down, by the game's own turning of them: 0 up, 1 before the eyes. Which end of the
+    // turning is down is learnt from the way it goes when they are switched on.
+    private static bool _rotatorReversed;
+    private static float _flipTarget = -1f, _flipOnSince;
+    private static bool _flipWasOn, _flipSeenMoving;
+
+    private static float FlipProgress(bool on)
+    {
+        if (_rotator == null)
+            return on ? 1f : 0f;
+        float t = _rotator._t;
+        AnimationCurve? curve = _rotator.AnimationCurve;
+        float eased = Mathf.Clamp01(curve != null ? curve.Evaluate(t) : t);
+        float target = _rotator._targetT;
+        if (on != _flipWasOn)
+        {
+            _flipWasOn = on;
+            _flipOnSince = Time.time;
+        }
+        if (target != _flipTarget)
+        {
+            if (_flipTarget >= 0f)
+            {
+                _rotatorReversed = on == target < 0.5f;
+                _flipSeenMoving = true;
+            }
+            _flipTarget = target;
+        }
+        else if (on && !_flipSeenMoving && !_rotator._rotating && Time.time - _flipOnSince > FlipSettleSeconds)
+            _rotatorReversed = eased < 0.5f;
+        return _rotatorReversed ? 1f - eased : eased;
+    }
+
+    // The game's filter not let over the whole frame while the goggles are found (their model comes a little after they
+    // are switched on or changed): held off a moment, and no longer.
+    private static float _holdFilterUntil = -1f;
+    private static bool _ready, _deviceThere, _filterWasOn;
+    private static IntPtr _filterOf, _wornOf;
+    private static int _filterShown;
+
+    private static bool HoldFilter => Time.time < _holdFilterUntil && !_ready;
+
+    private static void KeepFilterHeld(NightVisionComponent? item, NightVisionController? filter)
+    {
+        bool there = _body != null && _body.gameObject.activeInHierarchy && !WornElsewhere(item);
+        bool filterOn = filter != null && filter.On;
+        if (_deviceThere && !there || !there && item == null && Time.time < _holdFilterUntil && filterOn)
+            _holdFilterUntil = Time.time + HoldFilterSeconds;
+        _deviceThere = there;
+        IntPtr of = filter?.Pointer ?? IntPtr.Zero, worn = item?.Pointer ?? IntPtr.Zero;
+        if (of != _filterOf)
+            _ready = false;   // another scene: what was ready was for the last one
+        if (filterOn && item != null && !_ready && worn != _unknown && (!_filterWasOn || of != _filterOf || worn != _wornOf))
+            _holdFilterUntil = Time.time + HoldFilterSeconds;
+        _filterWasOn = filterOn;
+        _filterOf = of;
+        _wornOf = worn;
+        if (filterOn && item != null && worn != _unknown && !FilterOff)
+            _filterShown++;
+        else if (_filterShown > 0)
+        {
+            Il2.Once($"Eyepieces: the game's filter lay over the whole frame for {_filterShown} frame(s) with goggles worn ({(_body != null ? _device.Node : "none found")}).");
+            _filterShown = 0;
+        }
+    }
+
+    // Each tube's output: struck a moment after the switch, each on its own, up over a moment, and gone like phosphor.
+    private static readonly float[] _warm = new float[4], _power = new float[4], _lag = new float[4];
+    private static bool _switched;
+    private static float _sinceSwitch;
+
+    private static float Power(bool on)
+    {
+        if (on != _switched)
+        {
+            _switched = on;
+            _sinceSwitch = 0f;
+            for (int i = 0; i < 4; i++)
+                _lag[i] = UnityEngine.Random.value * Stagger;
+        }
+        _sinceSwitch += Time.deltaTime;
+        Vector4 power = Vector4.zero, mottle = Vector4.zero;
+        float brightest = 0f;
+        for (int i = 0; i < 4; i++)
+        {
+            bool reached = _sinceSwitch >= _lag[i];   // this tube has followed the switch
+            if (on && reached)
+            {
+                _warm[i] = Mathf.Min(_warm[i] + Time.deltaTime / WarmUp, 1f);
+                _power[i] = _warm[i] < 1f ? (Strike + (1f - Strike) * _warm[i]) * (0.7f + 0.3f * UnityEngine.Random.value) : 1f;
+                mottle[i] = 1f - _warm[i];
+            }
+            else if (on || reached)
+            {
+                _warm[i] = 0f;
+                _power[i] *= Mathf.Exp(-Time.deltaTime / Afterglow);
+            }
+            power[i] = _power[i];
+            brightest = Mathf.Max(brightest, power[i]);
+        }
+        for (int i = 1; i < 4 && i < _device.Tubes.Length; i++)
+        {
+            for (int j = 0; j < i; j++)
+            {
+                if (_device.Tubes[j].Centre != _device.Tubes[i].Centre)
+                    continue;
+                power[i] = power[j];   // the same lens listed again
+                mottle[i] = mottle[j];
+                break;
+            }
+        }
+        Material composite = _binocular!;
+        composite.SetVector(TubePowerId, power);
+        composite.SetVector(TubeMottleId, mottle);
+        composite.SetVector(PowerId, new Vector4(0f, 0f, Time.frameCount, 0f));
+        composite.SetVector(LampId, new Vector4(LensBrightness, EyepieceGlow ? GlowStrength : 0f, Distortion, FieldEdge * Mathf.Deg2Rad));
+        return brightest;
+    }
+
+    // The game's own light in the goggles, that lights the wearer's face green: off while this mod draws the lenses.
+    private static NightVisionDevice? _darkened;
+
+    private static void KeepGlow(NightVisionDevice? device)
+    {
+        if (_darkened is not null && !Il2.Same(_darkened, device) && _darkened != null)
+        {
+            Light? given = _darkened._light;
+            if (given != null)
+                given.enabled = _darkened._nightVision?.Togglable != null && _darkened._nightVision.Togglable.On;
+        }
+        _darkened = device;
+        if (device == null)
+            return;
+        Light? light = device._light;
+        if (light != null && light.enabled)
+            light.enabled = false;
+    }
+
+    // Said once a level: what the game lights the night vision with here (the next step's to match in the lenses).
+    private static IntPtr _notedLevel;
+
+    private static void Note(NightVisionController? filter)
+    {
+        if (!Active || filter == null)
+            return;
+        LevelSettings? level = Comfort.Common.Singleton<LevelSettings>.Instance;
+        if (level == null || level.Pointer == _notedLevel)
+            return;
+        _notedLevel = level.Pointer;
+        static string C(Color c) => $"({c.r:0.000},{c.g:0.000},{c.b:0.000})";
+        Plugin.Log?.LogInfo($"Eyepieces: this level's own light {C(level.SkyColor)} {C(level.EquatorColor)} {C(level.GroundColor)} x{level.AmbientIntensity:0.00} {level.AmbientMode}, "
+            + $"with night vision {C(level.NightVisionSkyColor)} {C(level.NightVisionEquatorColor)} {C(level.NightVisionGroundColor)} x{level.NightVisionAmbientIntensity:0.00}; asked for {_ambientSeen}; "
+            + $"the filter: colour {C(filter._nightVisionEffect.CurrentColor)}, intensity {filter._nightVisionEffect.Intensity:0.00}, noise {filter._nightVisionEffect.NoiseIntensity:0.00}.");
+    }
+}

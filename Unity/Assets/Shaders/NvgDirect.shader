@@ -901,7 +901,8 @@ Shader "Justachae/NVG/Direct" {
    float4 frag () : SV_Target { return 0; }
    ENDCG
   }
-  // 26: its motion, as pass 3's, where the frame's depth is its own.
+  // 26: its motion, as pass 3's, where the frame's depth is its own. (By the pixel's own number, not its place in what is drawn to: each half has a
+  // viewport of its own on SPT 5.0.0, where the scissor is not to be had.)
   Pass {
    Cull Back ZWrite Off ZTest Always
    CGPROGRAM
@@ -909,17 +910,17 @@ Shader "Justachae/NVG/Direct" {
    #pragma fragment frag
    #pragma target 3.5
    float4x4 _DirectNowVP, _DirectOldVP, _DirectOldM;
-   struct m2f { float4 pos : SV_POSITION; float4 screen : TEXCOORD0; float4 now : TEXCOORD1; float4 old : TEXCOORD2; };
+   float4 _CameraDepthTexture_TexelSize;
+   struct m2f { float4 pos : SV_POSITION; float4 now : TEXCOORD1; float4 old : TEXCOORD2; };
    m2f motionVert (float4 v : POSITION) {
     m2f o;
     o.pos = UnityObjectToClipPos(v);
-    o.screen = ComputeScreenPos(o.pos);
     o.now = mul(_DirectNowVP, mul(unity_ObjectToWorld, v));
     o.old = mul(_DirectOldVP, mul(_DirectOldM, v));
     return o;
    }
    float4 frag (m2f i) : SV_Target {
-    float scene = SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, i.screen.xy / i.screen.w);
+    float scene = tex2Dlod(_CameraDepthTexture, float4(i.pos.xy * _CameraDepthTexture_TexelSize.xy, 0, 0)).r;
     if (abs(scene - i.pos.z) > max(scene * 0.002, 0.0000003))
      discard;
     return float4((i.now.xy / i.now.w - i.old.xy / i.old.w) * 0.5, 0, 1);

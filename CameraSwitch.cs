@@ -134,6 +134,15 @@ internal static class NewCameraSwitch
         HideoutCinemachine.Update(player!);
         HideoutGear.Update(player!);
         BodyVisibility.Apply(player!);
+        HideoutNight.Update(player!);
+        try
+        {
+            NightVisionEyepieces.Update(player!);
+        }
+        catch (Exception e)
+        {
+            Il2.Once($"The eyepieces' update failed (said once): {e}");
+        }
         _applied = true;
         _appliedTo = player;
         if (!_reported && Time.time - _appliedAt > ReportSeconds)
@@ -170,6 +179,7 @@ internal static class NewCameraSwitch
     // Everything this mod changed handed back, as the game had it; player: the one it was applied to, when still there.
     private static void ReleaseAll(Player? player)
     {
+        NightVisionEyepieces.Release();
         CameraPosition.ResetAimEye();
         CameraNear.Release();
         OpticPicture.Release();
@@ -207,6 +217,8 @@ internal static class NewCameraSwitch
     {
         if (_poseFrame == Time.frameCount && Il2.Same(camera, GameCamera))
             AimReport.Drawn();
+        if (camera != null)
+            NightVisionEyepieces.OnCameraPostRender(camera, Il2.Same(camera, GameCamera));
     }
 
     private static void PreCull(Camera camera, bool stack)
@@ -228,6 +240,20 @@ internal static class NewCameraSwitch
         catch (Exception e)
         {
             Il2.Once($"The lasers failed (said once): {e}");
+        }
+        try
+        {
+            // The goggles, once the camera is placed: where they are from it.
+            if (_applied && camera != null)
+            {
+                bool main = Il2.Same(camera, GameCamera);
+                if (main || OpticPicture.IsCamera(camera))
+                    NightVisionEyepieces.OnCameraPreCull(camera, main);
+            }
+        }
+        catch (Exception e)
+        {
+            Il2.Once($"Placing the eyepieces failed (said once): {e}");
         }
     }
 

@@ -51,7 +51,7 @@ internal static class CameraPosition
         float u = 0.5f * (_side + 1f);
         float side = 2f * u * u * (3f - 2f * u) - 1f;
         // The eye from the head's middle: the set distance. (With the eyepieces: where a worn goggle's stands before it.)
-        float eye = AimEye;
+        float eye = NightVisionEyepieces.EyeFromMiddle(side, AimEye);
         float pose = Mathf.Lerp(Across, side * eye, Smooth(_aimed));
         AimingEyeAcross = side * eye;
         AimSide = side;
