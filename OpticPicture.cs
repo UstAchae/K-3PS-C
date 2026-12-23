@@ -137,6 +137,7 @@ internal static class OpticPicture
         OpticElevation.Update();
         if (_changed || mode != _mode || aiming != _aiming || index != _aimIndex || aiming && Time.time - _listedAt > ListAgainSeconds)
         {
+            bool changed = _changed;
             _changed = false;
             _aiming = aiming;
             _aimIndex = index;
@@ -150,6 +151,8 @@ internal static class OpticPicture
                     Il2.Once("The camera did not follow the player's sights: given the player.");
                     cameras.SetPlayer(player);
                 }
+                if (changed)
+                    GunOcclusion.Changed(player);
                 ListMarks(animation);
                 GiveMark(scope);
                 SightReport.Gun(animation);
@@ -240,6 +243,7 @@ internal static class OpticPicture
     {
         OpticInfinity.Release();
         OpticElevation.Release();
+        GunOcclusion.Release();
         _dot = null;
         _mode = -1;
         _stance = _aiming = false;

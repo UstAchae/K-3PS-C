@@ -9,13 +9,13 @@ namespace EFTNewCamera;
 // (CrosshairEffectHelper.CopyTexture), so the texture is put on the renderer only.
 internal static class LegacyReticle
 {
-    private static readonly int MarkId = Shader.PropertyToID("_MarkTex"), ScalesId = Shader.PropertyToID("_Scales");
+    private static readonly int MarkId = Shader.PropertyToID("_MarkTex");
     private static Renderer? _lens;
     private static Texture? _source;
     private static RenderTexture? _shifted;
     private static MaterialPropertyBlock? _block;
     private static CommandBuffer? _draw;
-    private static float _drawn = float.NaN, _ratio = 1f;
+    private static float _drawn = float.NaN;
 
     internal static string State => _shifted != null ? $"moved by {_drawn:0.0000} of itself" : "left where it is";
 
@@ -42,14 +42,14 @@ internal static class LegacyReticle
             }
             _lens = lens;
             _source = source;
-            Vector4 scales = material!.GetVector(ScalesId);
-            _ratio = Mathf.Abs(scales.x) > 0.000001f ? Mathf.Abs(scales.y / scales.x) : 1f;
             _shifted = new RenderTexture(source.width, source.height, 0, RenderTextureFormat.ARGB32)
                 { name = "Reticle moved", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
         }
-        // The mark's place on the lens is 10 uv - 4.5, on a quad Scales.x / Scales.y of the lens's (as in 4.1.6, whose sign this is:
-        // PageDown, a negative setting, moves the mark up).
-        float uv = -0.5f * shift * 10f * _ratio;
+        // The lens's shader (CW FX/OpticSight) lays the mark and the sight's picture by the same coordinates, so a part of the
+        // picture's height is the same part of the mark's (checked on the user's video: ten of the PSO-1's mils are 48 px of a
+        // mark 450 px high, as its camera's 5.75 degrees say). Up to 3.0.0-dev.7, as in 2.x, it was scaled by _Scales too, a
+        // fifth of the way. PageDown, a negative setting, moves the mark down, as it moves the scene up in the others.
+        float uv = -0.5f * shift;
         if (float.IsNaN(_drawn) || Mathf.Abs(uv - _drawn) > 0.0000001f)
         {
             // (Graphics.Blit with an offset is not in the game's build of Unity; what the command buffer's own Blits call is.)
