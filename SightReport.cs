@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using EFT;
 using EFT.Animations;
 using EFT.CameraControl;
+using RenderStackStructure.ImageEffects.CrosshairEffectStructure;
 using UnityEngine;
 
 namespace EFTNewCamera;
@@ -12,7 +13,7 @@ namespace EFTNewCamera;
 internal static class SightReport
 {
     private const int Most = 12, PictureFrames = 60;
-    private static readonly HashSet<IntPtr> Marks = new(), Pictures = new();
+    private static readonly HashSet<IntPtr> Marks = new(), Pictures = new(), Dots = new();
     private static readonly HashSet<(IntPtr, int)> Guns = new();
     private static float _missing;
     private static int _missingSaid;
@@ -28,6 +29,14 @@ internal static class SightReport
         float off = renderer != null ? Vector3.Distance(renderer.bounds.center, sight.transform.position) : float.NaN;
         Plugin.Log?.LogInfo($"Red dot {sight.name}: {(missing ? "was NOT on the game's list, put on it" : "on the game's list already")}; renderer {renderer != null}, material {(sight.Material is { } m && m != null ? m.shader.name : "none")}, "
             + $"mesh {sight.Mesh != null}, its bounds {off * 1000f:0} mm from it.");
+    }
+
+    internal static void Given(CollimatorSight sight, bool had, CrosshairEffectController? marks)
+    {
+        if (Dots.Count >= Most || !Dots.Add(sight.Pointer))
+            return;
+        CrosshairEffect? effect = marks?._effect?.TryCast<CrosshairEffect>();
+        Plugin.Log?.LogInfo($"Red dot {sight.name}: the game {(had ? "drew its mark already" : "had NOT been told to draw its mark, told now")}; its drawing there {effect != null}, on {effect != null && effect.IsEnabled}, for this sight {Il2.Same(effect?._opticSight as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase, sight)}, on camera {marks?._cameraType}.");
     }
 
     // Every sight of the gun in hand as the game has it, said once for each and each time its mode changes.

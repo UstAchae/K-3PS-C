@@ -16,9 +16,11 @@ namespace EFTNewCamera;
 // sights they go through (_optics) the game fills in first person only too (UpdateSightsAfterNewCollection): empty, nothing
 // was ever turned on (3.0.0-dev.3). It is filled here, by the game's own rule.
 //
-// The red dots: the game draws the marks of those on a list, and a sight goes on it only at the moment it is enabled, if the
-// camera is listening by then. A gun made ready before the camera is never put on it, and its glass stays empty until it is
-// taken out anew. The sights of the gun in hand are put on it here (the list holds each once).
+// The red dots: the game draws one mark over the frame, of the sight its CrosshairEffectController was last given. Only the
+// turning of a red dot onto its range gives it one (CollimatorSight.LookAt), and that is asked for in first person, so in third
+// person it had none and the glass stayed empty (read from 1.3.5's machine code; up to 3.0.0-dev.4). The sight in use is given
+// to it here. (Where the glass is, for the mark to be cut to, comes from another list, which it is on once enabled; one made
+// ready before the camera listened is put on it.)
 internal static class OpticPicture
 {
     private static int _readFrame = -1;
@@ -26,7 +28,8 @@ internal static class OpticPicture
     private static Camera? _camera;
 
     private static bool _stance, _aiming;
-    private static int _aimIndex = -1;
+    private static int _aimIndex = -1, _mode = -1;
+    private static CollimatorSight? _dot;   // whose mark the game was given
     private static bool _changed = true;
     private static float _listedAt;
     private const float ListAgainSeconds = 1f;   // of aiming (the camera may have been made anew)
@@ -110,7 +113,11 @@ internal static class OpticPicture
     }
 
     // The game's list of the gun's sights was made again.
-    internal static void SightsChanged() => _changed = true;
+    internal static void SightsChanged()
+    {
+        _changed = true;
+        OpticElevation.SightsChanged();
+    }
 
     // Once a frame, after the stance is known.
     internal static void Update(Player player)
@@ -125,11 +132,15 @@ internal static class OpticPicture
         }
         bool aiming = animation.IsAiming;
         int index = animation.AimIndex;
-        if (_changed || aiming != _aiming || index != _aimIndex || aiming && Time.time - _listedAt > ListAgainSeconds)
+        ScopePrefabCache? scope = Scopes.Current(animation)?.ScopePrefabCache;
+        int mode = scope != null ? scope.CurrentModeId : -1;
+        OpticElevation.Update();
+        if (_changed || mode != _mode || aiming != _aiming || index != _aimIndex || aiming && Time.time - _listedAt > ListAgainSeconds)
         {
             _changed = false;
             _aiming = aiming;
             _aimIndex = index;
+            _mode = mode;
             _listedAt = Time.time;
             try
             {
@@ -140,6 +151,7 @@ internal static class OpticPicture
                     cameras.SetPlayer(player);
                 }
                 ListMarks(animation);
+                GiveMark(scope);
                 SightReport.Gun(animation);
             }
             catch (System.Exception e)
@@ -174,6 +186,28 @@ internal static class OpticPicture
         }
     }
 
+    // The red dot of the sight in use, in the mode it is in, given to the game to draw its mark.
+    private static void GiveMark(ScopePrefabCache? scope)
+    {
+        CameraManagerRs? cameras = CameraManager.Exist ? CameraManager.Instance?.TryCast<CameraManagerRs>() : null;
+        if (cameras == null || scope == null || scope._scopeModeInfos is not { } modes)
+            return;
+        CollimatorSight? sight = null;
+        for (int i = 0; i < modes.Length && sight == null; i++)
+            if (modes[i]?.CollimatorSight is { } dot && dot != null && dot.isActiveAndEnabled)
+                sight = dot;
+        if (sight == null)
+            return;
+        CrosshairEffectController? marks = cameras._crosshairEffectController;
+        bool had = Il2.Same(marks?._opticSight as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase, sight);
+        if (had && Il2.Same(_dot, sight))
+            return;
+        _dot = sight;
+        if (!had)
+            cameras.OpticCameraManagerOnCollimatorUpdated(sight);
+        SightReport.Given(sight, had, marks);
+    }
+
     private static int Listed(ScopeOverlay overlay) => overlay._collimatorSights?.Count ?? 0;
 
     // The gun, the head and the camera are placed for the frame: the sight's camera, which the game put on the gun as it
@@ -184,10 +218,12 @@ internal static class OpticPicture
         if (_camera == null || !_camera.isActiveAndEnabled)
         {
             OpticInfinity.Release();
+            OpticElevation.Release();
             SightReport.NoPicture(_manager);
             return;
         }
         AimArms.CarryOptic(_camera);
+        OpticElevation.Apply(_camera);
         OpticSight? sight = _manager?.CurrentOpticSight;
         OpticInfinity.Place(sight, _camera, _manager!._isScreenMode, eye);
         SightReport.Picture(sight, _camera, _manager);
@@ -196,6 +232,9 @@ internal static class OpticPicture
     internal static void Release()
     {
         OpticInfinity.Release();
+        OpticElevation.Release();
+        _dot = null;
+        _mode = -1;
         _stance = _aiming = false;
         _aimIndex = -1;
         _changed = true;

@@ -1,16 +1,24 @@
 using System.Collections.Generic;
-using Comfort.Common;
 using EFT;
 using EFT.Animations;
 using EFT.CameraControl;
-using EFT.InventoryLogic;
 using EFT.InputSystem;
-using HarmonyLib;
+using EFT.InventoryLogic;
+using RenderStackStructure.Core;
+using RenderStackStructure.CrosshairFeatureStructure;
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace EFTNewCamera;
 
+// The elevation of the magnified sights by PageUp and PageDown (2.x): the picture moves behind the mark, or, on the old
+// Russian scopes, the mark over the picture, by the turret's real click.
+//
+// How it is done on 1.3.5 (read from its machine code): RenderStack resets the sight camera's projection at every pre-cull
+// and works everything of the frame out from it, so a matrix written over it is lost. The camera's lens shift is part of
+// what the reset gives, and is used instead: an off-axis view, nothing turned. The mark is drawn by the same camera, with
+// the projection asked for as it is drawn (CrosshairFeatureRenderer.Render; under the thermal sights
+// CrosshairEffect.SetAdjustableProjectionMatrices), so it would go along: for that moment it is given its own.
+// (No mark is drawn in the lens itself any more; 2.x's LegacyReticle has nothing to do here.)
 internal static class OpticElevation
 {
     // Explicit B list, plus C/D as requested. Unconfirmed optics and A remain native.
@@ -30,7 +38,6 @@ internal static class OpticElevation
         "5d0a3a58d7ad1a669c15ca14", // KMZ 1P59 3-10x (user-selected B behaviour)
         "5d0a3e8cd7ad1a6f6a3d35bd"  // KMZ 1P69 3-10x (user-selected B behaviour)
     };
-    private static readonly Dictionary<string, float> Offsets = new();
     private static readonly HashSet<string> ReticleMoving = new()
     {
         "5b3f7c1c5acfc40dc5296b1d", // PU 3.5x
@@ -38,7 +45,6 @@ internal static class OpticElevation
         "5c82343a2e221644f31c0611", // PSO-1M2
         "576fd4ec2459777f0b518431"  // PSO-1M2-1
     };
-    private static Matrix4x4 _reticleProjection, _reticleNonJittered;
     // Not offered as settings. One step is the real turret click where a published value was found, in mrad
     // (1/4 MOA = 0.0727, 1/2 MOA = 0.1454). Where the game's reticle shows which of a scope's MOA / MIL versions
     // it is, that version's click is used. Everything else (no reliable value, version unknown, digital thermal
@@ -68,230 +74,287 @@ internal static class OpticElevation
         ["57aca93d2459771f2c7e26db"] = HalfMoa,    // ELCAN SpecterDR 1x/4x FDE: 1/2 MOA
     };
 
-    private static float Step(SightComponent mod)
-        => StepMrad.TryGetValue(mod.Item.TemplateId, out float step) ? step : DefaultStepMrad;
-    private const float RepeatPerSecond = 60f;
+    private const float RepeatPerSecond = 60f, RepeatAfterSeconds = 0.15f;
     private const float SmoothSeconds = 0.04f;
-    private static readonly Dictionary<string, float> Displayed = new();
-    private static int _inputFrame = -1, _smoothFrame = -1;
-    private static string _heldKey = "";
-    private static int _heldSign;
-    private static float _repeatAt;
-    private static Camera? _camera;
-    private static Matrix4x4 _projection, _nonJittered;
-    private static readonly AccessTools.FieldRef<OpticRetrice, CommandBuffer> ReticleBuffer = AccessTools.FieldRefAccess<OpticRetrice, CommandBuffer>("_commandBuffer");
-    private static readonly AccessTools.FieldRef<OpticRetrice, Material> ReticleMaterial = AccessTools.FieldRefAccess<OpticRetrice, Material>("_material");
-    private static readonly AccessTools.FieldRef<OpticRetrice, float> ReticleScale = AccessTools.FieldRefAccess<OpticRetrice, float>("_scale");
-    private static readonly AccessTools.FieldRef<FirearmHandsInputTranslator, IFirearmHandsController> Controller = AccessTools.FieldRefAccess<FirearmHandsInputTranslator, IFirearmHandsController>("_controller");
+    private const string UltimaScreen = "606f2696f2cb2e02a42aceb1";
 
-    internal static void Initialize()
+    private sealed class Setting
     {
-        LegacyReticle.Install();
-        OpticInfinity.Install();
-        Harmony harmony = new Harmony(NewCameraPlugin.PluginGuid + ".opticElevation");
-        harmony.Patch(AccessTools.Method(typeof(FirearmHandsInputTranslator), "TranslateCommand"),
-            prefix: new HarmonyMethod(typeof(OpticElevation), nameof(InputPrefix)));
-        harmony.Patch(AccessTools.Method(typeof(OpticRetrice), "OnPreCull"),
-            postfix: new HarmonyMethod(typeof(OpticElevation), nameof(ReticlePostfix)));
-        harmony.Patch(AccessTools.Method(typeof(ProceduralWeaponAnimation), "OpticCalibrationSwitchUp"),
-            prefix: new HarmonyMethod(typeof(OpticElevation), nameof(Up)));
-        harmony.Patch(AccessTools.Method(typeof(ProceduralWeaponAnimation), "OpticCalibrationSwitchDown"),
-            prefix: new HarmonyMethod(typeof(OpticElevation), nameof(Down)));
-        harmony.Patch(AccessTools.Method(typeof(ProceduralWeaponAnimation), "OpticCalibrationSwitch"),
-            prefix: new HarmonyMethod(typeof(OpticElevation), nameof(Switch)));
+        internal float Wanted, Shown, Step;
+        internal bool MovesMark, Said;
+        internal string Name = "";
     }
 
-    private static bool Up(ProceduralWeaponAnimation __instance) => Adjust(__instance, 1f);
-    private static bool Down(ProceduralWeaponAnimation __instance) => Adjust(__instance, -1f);
-    private static bool Switch(ProceduralWeaponAnimation __instance, bool __0) => Adjust(__instance, __0 ? 1f : -1f);
+    // By the sight's item and which of its scopes: kept while the game runs, as in 2.x.
+    private static readonly Dictionary<string, Setting> Settings = new();
+    private static SightComponent? _sight;   // the one looked at last, so that its names are read once
+    private static Setting? _sightSetting;
+    private static int _sightScope;
 
-    // Intercept before the controller receives a ScopeState[] with a changed native zero index.
-    private static bool InputPrefix(FirearmHandsInputTranslator __instance, ECommand __0, ref InputNode.ETranslateResult __result)
+    private static Setting? _held;
+    private static int _heldSign;
+    private static float _repeatAt;
+    private static int _heldFrame = -1, _smoothFrame = -1;
+
+    private static Camera? _camera;      // the one shifted
+    private static bool _ownPhysical;
+    private static float _direction;     // of the lens shift against the projection's, found out once
+    private static float _picture, _mark;   // what is added to the projection's m12: the picture's, and the mark's when drawn
+    private static Setting? _shown;
+
+    // The range keys taken from the game before it changes the sight's own zeroing.
+    internal static bool TranslatePrefix(ECommand command, ref InputNode.ETranslateResult __result)
     {
-        if (__0 != ECommand.OpticCalibrationSwitchUp && __0 != ECommand.OpticCalibrationSwitchDown) return true;
-        Player? player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player == null || !ReferenceEquals(Controller(__instance), player.HandsController)
-            || !TryTarget(out SightComponent? mod))
+        if (command != ECommand.OpticCalibrationSwitchUp && command != ECommand.OpticCalibrationSwitchDown)
+            return true;
+        Setting? setting = Target();
+        if (setting == null)
         {
+            SayNotTaken();
             return true;
         }
-        if (UnityEngine.Input.GetKey(KeyCode.PageUp) || UnityEngine.Input.GetKey(KeyCode.PageDown))
-            UpdateHeld();
+        if (Input.GetKey(KeyCode.PageUp) || Input.GetKey(KeyCode.PageDown))
+            Held(setting);
         else
-            Change(mod!, __0 == ECommand.OpticCalibrationSwitchUp ? 1f : -1f);
+            Change(setting, command == ECommand.OpticCalibrationSwitchUp ? 1f : -1f);
         __result = InputNode.ETranslateResult.Block;
         return false;
     }
 
-    private static void Change(SightComponent mod, float sign)
+    // Once a frame.
+    internal static void Update()
     {
-        string key = Key(mod);
-        Offsets.TryGetValue(key, out float offset);
-        Offsets[key] = OpticAdjustmentMath.Next(offset, sign, Step(mod));
+        if (_heldSign == 0 && !Input.GetKey(KeyCode.PageUp) && !Input.GetKey(KeyCode.PageDown))
+            return;
+        Held(Target());
     }
 
-    private static bool Adjust(ProceduralWeaponAnimation animation, float sign)
+    private static void Held(Setting? setting)
     {
-        Player? player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player == null || player.ProceduralWeaponAnimation != animation || !TryTarget(out SightComponent? mod))
-            return true;
-        if (UnityEngine.Input.GetKey(KeyCode.PageUp) || UnityEngine.Input.GetKey(KeyCode.PageDown)) UpdateHeld();
-        else Change(mod!, sign);
-        return false;
-    }
-
-    private static string Key(SightComponent mod) => mod.Item.Id + ":" + mod.SelectedScope;
-
-    internal static void UpdateHeld()
-    {
-        if (!NewCameraSwitch.Enabled) LegacyReticle.Release();
-        if (_inputFrame == Time.frameCount) return;
-        _inputFrame = Time.frameCount;
-        int sign = (UnityEngine.Input.GetKey(KeyCode.PageUp) ? 1 : 0) - (UnityEngine.Input.GetKey(KeyCode.PageDown) ? 1 : 0);
-        if (sign == 0 || !TryTarget(out SightComponent? mod))
+        if (_heldFrame == Time.frameCount)
+            return;
+        _heldFrame = Time.frameCount;
+        int sign = (Input.GetKey(KeyCode.PageUp) ? 1 : 0) - (Input.GetKey(KeyCode.PageDown) ? 1 : 0);
+        if (sign == 0 || setting == null)
         {
             _heldSign = 0;
-            _heldKey = "";
+            _held = null;
             return;
         }
-        string key = Key(mod!);
         float now = Time.unscaledTime;
-        if (_heldSign != sign || _heldKey != key)
+        if (_heldSign != sign || _held != setting)
         {
             _heldSign = sign;
-            _heldKey = key;
-            Change(mod!, sign);
-            _repeatAt = now + 0.15f;
+            _held = setting;
+            Change(setting, sign);
+            _repeatAt = now + RepeatAfterSeconds;
         }
         else if (now >= _repeatAt)
         {
             int steps = 1 + Mathf.FloorToInt((now - _repeatAt) * RepeatPerSecond);
             _repeatAt += steps / RepeatPerSecond;
-            Change(mod!, sign * steps);
+            Change(setting, sign * steps);
         }
     }
 
-    private static bool Eligible(ProceduralWeaponAnimation.SightNBone scope, OpticSight? current)
-    {
-        return scope.Mod != null && (Supported.Contains(scope.Mod.Item.TemplateId)
-            || ReticleMoving.Contains(scope.Mod.Item.TemplateId))
-            && scope.Mod.SelectedScope == 0
-            && (scope.IsOptic || OpticPicture.ResolveForElevation(scope) != null);
-    }
+    private static void Change(Setting setting, float steps) =>
+        setting.Wanted = OpticAdjustmentMath.Next(setting.Wanted, steps, setting.Step);
 
-    private static bool TryTarget(out SightComponent? mod)
+    // The setting of the magnified sight aimed through, or null when there is none of those adjusted here.
+    private static Setting? Target()
     {
-        mod = null;
-        if (!NewCameraSwitch.Enabled) return false;
-        Player? player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player == null || !player.IsYourPlayer || player.PointOfView == EPointOfView.FreeCamera
-            || player.HandsController == null || !player.HandsController.IsAiming) return false;
+        Player? player = NewCameraSwitch.MainPlayer;
+        if (!NewCameraSwitch.Applied || ChestStance.Active || player == null || !player.IsYourPlayer)
+            return null;
         ProceduralWeaponAnimation? animation = player.ProceduralWeaponAnimation;
-        OpticSight? current = CameraManager.Instance?.OpticCameraManager?.CurrentOpticSight;
-        if (Scopes.Current(animation) is { } aimed && Eligible(aimed, current))
-        {
-            mod = aimed.Mod;
-            return true;
-        }
+        if (animation == null || !animation.IsAiming)
+            return null;
+        if (Scopes.Current(animation) is { } aimed && Of(aimed) is { } setting)
+            return setting;
         // The Ultima screen is rendered separately from its iron-sight aiming channel.
-        if (animation?.ScopeAimTransforms != null)
-            foreach (var scope in animation.ScopeAimTransforms)
-                if (scope.Mod?.Item.TemplateId == "606f2696f2cb2e02a42aceb1" && Eligible(scope, current))
-                {
-                    mod = scope.Mod;
-                    return true;
-                }
-        return false;
+        if (!_screenLooked)
+        {
+            _screenLooked = true;
+            _screen = null;
+            var sights = animation.ScopeAimTransforms;
+            for (int i = 0; sights != null && i < sights.Count; i++)
+                if (sights[i] is { Mod: { } mod } screen && mod.Item.TemplateId.ToString() == UltimaScreen)
+                    _screen = screen;
+        }
+        return _screen != null ? Of(_screen) : null;
     }
 
+    // The gun's sights were listed anew: whether it carries the Ultima is looked up once for each list.
+    internal static void SightsChanged() => _screenLooked = false;
+
+    private static bool _screenLooked;
+    private static ProceduralWeaponAnimation.SightNBone? _screen;
+
+    private static Setting? Of(ProceduralWeaponAnimation.SightNBone scope)
+    {
+        SightComponent? mod = scope.Mod;
+        if (mod == null)
+            return null;
+        int selected = mod.SelectedScope;
+        if (!Il2.Same(mod, _sight) || selected != _sightScope)
+        {
+            _sight = mod;
+            _sightScope = selected;
+            _sightSetting = null;
+            string template = mod.Item.TemplateId.ToString();
+            bool movesMark = ReticleMoving.Contains(template);
+            if (selected == 0 && (movesMark || Supported.Contains(template)))
+            {
+                string key = mod.Item.Id + ":" + selected;
+                if (!Settings.TryGetValue(key, out _sightSetting))
+                    Settings[key] = _sightSetting = new Setting
+                    {
+                        Step = StepMrad.TryGetValue(template, out float step) ? step : DefaultStepMrad,
+                        MovesMark = movesMark,
+                        Name = scope.ScopePrefabCache != null ? scope.ScopePrefabCache.name : template
+                    };
+            }
+        }
+        // (A sight with a magnified and a plain mode: only the magnified one.)
+        return _sightSetting != null && (scope.IsOptic || scope.ScopePrefabCache is { } cache && cache != null && cache.HasOptics) ? _sightSetting : null;
+    }
+
+    private static void SayNotTaken()
+    {
+        ProceduralWeaponAnimation? animation = NewCameraSwitch.MainPlayer?.ProceduralWeaponAnimation;
+        if (animation != null && animation.IsAiming && Scopes.Current(animation) is { Mod: { } mod } scope)
+            Il2.Once($"Elevation keys left to the game: {(scope.ScopePrefabCache != null ? scope.ScopePrefabCache.name : "sight")} ({mod.Item.TemplateId}), scope {mod.SelectedScope}, optic {scope.IsOptic}.");
+    }
+
+    // The frame's shift laid on the sight's camera, before it is culled.
     internal static void Apply(Camera camera)
     {
-        if (!OpticPicture.IsCamera(camera)) return;
-        // Multiple pre-cull calls must never accumulate the rotation.
-        Release();
-        bool eligible = TryTarget(out SightComponent? mod);
-        bool legacy = eligible && ReticleMoving.Contains(mod!.Item.TemplateId)
-            && CameraManager.Instance?.OpticCameraManager?.OpticRetrice?.CanUpdate != true;
-        if (!legacy) LegacyReticle.Release();
-        float offset = 0f;
-        if (eligible) Offsets.TryGetValue(Key(mod!), out offset);
-        if (eligible)
+        Setting? setting = Target();
+        _shown = setting;
+        _picture = _mark = 0f;
+        float shift = 0f;
+        if (setting != null)
         {
-            string key = Key(mod!);
-            Displayed.TryGetValue(key, out float shown);
             if (_smoothFrame != Time.frameCount)
             {
-                float blend = 1f - Mathf.Exp(-Time.unscaledDeltaTime / SmoothSeconds);
-                shown = Mathf.Lerp(shown, offset, blend);
-                if (Mathf.Abs(shown - offset) < 0.00001f) shown = offset;
-                Displayed[key] = shown;
                 _smoothFrame = Time.frameCount;
+                setting.Shown = Mathf.Lerp(setting.Shown, setting.Wanted, 1f - Mathf.Exp(-Time.unscaledDeltaTime / SmoothSeconds));
+                if (Mathf.Abs(setting.Shown - setting.Wanted) < 0.00001f)
+                    setting.Shown = setting.Wanted;
             }
-            offset = shown;
+            shift = Mathf.Tan(setting.Shown / 1000f) / Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * 0.5f);
         }
-        if (legacy)
-            LegacyReticle.Apply(CameraManager.Instance?.OpticCameraManager?.CurrentOpticSight, camera, offset);
-        if (!eligible || Mathf.Abs(offset) < 0.000001f) return;
-        _camera = camera;
-        _projection = camera.projectionMatrix;
-        _nonJittered = camera.nonJitteredProjectionMatrix;
-        _reticleProjection = _projection;
-        _reticleNonJittered = _nonJittered;
-        // Off-axis projection translates the scene vertically without rotating any geometry.
-        Matrix4x4 shifted = _projection;
-        shifted.m12 += Mathf.Tan(offset / 1000f) * shifted.m11;
-        Matrix4x4 steady = _nonJittered;
-        steady.m12 += Mathf.Tan(offset / 1000f) * steady.m11;
-        if (ReticleMoving.Contains(mod!.Item.TemplateId))
+        if (setting is { MovesMark: true })
         {
-            // Shift only the reticle's clip-space projection. Never rotate/translate its mesh.
-            _reticleProjection = shifted;
-            _reticleNonJittered = steady;
+            _mark = shift;
+            shift = 0f;
         }
         else
         {
-            camera.projectionMatrix = shifted;
-            camera.nonJitteredProjectionMatrix = steady;
+            _picture = shift;
+            _mark = -shift;
         }
+        if (_camera != null && !Il2.Same(_camera, camera))
+            Release();
+        if (_camera == null)
+        {
+            if (shift == 0f)
+                return;
+            Take(camera);
+        }
+        camera.lensShift = new Vector2(0f, shift * 0.5f * _direction);
     }
 
-    private static void ReticlePostfix(OpticRetrice __instance)
+    // The lens shift counts only on a "physical" camera; its field of view stays the game's.
+    private static void Take(Camera camera)
     {
-        Camera camera = __instance.GetComponent<Camera>();
-        if (!OpticPicture.IsCamera(camera)) return;
-        // Ensure the skeleton pose and projection are ready regardless of callback order.
-        NewCameraSwitch.OnCameraPreCull(camera);
-        if (_camera != camera || !__instance.CanUpdate || __instance.Renderer == null) return;
-        CommandBuffer command = ReticleBuffer(__instance);
-        Material material = ReticleMaterial(__instance);
-        if (command == null || material == null) return;
-        command.Clear();
-        command.SetGlobalFloat(Shader.PropertyToID("_Scale"), ReticleScale(__instance));
-        command.SetGlobalMatrix(Shader.PropertyToID("_NonJitteredProj"), GL.GetGPUProjectionMatrix(_reticleNonJittered, true));
-        command.SetViewProjectionMatrices(camera.worldToCameraMatrix, _reticleProjection);
-        command.DrawRenderer(__instance.Renderer, material, 0, 0);
-        command.SetViewProjectionMatrices(camera.worldToCameraMatrix, camera.projectionMatrix);
-        command.SetGlobalMatrix(Shader.PropertyToID("_NonJitteredProj"), GL.GetGPUProjectionMatrix(camera.nonJitteredProjectionMatrix, true));
+        _camera = camera;
+        float view = camera.fieldOfView;
+        _ownPhysical = !camera.usePhysicalProperties;
+        if (_ownPhysical)
+        {
+            camera.usePhysicalProperties = true;
+            camera.gateFit = Camera.GateFitMode.Vertical;
+            camera.fieldOfView = view;
+        }
+        if (_direction != 0f)
+            return;
+        camera.lensShift = Vector2.zero;
+        camera.ResetProjectionMatrix();
+        Matrix4x4 plain = camera.projectionMatrix;
+        camera.lensShift = new Vector2(0f, 0.1f);
+        camera.ResetProjectionMatrix();
+        float moved = camera.projectionMatrix.m12 - plain.m12;
+        _direction = moved < 0f ? -1f : 1f;
+        Plugin.Log?.LogInfo($"Elevation by the lens shift: a tenth of it moves the projection by {moved:0.000} (0.2 wanted); field of view {view:0.00} kept as {camera.fieldOfView:0.00}, scale {plain.m11:0.00} ({1f / Mathf.Tan(view * Mathf.Deg2Rad * 0.5f):0.00} wanted).");
     }
 
-    internal static void Restore(Camera camera)
+    // The mark as it is drawn: the projection it asks the camera for, without the picture's shift (or with its own).
+    internal struct Kept
     {
-        if (_camera == camera) Release();
+        internal Camera? Camera;
+        internal Matrix4x4 Projection, Steady;
     }
 
-    // The optic camera's projection back to following its field of view: written back as a matrix it would stay at that
-    // field of view for good (a variable scope's zoom no longer changing the picture). The game never sets it itself.
+    internal static void MarkPrefix(CrosshairFeatureRenderer __instance, out Kept __state)
+    {
+        GamePatches.Ran[(int)GamePatches.Id.Mark] = true;
+        __state = default;
+        if (_mark != 0f)
+            Lend(__instance._context?.Camera, ref __state);
+    }
+
+    internal static void ThermalMarkPrefix(ImageEffectContext __0, out Kept __state)
+    {
+        GamePatches.Ran[(int)GamePatches.Id.ThermalMark] = true;
+        __state = default;
+        if (_mark != 0f)
+            Lend(__0?.Camera, ref __state);
+    }
+
+    private static void Lend(Camera? camera, ref Kept kept)
+    {
+        if (camera == null || !OpticPicture.IsCamera(camera))
+            return;
+        kept.Projection = camera.projectionMatrix;
+        kept.Steady = camera.nonJitteredProjectionMatrix;
+        kept.Camera = camera;
+        if (_shown is { Said: false } setting && setting.Shown == setting.Wanted)
+        {
+            setting.Said = true;
+            Plugin.Log?.LogInfo($"Elevation of {setting.Name}: {setting.Shown:0.000} mrad set, {setting.Step:0.0000} a click; the picture is drawn {kept.Steady.m12:0.0000} off the middle ({_picture:0.0000} wanted), the mark {kept.Steady.m12 + _mark:0.0000}.");
+        }
+        Matrix4x4 own = kept.Projection;
+        own.m12 += _mark;
+        Matrix4x4 steady = kept.Steady;
+        steady.m12 += _mark;
+        camera.projectionMatrix = own;
+        camera.nonJitteredProjectionMatrix = steady;
+    }
+
+    internal static void MarkFinalizer(Kept __state)
+    {
+        if (__state.Camera == null)
+            return;
+        __state.Camera.projectionMatrix = __state.Projection;
+        __state.Camera.nonJitteredProjectionMatrix = __state.Steady;
+    }
+
+    // The sight's camera as the game had it.
     internal static void Release()
     {
+        _picture = _mark = 0f;
+        _shown = null;
         if (_camera != null)
-            _camera.ResetProjectionMatrix();
+        {
+            _camera.lensShift = Vector2.zero;
+            if (_ownPhysical)
+            {
+                float view = _camera.fieldOfView;
+                _camera.usePhysicalProperties = false;
+                _camera.fieldOfView = view;
+            }
+        }
         _camera = null;
-    }
-
-    internal static void Shutdown()
-    {
-        Release();
-        LegacyReticle.Release();
-        OpticInfinity.Release();
     }
 }

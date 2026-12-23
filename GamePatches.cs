@@ -10,6 +10,8 @@ using EFT.InputSystem;
 using EFT.InventoryLogic;
 using HarmonyLib;
 using RenderStackStructure.Core;
+using RenderStackStructure.CrosshairFeatureStructure;
+using RenderStackStructure.ImageEffects.CrosshairEffectStructure;
 using UnityEngine;
 
 namespace EFTNewCamera;
@@ -21,7 +23,7 @@ internal static class GamePatches
 {
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
-        SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Count }
+        SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -76,6 +78,9 @@ internal static class GamePatches
         Patch(harmony, Id.Optics, typeof(ProceduralWeaponAnimation), "UpdateOptics", new[] { typeof(bool) }, true, prefix: Hook(typeof(OpticPicture), nameof(OpticPicture.UpdateOpticsPrefix)), finalizer: Hook(typeof(OpticPicture), nameof(OpticPicture.UpdateOpticsFinalizer)));
         Patch(harmony, Id.OpticRefresh, typeof(CameraManagerRs), "RefreshCurrentOpticSight", Type.EmptyTypes, true, prefix: Hook(typeof(OpticPicture), nameof(OpticPicture.RefreshPrefix)), finalizer: Hook(typeof(OpticPicture), nameof(OpticPicture.RefreshFinalizer)));
         Patch(harmony, Id.AimChanged, typeof(ProceduralWeaponAnimation), "OnAimOrPoseChanged", new[] { typeof(bool) }, true, postfix: Hook(typeof(OpticPicture), nameof(OpticPicture.AimChangedPostfix)));
+        // The mark in them, as it is drawn.
+        Patch(harmony, Id.Mark, typeof(CrosshairFeatureRenderer), "Render", Type.EmptyTypes, false, prefix: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkPrefix)), finalizer: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkFinalizer)));
+        Patch(harmony, Id.ThermalMark, typeof(CrosshairEffect), "SetAdjustableProjectionMatrices", null, false, prefix: Hook(typeof(OpticElevation), nameof(OpticElevation.ThermalMarkPrefix)), finalizer: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkFinalizer)));
         // The sway and the recoil.
         Patch(harmony, Id.Effectors, typeof(ProceduralWeaponAnimation), "ProcessEffectors", null, true, prefix: Hook(typeof(AimArms), nameof(AimArms.EveryFramePrefix)));
         Patch(harmony, Id.Strategy, typeof(ThirdPersonStrategy), "ProcessEffectors", null, true, prefix: Hook(typeof(AimArms), nameof(AimArms.BreatheAsFirstPerson)));
@@ -86,9 +91,10 @@ internal static class GamePatches
         Plugin.Log?.LogInfo($"{Patched.Count(p => p != null)} of {Patched.Length} game methods patched.");
     }
 
-    // The gun's commands, before the game takes them: the aim key's (ChestStance), then the range keys (CalibratedSight).
+    // The gun's commands, before the game takes them: the aim key's (ChestStance), then the range keys (CalibratedSight, OpticElevation).
     private static bool CommandPrefix(ref ECommand command, ref InputNode.ETranslateResult __result) =>
-        ChestStance.TranslatePrefix(ref command, ref __result) && CalibratedSight.TranslatePrefix(command, ref __result);
+        ChestStance.TranslatePrefix(ref command, ref __result) && CalibratedSight.TranslatePrefix(command, ref __result)
+        && OpticElevation.TranslatePrefix(command, ref __result);
 
     private static HarmonyMethod Hook(Type owner, string name, int priority = -1) => new(AccessTools.Method(owner, name)) { priority = priority };
 
