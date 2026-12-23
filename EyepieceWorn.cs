@@ -20,7 +20,7 @@ internal static partial class NightVisionEyepieces
 
     private const int CentreLensA = 0, CentreLensB = 2;   // each eyecup's first lens; which is left is decided against the camera
     private const int SearchFrames = 30, UnknownFrames = 300;
-    private const float HoldFilterSeconds = 1f;
+    private const float HoldFilterSeconds = 3f;
     private const float FlipSettleSeconds = 3f;
     private const float WarmUp = 0.15f;           // seconds from switch-on to full output
     private const float Strike = 0.45f;           // the output the tubes jump to the moment they are switched on
@@ -48,7 +48,9 @@ internal static partial class NightVisionEyepieces
     private static bool BinocularOn => _split > 0.001f && _body != null;
 
     // The game's night-vision filter to be left out this frame.
-    private static bool FilterOff => Active || BinocularOn || HoldFilter;
+    // With goggles this mod draws on the head it never lies over the frame, up or down, also while the game's switching and
+    // theirs are a moment apart (it flashed over the whole view then; the user's, 2026-12-23).
+    private static bool FilterOff => Active || BinocularOn || _ready || HoldFilter;
 
     private static NightVisionController? Filter()
     {
@@ -60,7 +62,11 @@ internal static partial class NightVisionEyepieces
     internal static void Update(Player player)
     {
         if (!LoadShaders())
+        {
+            if (!_bundleFailed)
+                _holdFilterUntil = Time.time + HoldFilterSeconds;   // (a moment yet)
             return;
+        }
         NightVisionComponent? item = player.NightVisionObserver?.Component;
         if (_body == null && item == null && !Active && !HoldFilter && !_filterWasOn)
             return;
@@ -75,7 +81,7 @@ internal static partial class NightVisionEyepieces
         if (gone && Time.frameCount - _searchedFrame >= every)
         {
             _searchedFrame = Time.frameCount;
-            Transform? found = FindDevice(player, item, out Device kind, out NightVisionDevice? device);
+            Transform? found = FindDevice(player, item, out Device kind, out NightVisionDevice? device, out bool unknown);
             if (!Il2.Same(found, _body))
             {
                 if (_body is not null)
@@ -84,7 +90,10 @@ internal static partial class NightVisionEyepieces
                 if (found != null)
                     Attach(found, kind, device);
             }
-            _unknown = found == null && item != null ? item.Pointer : IntPtr.Zero;
+            // (No model at all is not an unknown one: it comes a little after the goggles are put on.)
+            _unknown = found == null && unknown && item != null ? item.Pointer : IntPtr.Zero;
+            if (unknown)
+                _holdFilterUntil = -1f;
         }
         else if (gone && item == null && _body is not null)
             Release();
@@ -115,8 +124,9 @@ internal static partial class NightVisionEyepieces
 
     private static readonly EquipmentSlot[] FaceSlots = { EquipmentSlot.Headwear, EquipmentSlot.FaceCover, EquipmentSlot.Eyewear };
 
-    private static Transform? FindDevice(Player player, NightVisionComponent? item, out Device kind, out NightVisionDevice? worn)
+    private static Transform? FindDevice(Player player, NightVisionComponent? item, out Device kind, out NightVisionDevice? worn, out bool unknownModel)
     {
+        unknownModel = false;
         kind = _device;
         worn = null;
         PlayerBody? body = player.PlayerBody;
@@ -158,7 +168,8 @@ internal static partial class NightVisionEyepieces
             Il2.Once($"Eyepieces: {kind.Node} taken by its model; its item is another object than the one worn.");
             return other;
         }
-        if (unknown.Length > 0)
+        unknownModel = unknown.Length > 0;
+        if (unknownModel)
             Il2.Once($"Eyepieces: the goggles worn ({unknown}) are none this mod knows; the game's own filter is left to them.");
         return null;
     }
@@ -306,7 +317,7 @@ internal static partial class NightVisionEyepieces
     // entered was switched before there was anything to hear it, and the lenses stayed dark until another was put on
     // (2026-12-23): when the two have not agreed for a moment, the game is told of the goggles once more, and, should that
     // do nothing, its night vision is switched here.
-    private const float StepSeconds = 0.5f;
+    private const float StepSeconds = 0.25f;
     private const int ToldFirst = 2, MostTries = 20;
     private static float _apartSince = -1f;
     private static int _tries;

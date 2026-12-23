@@ -91,6 +91,10 @@ internal static class HideoutNight
         return false;
     }
 
+    private static bool Heard(HideoutPlayer hideout) =>
+        (hideout.NightVisionObserver?.CurrentValue?.Pointer ?? IntPtr.Zero) == (Worn<NightVisionComponent>(hideout)?.Pointer ?? IntPtr.Zero)
+        && (hideout.ThermalVisionObserver?.CurrentValue?.Pointer ?? IntPtr.Zero) == (Worn<ThermalVisionComponent>(hideout)?.Pointer ?? IntPtr.Zero);
+
     private static IntPtr _of, _headwear;
     private static int _nextLook;
 
@@ -106,12 +110,15 @@ internal static class HideoutNight
             return;
         }
         IntPtr worn = (Worn<NightVisionComponent>(hideout)?.Pointer ?? IntPtr.Zero) ^ (Worn<ThermalVisionComponent>(hideout)?.Pointer ?? IntPtr.Zero);
-        if (player.Pointer == _of && worn == _headwear)
+        // (Also when what the observers follow is not what is worn: the hideout makes them anew as it is entered, before the
+        // worn goggles can be told, and their switching was then heard by nobody.)
+        bool heard = Heard(hideout);
+        if (player.Pointer == _of && worn == _headwear && heard)
             return;
         _of = player.Pointer;
         _headwear = worn;
         hideout.ThermalVisionObserver?.Update();
         hideout.NightVisionObserver?.Update();
-        Il2.Once($"Hideout: goggles worn {(worn != IntPtr.Zero ? "found" : "none")}; the observer has {(hideout.NightVisionObserver?.Component != null ? "night vision" : "no night vision")}.");
+        Il2.Once($"Hideout: {(heard ? "" : "the observers followed another pair; ")}goggles worn {(worn != IntPtr.Zero ? "found" : "none")}; the observer has {(hideout.NightVisionObserver?.Component != null ? "night vision" : "no night vision")}.");
     }
 }

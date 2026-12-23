@@ -105,7 +105,7 @@ internal static partial class NightVisionEyepieces
     internal static void ImageEffectsPostfix(GameEffects __instance)
     {
         GamePatches.Ran[(int)GamePatches.Id.ImageEffects] = true;
-        if (_body is null && !_filled || __instance.Pointer == _otherEffects)
+        if (_body is null && !_filled && !_shadersPlain && !FilterOff || __instance.Pointer == _otherEffects)
             return;
         FeatureContext context = __instance._featureContext;
         Camera camera = context.Camera;
@@ -149,6 +149,11 @@ internal static partial class NightVisionEyepieces
         Il2CppSystem.Collections.Generic.List<IImageEffect> list = effects._imageEffects;
         for (int i = 0; i < list.Count; i++)
             text.Append(i == 0 ? " " : ", ").Append(list[i].Cast<Il2CppSystem.Object>().GetIl2CppType().Name).Append(list[i].IsEnabled ? " (on)" : "");
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].TryCast<RenderStackStructure.ImageEffects.DesaturateStructure.Desaturate>() is { } grey)
+                text.Append($" (night-vision share of the greying {grey.NvRatio:0.00})");
+        }
         string ours = effects._commandBuffer.name;
         text.Append($"; drawn in \"{ours}\"");
         foreach (CameraEvent at in new[] { CameraEvent.BeforeImageEffects, CameraEvent.AfterImageEffects, CameraEvent.AfterEverything })
@@ -162,6 +167,7 @@ internal static partial class NightVisionEyepieces
 
     private static void Render(GameEffects effects, FeatureContext context, Camera camera)
     {
+        KeepShadersPlain(camera, FilterOff);
         if (!_direct || _placedFrame != Time.frameCount)
         {
             if (_filled)
