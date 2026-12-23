@@ -113,7 +113,7 @@ internal static partial class NightVisionEyepieces
         if (on && !Active)
             Il2.Once($"Eyepieces: {_device.Node}'s tubes on.");
         Active = on;
-        KeepSharp(filter, on && !filter!.InProcessSwitching);
+        KeepSharp(filter, FilterOff);
         KeepGlow(present ? _worn : null);
         if (present)
             Note(filter);
@@ -366,9 +366,20 @@ internal static partial class NightVisionEyepieces
         if (blur == null)
             return;
         bool was = blur._effect?.IsEnabled == true;
-        blur.Apply(!ours && filter!.On);
+        blur.Apply(!ours && filter!.On);   // (by BlurPrefix: off while it is ours)
         if (ours)
             Il2.Once($"Eyepieces: the game's near blur with the night vision on was {was}, now {blur._effect?.IsEnabled == true}.");
+    }
+
+    // The game puts that blur on as the switch begins and takes it off as it ends, either way: the goggles went soft for a
+    // moment once down, and all the way up (the user's recording, 2026-12-23).
+    internal static void BlurPrefix(DepthOfFieldController __instance, ref bool isOn)
+    {
+        GamePatches.Ran[(int)GamePatches.Id.NightBlur] = true;
+        if (!isOn || !_sharp || !Il2.Same(__instance, Filter()?._depthOfField))
+            return;
+        isOn = false;
+        Il2.Once("Eyepieces: the game's near blur kept off while the goggles are switched.");
     }
 
     // Each tube's output: struck a moment after the switch, each on its own, up over a moment, and gone like phosphor.

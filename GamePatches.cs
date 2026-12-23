@@ -24,7 +24,7 @@ internal static class GamePatches
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
         SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady,
-        ImageEffects, NightFilter, NightMask, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, Count }
+        ImageEffects, NightFilter, NightMask, NightBlur, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -89,6 +89,7 @@ internal static class GamePatches
         Patch(harmony, Id.ImageEffects, typeof(RenderStackStructure.Core.ImageEffects), "Render", Type.EmptyTypes, true, postfix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.ImageEffectsPostfix)));
         Patch(harmony, Id.NightFilter, typeof(RenderStackStructure.ImageEffects.NightVisionStructure.NightVision), "Render", null, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.FilterPrefix)));
         Patch(harmony, Id.NightMask, typeof(RenderStackStructure.ImageEffects.TextureMaskStructure.TextureMask), "Render", null, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.MaskPrefix)));
+        Patch(harmony, Id.NightBlur, typeof(DepthOfFieldController), "Apply", new[] { typeof(bool) }, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.BlurPrefix)));
         Patch(harmony, Id.HideoutNight, HideoutNight.Choice(typeof(NightVisionComponent)), "HideoutPlayer's night-vision choice", false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.NightVisionPrefix)));
         Patch(harmony, Id.HideoutThermal, HideoutNight.Choice(typeof(ThermalVisionComponent)), "HideoutPlayer's thermal choice", false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.ThermalPrefix)));
         Patch(harmony, Id.HideoutNightHandler, typeof(HideoutPlayer), "NightVisionHandler", Type.EmptyTypes, false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.HandlerPrefix)));
