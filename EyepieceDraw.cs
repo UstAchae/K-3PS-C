@@ -288,6 +288,7 @@ internal static partial class NightVisionEyepieces
         if (_placedFrame == Time.frameCount)
             return;   // (called once by Unity's own event and once by the game's render stack)
         _placedFrame = Time.frameCount;
+        AdjustMount();
         _direct = LensesOn(camera) && PlaceGoggles(camera);
         if (_direct)
             HideDevice();

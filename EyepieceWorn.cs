@@ -10,7 +10,7 @@ namespace EFTNewCamera;
 // The goggles worn: found on the player's model, their lenses' places hung on it, how far they are flipped down and how
 // bright their tubes are. The eyepieces show the night vision in the lenses alone; the game's own filter over the frame
 // is left out meanwhile (EyepieceImage.cs), so what is seen past the goggles is the naked eye's.
-// (From NightVisionEyepieces.cs for the SPT 5.0.0 line. Not in yet: the pods swung up one by one, the mount set by keys,
+// (From NightVisionEyepieces.cs for the SPT 5.0.0 line. Not in yet: the pods swung up one by one,
 // the shade of the sealed eyecups, the near blur, the infrared lights, the thermal and the other mods' pictures.)
 internal static partial class NightVisionEyepieces
 {
@@ -115,8 +115,10 @@ internal static partial class NightVisionEyepieces
         Active = on;
         KeepSharp(filter, FilterOff);
         KeepGlow(present ? _worn : null);
-        if (present)
-            Note(filter);
+        if (!present)
+            return;
+        UpdateMount(player);
+        Note(filter);
     }
 
     // The goggles on the player's model that are not the ones worn: another pair put on.
@@ -220,6 +222,7 @@ internal static partial class NightVisionEyepieces
     {
         _ready = false;
         ShowDeviceAgain();
+        ReleaseMount();
         KeepAmbient(false);
         ClearBuffers();
         _direct = false;

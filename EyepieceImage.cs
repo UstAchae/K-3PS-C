@@ -22,7 +22,7 @@ internal static partial class NightVisionEyepieces
     private static readonly int NightVisionId = Shader.PropertyToID("_NightVision"), GlowId = Shader.PropertyToID("_Glow"), DirectionId = Shader.PropertyToID("_Direction"), ModeId = Shader.PropertyToID("_Mode");
     private static readonly int TubeGainId = Shader.PropertyToID("_TubeGain"), TubeCompressId = Shader.PropertyToID("_TubeCompress");
 
-    private static Material? _binocular, _glow, _tube;
+    private static Material? _binocular, _glow, _tube, _meshRead;
     private static AssetBundleCreateRequest? _bundle;
     private static bool _bundleFailed, _broken;
     private static IntPtr _nightEffects;            // the main camera's image effects that hold the night vision
@@ -68,6 +68,7 @@ internal static partial class NightVisionEyepieces
         {
             _glow = Of("Justachae/NVG/Glow");
             _tube = Of("Justachae/NVG/Tube");
+            _meshRead = Of("Justachae/NVG/MeshRead");
             _directMaterial = Of("Justachae/NVG/Direct");
             _lensMapMaterial = Of("Justachae/NVG/LensMask");
             binocular = Of("Justachae/NVG/Binocular");
