@@ -57,8 +57,9 @@ internal static class GunBounds
             Plugin.Log?.LogInfo($"The gun's {Parts.Count} parts are judged by boxes {Room * 100f:0} cm roomier.");
     }
 
-    // The same for what is on the head: just over the eyes, at the picture's edge, and turned with the head as late as the gun
-    // is moved. Looked up when the headwear changes.
+    // What is on the head, only watched: its boxes are the game's own. (dev.22 to dev.47 had them roomier too, beside the camera
+    // put near its place before the game chooses what to draw, which is what brought the goggles back; taken out at the
+    // user's word.) Looked up when the headwear changes.
     private static readonly List<Part> HeadParts = new();
     private static int _headFrames, _headTold;
 
@@ -73,23 +74,12 @@ internal static class GunBounds
             Mesh? mesh = filter != null ? filter.sharedMesh : null;
             if (mesh == null)
                 continue;
-            Part part = new() { Renderer = renderer, At = renderer.transform, Own = mesh.bounds };
-            Vector3 scale = part.At.lossyScale;
-            Bounds roomy = part.Own;
-            roomy.Expand(new Vector3(Grow(scale.x), Grow(scale.y), Grow(scale.z)));
-            renderer.localBounds = roomy;
-            HeadParts.Add(part);
+            HeadParts.Add(new Part { Renderer = renderer, At = renderer.transform, Own = mesh.bounds });
         }
         _headFrames = 0;
     }
 
-    internal static void ReleaseHead()
-    {
-        foreach (Part part in HeadParts)
-            if (part.Renderer != null)
-                OwnBox(part);
-        HeadParts.Clear();
-    }
+    internal static void ReleaseHead() => HeadParts.Clear();
 
     // The evidence, the frame drawn: any of them in the view, and to be drawn, that the engine left out all the same.
     internal static void HeadDrawn(Camera camera)
@@ -113,7 +103,7 @@ internal static class GunBounds
         foreach (Part part in HeadParts)
             if (part.Switched > 0 && part.Renderer != null)
                 list += $" {part.Renderer.name}: in view {part.Switched}, left out {part.Missed};";
-        Plugin.Log?.LogInfo($"What is on the head, over {WatchFrames} frames looked at:{(list == "" ? " none in view." : list)}");
+        Plugin.Log?.LogInfo($"What is on the head, by its own boxes, over {WatchFrames} frames looked at:{(list == "" ? " none in view." : list)}");
     }
 
     // A model taken off, put away or shown as an item: its parts have their own boxes again. The game uses its models over, and
@@ -122,7 +112,8 @@ internal static class GunBounds
     {
         if (root == null)
             return 0;
-        return GiveBack(HeadParts, root) + GiveBack(Parts, root);
+        GiveBack(HeadParts, root, boxes: false);
+        return GiveBack(Parts, root, boxes: true);
     }
 
     // The mesh's box as it is by now (a mount's is in pieces while it is worn), and as it was. (Renderer.ResetLocalBounds is
@@ -137,7 +128,7 @@ internal static class GunBounds
         part.Renderer.localBounds = own;
     }
 
-    private static int GiveBack(List<Part> parts, Transform root)
+    private static int GiveBack(List<Part> parts, Transform root, bool boxes)
     {
         int given = 0;
         for (int i = parts.Count - 1; i >= 0; i--)
@@ -150,7 +141,8 @@ internal static class GunBounds
             }
             if (!part.At.IsChildOf(root))
                 continue;
-            OwnBox(part);
+            if (boxes)
+                OwnBox(part);
             parts.RemoveAt(i);
             given++;
         }
