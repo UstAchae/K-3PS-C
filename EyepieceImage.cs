@@ -74,6 +74,7 @@ internal static partial class NightVisionEyepieces
             _meshRead = Of("Justachae/NVG/MeshRead");
             _air = Of("Justachae/NVG/AirLight");
             _laser = Of("Justachae/NVG/Laser");
+            _housing = Of("Justachae/NVG/Housing");
             _irLight = Of("Justachae/NVG/IrLight");
             _directMaterial = Of("Justachae/NVG/Direct");
             _lensMapMaterial = Of("Justachae/NVG/LensMask");
@@ -110,6 +111,7 @@ internal static partial class NightVisionEyepieces
         ReleaseBeams();
         ReleaseSightPicture();
         ReleaseIrLights();
+        ReleaseHousing();
         ReleaseNear();
     }
 

@@ -27,7 +27,7 @@
     <Compile Include="AimArms.cs;AimReport.cs;StanceReport.cs;AimStamina.cs;AimSway.cs;AimFieldOfView.cs;LimbIk.cs;HandsOffset.cs;ChestStance.cs;KnifeSwing.cs;FirstPersonView.cs;MagazineCount.cs;VisorFilter.cs" />
     <Compile Include="Scopes.cs;CalibratedSight.cs;IronSightAlignment.cs;GrenadeSight.cs;RangefinderSight.cs;LaserReplay.cs;OpticPicture.cs;OpticInfinity.cs;OpticInfinityMath.cs;SightReport.cs;OpticElevation.cs;LegacyReticle.cs;ScreenMark.cs;GunBounds.cs;SteadyMark.cs;OpticAdjustmentMath.cs" />
     <Compile Include="HideoutCinemachine.cs;HideoutGear.cs;HideoutWorkout.cs;HideoutEscape.cs;HideoutAreaView.cs;HideoutNight.cs;EquipmentIds.cs" />
-    <Compile Include="EyepieceDevices.cs;EyepieceWorn.cs;EyepieceDraw.cs;EyepieceLenses.cs;EyepieceImage.cs;EyepieceLasers.cs;EyepieceIrLights.cs;EyepieceMount.cs;EyepieceGuns.cs;EyepieceBareEye.cs;EyepieceTwoEyes.cs;EyepieceDefocus.cs;EyepieceScope.cs;EyepieceSight.cs;EyepieceFaceLight.cs;EyepiecePreview.cs;EyepieceTritium.cs;EyepieceItems.cs;EyepieceThermal.cs;HeadwearTilt.cs;AimDot.cs;TwoEyesBlend.cs;DovetailShoes.cs" />
+    <Compile Include="EyepieceDevices.cs;EyepieceWorn.cs;EyepieceDraw.cs;EyepieceLenses.cs;EyepieceImage.cs;EyepieceLasers.cs;EyepieceIrLights.cs;EyepieceMount.cs;EyepieceGuns.cs;EyepieceBareEye.cs;EyepieceTwoEyes.cs;EyepieceDefocus.cs;EyepieceScope.cs;EyepieceSight.cs;EyepieceFaceLight.cs;EyepiecePreview.cs;EyepieceTritium.cs;EyepieceItems.cs;EyepieceThermal.cs;EyepieceHousing.cs;HeadwearTilt.cs;AimDot.cs;TwoEyesBlend.cs;DovetailShoes.cs" />
     <Compile Include="SettingsLayout.cs;Lang.cs;LangEn.cs;ConfigurationManagerAttributes.cs" />
   </ItemGroup>
   <ItemGroup>

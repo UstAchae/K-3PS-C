@@ -50,7 +50,7 @@ Shader "Justachae/NVG/Housing" {
    }
    ENDCG
   }
-  // 1: a soft blur of it along _HousingBlur (in uv a step), its cover with it.
+  // 1: a soft blur of it along _HousingBlur (xy in uv a step; w how bright it comes out), its cover with it.
   Pass {
    Cull Off ZWrite Off ZTest Always
    CGPROGRAM
@@ -64,7 +64,7 @@ Shader "Justachae/NVG/Housing" {
     float4 sum = tex2D(_MainTex, i.uv) * weight[0];
     for (int k = 1; k < 5; k++)
      sum += (tex2D(_MainTex, i.uv + _HousingBlur.xy * k) + tex2D(_MainTex, i.uv - _HousingBlur.xy * k)) * weight[k];
-    return sum;
+    return float4(sum.rgb * _HousingBlur.w, sum.a);
    }
    ENDCG
   }

@@ -176,7 +176,10 @@ internal static partial class NightVisionEyepieces
         }
         _eyesFrame = Time.frameCount;
         if (_thermalNow)
-            _motionFrame = -100;   // (nothing is seen around the eyepieces: the device is not drawn)
+        {
+            _motionFrame = -100;   // (the device is not in the frame: all about the screen is its inside, by a light of its own)
+            DrawHousing(composite, seen, leftShift, rightShift, turned, projection);
+        }
         else if (_blend.Mix > 0f || TwoEyes.GunHidden)
             DrawLaid(camera, leftShift, rightShift, split);
         else
