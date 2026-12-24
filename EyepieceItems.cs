@@ -89,13 +89,17 @@ internal static partial class NightVisionEyepieces
     internal static void IconModelPrefix(GameObject model)
     {
         GamePatches.Ran[(int)GamePatches.Id.IconPivot] = true;
+        if (model != null)
+            GunBounds.GiveBack(model.transform);
         SetItemModel(model, "picture");
     }
 
     internal static void WindowModelPrefix(GameObject itemGameObject)
     {
         GamePatches.Ran[(int)GamePatches.Id.ItemWindow] = true;
-        SetItemModel(itemGameObject, "window");
+        int given = itemGameObject != null ? GunBounds.GiveBack(itemGameObject.transform) : 0;
+        SetItemModel(itemGameObject!, "window");
+        GunBounds.Window(itemGameObject!, given);
     }
 
     private static void SetItemModel(GameObject model, string where)
@@ -152,8 +156,11 @@ internal static partial class NightVisionEyepieces
 
     internal static void ToPoolPrefix(GameObject gameObject)
     {
-        if (_itemsShown.Count > 0 && gameObject != null)
+        if (gameObject == null)
+            return;
+        if (_itemsShown.Count > 0)
             ReleaseItemModel(gameObject);
+        GunBounds.GiveBack(gameObject.transform);
     }
 
     private static void ReleaseItemModel(GameObject going)

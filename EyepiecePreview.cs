@@ -73,6 +73,7 @@ internal static partial class NightVisionEyepieces
             if (_mountOf != null && _mountOf.IsChildOf(model.transform))
                 ReleaseMount();
             LetOwnPodsGo(model.transform);
+            GunBounds.GiveBack(model.transform);
         }
         catch (Exception e)
         {

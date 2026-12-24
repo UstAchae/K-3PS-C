@@ -87,7 +87,7 @@ internal static class GunBounds
     {
         foreach (Part part in HeadParts)
             if (part.Renderer != null)
-                part.Renderer.localBounds = part.Own;
+                OwnBox(part);
         HeadParts.Clear();
     }
 
@@ -116,13 +116,80 @@ internal static class GunBounds
         Plugin.Log?.LogInfo($"What is on the head, over {WatchFrames} frames looked at:{(list == "" ? " none in view." : list)}");
     }
 
+    // A model taken off, put away or shown as an item: its parts have their own boxes again. The game uses its models over, and
+    // an item's window stands its camera off by those boxes: what had been worn was shown from far away (the user, dev.47).
+    internal static int GiveBack(Transform root)
+    {
+        if (root == null)
+            return 0;
+        return GiveBack(HeadParts, root) + GiveBack(Parts, root);
+    }
+
+    // The mesh's box as it is by now (a mount's is in pieces while it is worn), and as it was. (Renderer.ResetLocalBounds is
+    // not to be had in this build.)
+    private static void OwnBox(Part part)
+    {
+        Bounds own = part.Own;
+        MeshFilter? filter = part.Renderer.GetComponent<MeshFilter>();
+        Mesh? mesh = filter != null ? filter.sharedMesh : null;
+        if (mesh != null)
+            own.Encapsulate(mesh.bounds);
+        part.Renderer.localBounds = own;
+    }
+
+    private static int GiveBack(List<Part> parts, Transform root)
+    {
+        int given = 0;
+        for (int i = parts.Count - 1; i >= 0; i--)
+        {
+            Part part = parts[i];
+            if (part.Renderer == null || part.At == null)
+            {
+                parts.RemoveAt(i);
+                continue;
+            }
+            if (!part.At.IsChildOf(root))
+                continue;
+            OwnBox(part);
+            parts.RemoveAt(i);
+            given++;
+        }
+        return given;
+    }
+
+    // The evidence, for the first items' windows: how large the game takes the item for, and any part still with a roomier box.
+    private static int _windowsTold;
+
+    internal static void Window(GameObject model, int given)
+    {
+        if (model == null || _windowsTold >= 12)
+            return;
+        _windowsTold++;
+        Bounds all = default;
+        int count = 0, roomier = 0;
+        foreach (MeshRenderer renderer in model.GetComponentsInChildren<MeshRenderer>(false))
+        {
+            MeshFilter? filter = renderer.GetComponent<MeshFilter>();
+            Mesh? mesh = filter != null ? filter.sharedMesh : null;
+            if (mesh == null)
+                continue;
+            if ((renderer.bounds.size - Box(renderer.transform.localToWorldMatrix, mesh.bounds).size).magnitude > 0.3f)
+                roomier++;
+            if (count++ == 0)
+                all = renderer.bounds;
+            else
+                all.Encapsulate(renderer.bounds);
+        }
+        Plugin.Log?.LogInfo($"An item's window, {model.name}: {count} parts, {all.size.magnitude * 100f:0} cm from corner to corner; {given} given their own boxes back just now, {roomier} still roomier.");
+    }
+
     private static float Grow(float scale) => 2f * Room / Mathf.Max(0.01f, Mathf.Abs(scale));
 
     internal static void Release()
     {
         foreach (Part part in Parts)
             if (part.Renderer != null)
-                part.Renderer.localBounds = part.Own;
+                OwnBox(part);
         Parts.Clear();
     }
 
