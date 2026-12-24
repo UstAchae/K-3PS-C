@@ -15,7 +15,7 @@ namespace EFTNewCamera;
 // EyepieceDefocus.cs.)
 internal static partial class NightVisionEyepieces
 {
-    private const int SightLightPass = 11;
+    private const int SightLightPass = 11, ScreenLightPass = 16;
     private const float DefaultScopeObjective = 0.032f;  // a sight's objective when its name gives none (m)
     // "..._4_16x56" 56 mm; the PSO-1's "4\u00d724"; the Advance Dual Optic's "3_9x_42".
     private static readonly Regex ObjectiveInName = new(@"\d+(?:[.,]\d+)?[x\u00d7]_?(\d+)", RegexOptions.Compiled);
@@ -34,6 +34,14 @@ internal static partial class NightVisionEyepieces
         // (The bare eye aiming beside a monocular looks through the sight without the goggles.)
         if (_tube == null || TwoEyes.BareAimShare > 0.5f || OpticPicture.LensNow is not { } lens || lens == null || !lens.enabled || !lens.gameObject.activeInHierarchy)
             return false;
+        if (OpticPicture.BareScreenNow)
+        {
+            // Looked at itself, all its light reaches the tube, which is white with it many times over: not taken past white,
+            // or the near blur would spread it far past the screen.
+            Il2.Once("Eyepieces: a bare screen in the goggles: blurred as near as it is, its light held at the tube's white.");
+            LayOnLens(buffer, frame, size, camera, lens, 1.2f / FilterGain / 3f, ScreenLightPass, out reaching);
+            return true;
+        }
         Player? player = NewCameraSwitch.MainPlayer;
         if (player == null || Scopes.Current(player.ProceduralWeaponAnimation) is not { IsOptic: true } scope || scope.Mod is not { } mod)
             return false;
@@ -46,6 +54,12 @@ internal static partial class NightVisionEyepieces
         }
         if (light > 0.999f)
             return false;
+        LayOnLens(buffer, frame, size, camera, lens, light, SightLightPass, out reaching);
+        return true;
+    }
+
+    private static void LayOnLens(CommandBuffer buffer, RenderTargetIdentifier frame, RenderTextureDescriptor size, Camera camera, Renderer lens, float light, int pass, out RenderTargetIdentifier reaching)
+    {
         Matrix4x4 steady = camera.nonJitteredProjectionMatrix, jittered = camera.projectionMatrix;
         float near = camera.nearClipPlane, far = camera.farClipPlane;
         reaching = new RenderTargetIdentifier(DimmedId);
@@ -57,9 +71,8 @@ internal static partial class NightVisionEyepieces
         buffer.SetGlobalVector(SightMetresId, new Vector4((far / near - 1f) / far, 1f / far, 0f, 0f));
         buffer.SetRenderTarget(reaching);
         buffer.SetViewProjectionMatrices(camera.worldToCameraMatrix, steady);
-        buffer.DrawRenderer(lens, _tube, 0, SightLightPass);
+        buffer.DrawRenderer(lens, _tube, 0, pass);
         buffer.SetViewProjectionMatrices(camera.worldToCameraMatrix, jittered);
-        return true;
     }
 
     // The sight's power now. A smooth one's by its camera's field, the widest at the least power (the game's own figure is

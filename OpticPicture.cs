@@ -13,7 +13,7 @@ namespace EFTNewCamera;
 // is asked for on an aim only then, and it and CameraManagerRs.RefreshCurrentOpticSight each look at the point of view
 // again (read from 1.3.5's machine code). For our player they are asked, and read it as first person while they run, so the
 // game's own choice of the sight, its screens and its lenses holds. In the chest stance they are not: nothing is looked
-// through, and no sight renders the scene again. (2.x turned the sights on and off itself.) The list of the gun's magnified
+// through, and no sight renders the scene again, but for a bare screen (the MP-155 Ultima's), lit there as at the hip. (2.x turned the sights on and off itself.) The list of the gun's magnified
 // sights they go through (_optics) the game fills in first person only too (UpdateSightsAfterNewCollection): empty, nothing
 // was ever turned on (3.0.0-dev.3). It is filled here, by the game's own rule.
 //
@@ -57,6 +57,30 @@ internal static class OpticPicture
         {
             Read();
             return _camera != null && _camera.isActiveAndEnabled && _manager?.CurrentOpticSight is { } sight && sight != null ? sight.LensRenderer : null;
+        }
+    }
+
+    private const string Ultima = "606f2696f2cb2e02a42aceb1", Echo1 = "6478641c19d732620e045e17";
+    private static System.IntPtr _screenAsked;
+    private static bool _screenAimed;
+
+    // Whether that lens is a bare screen, looked at where it is, and not an eyepiece with its picture at infinity: the MP-155
+    // Ultima's (by the game's own word while it is not aimed through) and the SIG Echo1.
+    internal static bool BareScreenNow
+    {
+        get
+        {
+            Read();
+            if (_manager is { _isScreenMode: true })
+                return true;
+            if (Scopes.Current(NewCameraSwitch.MainPlayer?.ProceduralWeaponAnimation)?.Mod is not { } mod)
+                return false;
+            if (mod.Pointer != _screenAsked)
+            {
+                _screenAsked = mod.Pointer;
+                _screenAimed = mod.Item.TemplateId.ToString() is Ultima or Echo1;
+            }
+            return _screenAimed;
         }
     }
 
@@ -106,10 +130,23 @@ internal static class OpticPicture
             __instance._pointOfView = EPointOfView.ThirdPerson;
     }
 
-    internal static void RefreshPrefix(CameraManagerRs __instance, out bool __state)
+    internal static bool RefreshPrefix(CameraManagerRs __instance, out bool __state)
     {
         GamePatches.Ran[(int)GamePatches.Id.OpticRefresh] = true;
-        __state = AsFirstPerson(__instance._opticSightSource);
+        ProceduralWeaponAnimation? animation = __instance._opticSightSource;
+        __state = false;
+        // In the chest stance the gun's screen stays lit: the game's own step for a gun not aimed through a magnified sight,
+        // taken in its place (asked in third person it would turn the camera off).
+        if (ChestStance.Active && animation != null && animation._pointOfView == EPointOfView.ThirdPerson && Ours(animation)
+            && animation.ScreenOpticSight is { } screen && screen != null
+            && __instance.OpticCameraManager?.TryCast<OpticCameraManagerRs>() is { } manager)
+        {
+            manager.SetOpticSight(screen, true);
+            Il2.Once($"Chest stance: the screen {screen.name} stays lit.");
+            return false;
+        }
+        __state = AsFirstPerson(animation);
+        return true;
     }
 
     internal static void RefreshFinalizer(CameraManagerRs __instance, bool __state)

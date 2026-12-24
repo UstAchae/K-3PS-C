@@ -197,7 +197,8 @@ internal static partial class NightVisionEyepieces
     // at infinity, the rim is near.
     private static bool ScopeMask(CommandBuffer buffer, Camera camera, Matrix4x4 steady, RenderTextureDescriptor size)
     {
-        Renderer? lens = _gunsDrawn ? null : OpticPicture.LensNow;
+        // (A bare screen is as near as the gun it is on, and blurred with it.)
+        Renderer? lens = _gunsDrawn || OpticPicture.LensNow is null || OpticPicture.BareScreenNow ? null : OpticPicture.LensNow;
         bool there = lens != null && lens.enabled && lens.gameObject.activeInHierarchy;
         _defocus!.SetFloat(ScopeOnId, there ? 1f : 0f);
         if (!there)

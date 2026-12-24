@@ -635,5 +635,32 @@ Shader "Justachae/NVG/Tube" {
    }
    ENDCG
   }
+  // 16: a bare screen's light held at the tube's white, _SightLight in each colour (EyepieceScope.cs); as pass 11 but for that.
+  Pass {
+   Cull Off ZWrite Off ZTest Always Blend One One BlendOp Min
+   CGPROGRAM
+   #pragma vertex vert
+   #pragma fragment frag
+   #pragma target 3.5
+   #include "UnityCG.cginc"
+   UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
+   float _SightLight;
+   float4 _SightFrame;   // xy one over the frame's size, zw where in the depth the frame's point is, from it
+   float4 _SightMetres;  // a raw depth to metres: 1 / (x * raw + y)
+   struct v2f { float4 pos : SV_POSITION; float ahead : TEXCOORD0; };
+   v2f vert (float4 vertex : POSITION) {
+    v2f o;
+    o.pos = UnityObjectToClipPos(vertex);
+    o.ahead = -UnityObjectToViewPos(vertex).z;
+    return o;
+   }
+   float4 frag (v2f i) : SV_Target {
+    float raw = SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(i.pos.xy * _SightFrame.xy + _SightFrame.zw, 0, 0));
+    if (1 / (_SightMetres.x * raw + _SightMetres.y) < i.ahead - 0.004)
+     discard;
+    return float4(_SightLight.xxx, 1);
+   }
+   ENDCG
+  }
  }
 }
