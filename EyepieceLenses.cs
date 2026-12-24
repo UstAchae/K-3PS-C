@@ -234,7 +234,8 @@ internal static partial class NightVisionEyepieces
     }
 
     // Whether the goggles can be brought to the eye by the player: then it has to be where the eyepiece is seen into.
-    private static bool PupilSet => _wornMount != null && !_device.Thermal;
+    // (The T-7 too since dev.50, at the user's word: its screen lies behind an eyepiece as a tube's does.)
+    private static bool PupilSet => _wornMount != null;
 
     // What the mount cannot make up for of the eye's height over the eyepieces is not held against them (a TATM at its top has
     // the PVS-31A too low for a third of the helmets): up to PupilBeyond. Worked out each frame.
