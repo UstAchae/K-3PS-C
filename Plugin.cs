@@ -16,7 +16,7 @@ public sealed class Plugin : BasePlugin
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
     public const string PluginVersion = "3.0.0";
-    public const string Stage = "3.0.0-dev.18";   // (a BepInEx version has no room for it: said in the log)
+    public const string Stage = "3.0.0-dev.19";   // (a BepInEx version has no room for it: said in the log)
 
     internal new static ManualLogSource? Log;
     internal static Plugin? Instance;

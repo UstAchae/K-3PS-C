@@ -45,6 +45,13 @@ internal static partial class NightVisionEyepieces
     private static int _searchedFrame = -1000;
     private static IntPtr _unknown;                 // the item worn whose model is none of ours: not looked for as often
 
+    // How far the goggles are down, and how bright their picture is (0 dark, 1 full).
+    private static float _tubeLight, _tubeSteady;
+    internal static float Down => _split;
+    // How much is seen of what the bare eye's gun is laid over: with the goggles down and their picture out it goes with the
+    // picture, and is back as the eyepiece leaves the eye.
+    internal static float GunLit => Mathf.Lerp(1f, _tubeLight > 0f ? Mathf.Clamp01(_tubeSteady) : 0f, Mathf.SmoothStep(0f, 1f, 2f * _split - 1f));
+
     private static bool BinocularOn => _split > 0.001f && _body != null;
 
     // The game's night-vision filter to be left out this frame.
@@ -112,6 +119,7 @@ internal static partial class NightVisionEyepieces
         bool on = _ready && (powered || power > 0.01f && filterOn);
         if (on && !Active)
             Il2.Once($"Eyepieces: {_device.Node}'s tubes on.");
+        _tubeLight = on ? power : 0f;
         Active = on;
         KeepSharp(filter, FilterOff);
         KeepGlow(present ? _worn : null);
@@ -246,7 +254,7 @@ internal static partial class NightVisionEyepieces
         _flipTarget = -1f;
         _flipWasOn = false;
         _flipSeenMoving = false;
-        _split = 0f;
+        _split = _tubeLight = 0f;
         _searchedFrame = -1000;
         ReleaseTargets();
         ReleaseLaid();
@@ -421,6 +429,8 @@ internal static partial class NightVisionEyepieces
             power[i] = _power[i];
             brightest = Mathf.Max(brightest, power[i]);
         }
+        // (Striking up, without its flicker.)
+        float warmest = Mathf.Max(Mathf.Max(_warm[0], _warm[1]), Mathf.Max(_warm[2], _warm[3]));
         for (int i = 1; i < 4 && i < _device.Tubes.Length; i++)
         {
             for (int j = 0; j < i; j++)
@@ -437,6 +447,7 @@ internal static partial class NightVisionEyepieces
         composite.SetVector(TubeMottleId, mottle);
         composite.SetVector(PowerId, new Vector4(0f, 0f, Time.frameCount, 0f));
         composite.SetVector(LampId, new Vector4(LensBrightness, EyepieceGlow ? GlowStrength : 0f, Distortion, FieldEdge * Mathf.Deg2Rad));
+        _tubeSteady = warmest > 0f ? Strike + (1f - Strike) * warmest : brightest;
         return brightest;
     }
 

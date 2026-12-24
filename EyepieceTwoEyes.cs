@@ -37,9 +37,12 @@ internal static partial class TwoEyes
     private static float _handed;
     private const float HandSeconds = 0.2f;
     private static float Handed => Mathf.SmoothStep(0f, 1f, _handed);
-    // Which eye leads while the bare eye aims: false the goggle's, true the bare eye. _lead follows it over a quarter second.
+    // Which eye leads while the bare eye aims: false the goggle's, true the bare eye. _lead follows it over a quarter second
+    // (_chosen), and the goggles' flip: up, there is the bare eye's view alone; over the first half of their way down it goes
+    // over to the goggle's eye, and back over the last half of their way up, as with the key. (Up to 3.0.0-dev.18, as in 2.x
+    // since 1.9.44, the camera went from eye to eye in one frame there: "还是没有过渡，直接跳过去的", the user's, 2026-12-24.)
     internal static bool BareLeads;
-    private static float _lead;
+    private static float _lead = 1f, _chosen;
     internal static float Lead => _lead;
     internal static KeyboardShortcut LeadKey = new(KeyCode.Slash);
 
@@ -56,7 +59,10 @@ internal static partial class TwoEyes
             BareLeads = !BareLeads;
             Plugin.Log?.LogInfo($"Two eyes: the {(BareLeads ? "bare eye" : "goggle's eye")} leads from now on.");
         }
-        _lead = Mathf.MoveTowards(_lead, BareLeads ? 1f : 0f, Time.deltaTime * 4f);
+        _chosen = Mathf.MoveTowards(_chosen, BareLeads ? 1f : 0f, Time.deltaTime * 4f);
+        float before = _lead;
+        _lead = 1f - (1f - _chosen) * (now ? Mathf.SmoothStep(0f, 1f, 2f * NightVisionEyepieces.Down) : 0f);
+        NoteSlide(before);
         bool handing = CameraPosition.AimLeaving;
         _handed = Mathf.MoveTowards(_handed, handing ? 1f : 0f, Time.deltaTime / (handing ? HandSeconds : 0.1f));
         // How long the bare eye has aimed (TwoEyesBlend.BareGunSeen): kept while the aim is let go; from nothing at the next.
@@ -64,6 +70,31 @@ internal static partial class TwoEyes
             _aimHeld = 0f;
         else if (!handing)
             _aimHeld += Time.deltaTime;
+    }
+
+    // Said in the log: the first few times the view goes over with the flip, in how many frames and by how much at most.
+    private static int _slideFrames, _slidesSaid;
+    private static float _slideMost, _slideWas;
+
+    private static void NoteSlide(float before)
+    {
+        float at = CameraPosition.Horizontal, step = Mathf.Abs(at - _slideWas);
+        _slideWas = at;
+        bool sliding = BareAimsAny && _chosen < 0.001f && Mathf.Abs(_lead - before) > 1e-5f;
+        if (sliding || _slideFrames > 0)
+            _slideMost = Mathf.Max(_slideMost, step);
+        if (sliding)
+        {
+            _slideFrames++;
+            return;
+        }
+        if (_slideFrames > 0 && _slidesSaid < 6)
+        {
+            _slidesSaid++;
+            Plugin.Log?.LogInfo($"Two eyes: the view went over with the goggles' flip in {_slideFrames} frames, {_slideMost * 1000f:0.0} mm at most in one ({State}).");
+        }
+        _slideFrames = 0;
+        _slideMost = 0f;
     }
 
     // Where the camera goes to aim, across from the head's middle: the aiming eye, or, the bare eye aiming and the goggle's
@@ -280,6 +311,7 @@ internal static partial class TwoEyes
     internal static float GunShareNow => GunBareShare;
     internal static float GoggleGunShareNow => GunGoggleShare;
     internal static float GunBlurNow => GunBareBlur;
+    internal static float MarkShareNow => Mathf.Lerp(NightVisionEyepieces.GunLit, 1f, _lead);
     internal static float LensShareNow => SightLensShare;
     internal static float WindowShareNow => SightWindowShare;
     // How far each eye stands across from the camera (m), by how far the aim is up: the bare eye, the goggle's.

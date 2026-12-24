@@ -190,7 +190,8 @@ internal static partial class NightVisionEyepieces
         buffer.SetGlobalFloat(LensShareId, TwoEyes.LensShareNow);
         buffer.SetGlobalFloat(WindowShareId, TwoEyes.WindowShareNow);
 
-        bool dot = mark && !lens, dotDrew = false;
+        float markShare = TwoEyes.MarkShareNow;
+        bool dot = mark && !lens && markShare > 0.002f, dotDrew = false;
         if (!dot)
             buffer.Blit(Of(done), target, tube, GunAndLensPass);
         else
@@ -202,7 +203,18 @@ internal static partial class NightVisionEyepieces
             _context!.Prepare(laid, marked);
             dotDrew = DrawMark();
             LookFrom(buffer, view, projection, place);
-            buffer.Blit(Of(dotDrew ? marked : laid), target);
+            if (dotDrew && markShare < 0.999f)
+            {
+                // (Seen in part: the frame with it over the one without, by the gun's own pass, as if all of it were gun.)
+                buffer.SetGlobalTexture(BareLitId, Of(marked));
+                buffer.SetGlobalTexture(OtherId, new RenderTargetIdentifier(Texture2D.whiteTexture));
+                buffer.SetGlobalTexture(LensMaskId, black);
+                buffer.SetGlobalTexture(WindowMaskId, black);
+                buffer.SetGlobalFloat(GunShareId, markShare);
+                buffer.Blit(Of(laid), target, tube, GunAndLensPass);
+            }
+            else
+                buffer.Blit(Of(dotDrew ? marked : laid), target);
         }
         if (blurred)
         {

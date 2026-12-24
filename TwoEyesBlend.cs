@@ -24,7 +24,8 @@ internal static partial class TwoEyes
     // see-through; the longer one aims, the more the aiming eye takes over). The rest of the bare eye's view stays at half.
     private const float GunSeenHeld = 0.9f, GunSeenSeconds = 5f;
     private static float _aimHeld;
-    private static float BareGunSeen => Mathf.Lerp(BareSeen, GunSeenHeld, Mathf.Clamp01(_aimHeld / GunSeenSeconds));
+    // (And gone with the eyepieces' picture when that goes out before the eye: the user's, 2026-12-24.)
+    private static float BareGunSeen => Mathf.Lerp(BareSeen, GunSeenHeld, Mathf.Clamp01(_aimHeld / GunSeenSeconds)) * NightVisionEyepieces.GunLit;
 
     // ---------------------------------------------------------------- the two guns
 
@@ -65,7 +66,7 @@ internal static partial class TwoEyes
 
     // How much of a holographic or red-dot sight's window is laid in (the two eyes' views of what is seen through it):
     // as much as that gun is there.
-    private static float SightWindowShare => Mathf.Lerp(_aim, Whole, _lead) * (1f - Handed);
+    private static float SightWindowShare => Mathf.Lerp(_aim * NightVisionEyepieces.GunLit, Whole, _lead) * (1f - Handed);
 
     // ---------------------------------------------------------------- the device's two views, and the picture
 
