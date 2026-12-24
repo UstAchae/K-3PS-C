@@ -91,6 +91,9 @@ Shader "Justachae/NVG/Tube" {
     return abs(gun - scene) <= max(gun * 0.002, 0.00002);
    }
    sampler2D _Other, _LensLayer, _LensMask, _BareLasers;
+   // (SPT 5.0.0: the gun's colours after the game's own grading, which the frame has had by now; _Other is from before it
+   // and says only where the gun is.)
+   sampler2D _BareLit;
    float _GunShare, _LensShare, _WindowShare;
    // A sight's window on the bare eye's gun (a holographic or red-dot sight's glass, _WindowMask): that eye sees through
    // it bare, so there the frame from before the eyepieces (_SceneBare, no night vision) is laid over their picture by
@@ -118,7 +121,7 @@ Shader "Justachae/NVG/Tube" {
     // The bare eye's gun (pass 3: in alpha where it is), and its lasers as that eye sees them.
     // (Drawn unjittered: NightVisionDirect.DrawGun.)
     float2 at = i.uv;
-    float4 g = tex2D(_Other, at);
+    float4 g = float4(tex2D(_BareLit, at).rgb, tex2D(_Other, at).a);
     if (tex2D(_WindowMask, at).r > 0.5)
     {
      float3 goggle = tex2Dlod(_MainTex, float4(windowWorld(at, _WindowWorld.w), 0, 0)).rgb;

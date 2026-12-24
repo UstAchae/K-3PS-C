@@ -68,11 +68,13 @@ internal static class LegacyReticle
         }
     }
 
-    internal static void DrawPrefix()
+    internal static bool DrawPrefix(CrosshairEffect __instance, RenderStackStructure.Core.ImageEffectContext __0, ref RenderStackStructure.Core.RenderResult __result)
     {
         GamePatches.Ran[(int)GamePatches.Id.LensMark] = true;
         if (_shifted != null && _lens != null)
             Put(_shifted);
+        // (Left to the bare eye's view while that eye aims beside a goggle.)
+        return NightVisionEyepieces.MarkPrefix(__instance, __0, ref __result);
     }
 
     // What the mark was really drawn with, said once for each sight.

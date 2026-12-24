@@ -129,6 +129,7 @@ internal static class NewCameraSwitch
         ChestStance.Update(player!);
         OpticPicture.Update(player!);
         CameraPosition.UpdateAimEye(player!);
+        TwoEyes.Update();
         AimArms.Apply(player!);
         BodySkins.EnsureBody(player!);
         HideoutCinemachine.Update(player!);
@@ -332,7 +333,8 @@ internal static class NewCameraSwitch
         _poseFrame = frame;
         CameraPose.RaisePlaced(player);
         camera.transform.SetPositionAndRotation(_posePosition, _poseRotation);
-        OpticPicture.Placed(_posePosition);
+        // (The bare eye aiming beside a goggle: the sight's picture as that eye sees it.)
+        OpticPicture.Placed(_posePosition + TwoEyes.BareShift(_poseRotation));
 
         _fromHead = Vector3.Distance(_posePosition, headPosition);
         _lookOff = Vector3.Angle(_poseRotation * Vector3.forward, player.HandsRotation * Vector3.forward);

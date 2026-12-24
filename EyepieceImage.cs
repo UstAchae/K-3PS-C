@@ -73,7 +73,7 @@ internal static partial class NightVisionEyepieces
             _lensMapMaterial = Of("Justachae/NVG/LensMask");
             binocular = Of("Justachae/NVG/Binocular");
         }
-        if (binocular == null || _glow == null || _directMaterial == null || _lensMapMaterial == null)
+        if (binocular == null || _glow == null || _tube == null || _directMaterial == null || _lensMapMaterial == null)
         {
             _bundleFailed = true;
             Plugin.Log?.LogWarning("Eyepieces: the shaders did not load; the night vision stays the game's own.");
@@ -193,7 +193,7 @@ internal static partial class NightVisionEyepieces
         // With an effect of the game's before ours the frame is where they leave it; with none, where they would find it.
         bool enabled = effects.HasEnabledEffects;
         RenderTargetIdentifier frame = enabled ? context.GetCameraTarget(point) : context.GetCurrentActive(point);
-        Compose(effects._commandBuffer, frame, size);
+        Compose(effects, context, point, frame, size);
         if (Active && !_orderNoted)
         {
             _orderNoted = true;
@@ -202,8 +202,9 @@ internal static partial class NightVisionEyepieces
         Il2.Once($"Eyepieces: the frame there is {size.width}x{size.height} {size.graphicsFormat}, at {point}, {(enabled ? "after the game's effects" : "with none of the game's effects on")}; the camera draws {camera.pixelWidth}x{camera.pixelHeight}.");
     }
 
-    private static void Compose(CommandBuffer buffer, RenderTargetIdentifier target, RenderTextureDescriptor size)
+    private static void Compose(GameEffects effects, FeatureContext context, InjectionPoint point, RenderTargetIdentifier target, RenderTextureDescriptor size)
     {
+        CommandBuffer buffer = effects._commandBuffer;
         buffer.BeginSample("Justachae NVG eyepieces");
         RenderTargetIdentifier frame = new RenderTargetIdentifier(FrameId), picture = new RenderTargetIdentifier(PictureId), gained = new RenderTargetIdentifier(GainedId);
         buffer.GetTemporaryRT(FrameId, size, FilterMode.Bilinear);
@@ -235,6 +236,8 @@ internal static partial class NightVisionEyepieces
         else
             buffer.SetGlobalTexture(GlowId, new RenderTargetIdentifier(Texture2D.blackTexture));
         buffer.Blit(frame, target, _binocular, 0);
+        if (_gunsDrawn)
+            LayBareEye(buffer, target, frame, size, context, point, effects);
         if (glow)
             buffer.ReleaseTemporaryRT(LightAId);
         if (filter != null)

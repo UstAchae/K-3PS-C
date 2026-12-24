@@ -248,6 +248,7 @@ internal static partial class NightVisionEyepieces
         _split = 0f;
         _searchedFrame = -1000;
         ReleaseTargets();
+        ReleaseLaid();
     }
 
     // How far the goggles are flipped down, by the game's own turning of them: 0 up, 1 before the eyes. Which end of the

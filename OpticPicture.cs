@@ -49,6 +49,16 @@ internal static class OpticPicture
         return Il2.Same(camera, _camera);
     }
 
+    // The lens of the magnified sight at work.
+    internal static Renderer? LensNow
+    {
+        get
+        {
+            Read();
+            return _camera != null && _camera.isActiveAndEnabled && _manager?.CurrentOpticSight is { } sight && sight != null ? sight.LensRenderer : null;
+        }
+    }
+
     private static bool Ours(ProceduralWeaponAnimation? animation) =>
         NewCameraSwitch.Enabled && Il2.Same(NewCameraSwitch.MainPlayer?.ProceduralWeaponAnimation, animation);
 

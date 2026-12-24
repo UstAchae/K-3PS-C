@@ -24,7 +24,7 @@ internal static class GamePatches
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
         SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady,
-        ImageEffects, NightFilter, NightMask, NightBlur, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, Count }
+        ImageEffects, NightFilter, NightMask, NightBlur, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -95,6 +95,16 @@ internal static class GamePatches
         Patch(harmony, Id.HideoutNightHandler, typeof(HideoutPlayer), "NightVisionHandler", Type.EmptyTypes, false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.HandlerPrefix)));
         Patch(harmony, Id.HideoutThermalHandler, typeof(HideoutPlayer), "ThermalVisionHandler", Type.EmptyTypes, false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.ThermalHandlerPrefix)));
         Patch(harmony, Id.HideoutNightButton, typeof(HideoutScreenOverlay), "EnableNightVisionButton", Type.EmptyTypes, false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.ButtonPrefix)));
+        // The sight of the bare eye beside a goggle.
+        Patch(harmony, Id.ScopeMask, typeof(RenderStackStructure.ScopeMaskRenderingStructure.ScopeOverlayRenderer), "RecordScopeMask", Type.EmptyTypes, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.ScopeMaskPrefix)), postfix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.ScopeMaskPostfix)));
+        Patch(harmony, Id.ScopeLens, typeof(RenderStackStructure.ScopeMaskRenderingStructure.ScopeOverlayRenderer), "RecordLens", Type.EmptyTypes, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.LensPrefix)));
+        // The dual dovetail's second shoe.
+        Patch(harmony, Id.DovetailTemplates, typeof(JsonType.ItemTemplates), "Init", Type.EmptyTypes, true, prefix: Hook(typeof(DovetailShoes), nameof(DovetailShoes.TemplatesPrefix)));
+        Patch(harmony, Id.DovetailBone, typeof(ContainerCollectionView), "AddBone", null, true, postfix: Hook(typeof(DovetailShoes), nameof(DovetailShoes.BonePostfix)));
+        Patch(harmony, Id.DovetailInsert, typeof(ContainerCollectionView.SlotView), "InsertItem", null, true, postfix: Hook(typeof(DovetailShoes), nameof(DovetailShoes.InsertItemPostfix)));
+        Patch(harmony, Id.DovetailRemove, typeof(ContainerCollectionView.SlotView), "RemoveItem", null, false, prefix: Hook(typeof(DovetailShoes), nameof(DovetailShoes.RemoveItemPrefix)));
+        Patch(harmony, Id.DovetailCheck, typeof(Slot), "CheckConditions", null, false, postfix: Hook(typeof(DovetailShoes), nameof(DovetailShoes.CheckConditionsPostfix)));
+        Patch(harmony, Id.DovetailShow, typeof(EFT.UI.DragAndDrop.ModSlotView), "Show", new[] { typeof(Slot), typeof(ItemContext), typeof(ItemController), typeof(EFT.UI.ItemUiContext) }, false, postfix: Hook(typeof(DovetailShoes), nameof(DovetailShoes.ShowPostfix)));
         // The sway and the recoil.
         Patch(harmony, Id.Effectors, typeof(ProceduralWeaponAnimation), "ProcessEffectors", null, true, prefix: Hook(typeof(AimArms), nameof(AimArms.EveryFramePrefix)));
         Patch(harmony, Id.Strategy, typeof(ThirdPersonStrategy), "ProcessEffectors", null, true, prefix: Hook(typeof(AimArms), nameof(AimArms.BreatheAsFirstPerson)));

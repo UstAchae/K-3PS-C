@@ -99,16 +99,33 @@ internal static partial class NightVisionEyepieces
         float a = Vector3.Dot(Place(CentreLensA), right), b = Vector3.Dot(Place(CentreLensB), right);
         NoteEyes(a + CameraPosition.Horizontal, b + CameraPosition.Horizontal);
         bool one = _device.Monocular;
+        if (one)
+            TwoEyes.SeeLens(a + CameraPosition.Horizontal);
+        // A goggle before one eye, the bare eye aiming: how the two eyes' views are laid together (TwoEyesBlend.cs).
+        _blend = TwoEyes.Device(true, one);
         int leftTube = a <= b ? CentreLensA : CentreLensB, rightTube = a <= b ? CentreLensB : CentreLensA;
         _lensAcross = new Vector2(Mathf.Min(a, b), Mathf.Max(a, b));
         _lensAway = Vector3.Dot(Place(CentreLensA), seen * Vector3.forward);
 
         // Each eye moved toward its own lens, as far as the goggles are down.
-        float comesIn = EyeShift * _split;
+        float comesIn = Mathf.Lerp(EyeShift, 1f, _blend.Apart) * _split;
         Vector3 leftShift = right * (Mathf.Min(a, b) * comesIn), rightShift = right * (Mathf.Max(a, b) * comesIn);
-        leftShift = KeptClear(leftTube, leftShift, scale);
-        rightShift = KeptClear(rightTube, rightShift, scale);
         bool oneLeft = a + CameraPosition.Horizontal <= 0f;   // (one eyepiece: over which eye)
+        _goggleEyeRight = one && !oneLeft;
+        if (one)
+        {
+            // The goggle's eye at its eyepiece; the bare eye as far the other side of the head's middle, out to there with
+            // the aim, and it too never past the eyepiece's mouth on the way.
+            Vector3 goggle = KeptClear(CentreLensA, right * (a * comesIn), scale);
+            Vector3 bare = KeptClear(CentreLensA, Vector3.Lerp(goggle, right * ((-a - 2f * CameraPosition.Horizontal) * comesIn), _blend.BareOut), scale);
+            leftShift = oneLeft ? goggle : bare;
+            rightShift = oneLeft ? bare : goggle;
+        }
+        else
+        {
+            leftShift = KeptClear(leftTube, leftShift, scale);
+            rightShift = KeptClear(rightTube, rightShift, scale);
+        }
 
         // The two glasses standing apart on the screen: each then shows its tube's whole field about its own middle. As one
         // round field where they meet, the lines of sight are the screen's.
@@ -131,7 +148,7 @@ internal static partial class NightVisionEyepieces
         composite.SetFloat(OverscanId, Overscan);
         composite.SetVector(EyeSpanId, new Vector4(1f, 1f, 0f, 0f));
         composite.SetFloat(LensClearId, 1f);
-        composite.SetVector(BareOverId, new Vector4(0f, 0f, 1f, 1f));
+        composite.SetVector(BareOverId, new Vector4(_blend.BareBeforePicture, _goggleEyeRight ? 0f : 1f, _blend.PictureShare, 1f));
         composite.SetFloat(FeatherId, HalfFeather);
         composite.SetFloat(FusedShareId, 0f);
 
@@ -142,9 +159,10 @@ internal static partial class NightVisionEyepieces
             Vector3 shift = side == 0 ? leftShift : rightShift;
             RenderTexture lensMap = Target(_lensMaps, side, 24, RenderTextureFormat.ARGB32, "Justachae NVG lens map");
             RenderTexture glassMap = Target(_glassMaps, side, 0, RenderTextureFormat.RG16, "Justachae NVG glass map");
-            // Only the part of the frame that eye's view is used in.
-            float from = side == 0 ? 0f : Mathf.Clamp(Mathf.Floor((split - Overscan * 0.5f) * _outWidth) - 8f, 0f, _outWidth);
-            float to = side == 0 ? Mathf.Clamp(Mathf.Ceil((split + Overscan * 0.5f) * _outWidth) + 8f, 0f, _outWidth) : _outWidth;
+            // Only the part of the frame that eye's view is used in (all of it, the two laid over each other).
+            bool whole = _blend.Mix > 0f || TwoEyes.GunHidden;
+            float from = side == 0 || whole ? 0f : Mathf.Clamp(Mathf.Floor((split - Overscan * 0.5f) * _outWidth) - 8f, 0f, _outWidth);
+            float to = side == 0 && !whole ? Mathf.Clamp(Mathf.Ceil((split + Overscan * 0.5f) * _outWidth) + 8f, 0f, _outWidth) : _outWidth;
             DrawLensMap(side, lensMap, glassMap, shift, turned, projection, from, to, scale);
             int tube = side == 0 ? leftTube : rightTube;
             float eyeBack = Mathf.InverseLerp(DistortionNear, DistortionFar, (Place(tube) - shift).magnitude / scale);
@@ -156,7 +174,10 @@ internal static partial class NightVisionEyepieces
             composite.SetVector(EyePosIds[side], new Vector4(eye.x, eye.y, eye.z, eyeBack));
         }
         _eyesFrame = Time.frameCount;
-        DrawAhead(camera, leftShift, rightShift, split);
+        if (_blend.Mix > 0f || TwoEyes.GunHidden)
+            DrawLaid(camera, leftShift, rightShift, split);
+        else
+            DrawAhead(camera, leftShift, rightShift, split);
     }
 
     // A projection with other near and far planes.

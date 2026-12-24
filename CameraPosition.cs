@@ -55,7 +55,8 @@ internal static class CameraPosition
         float pose = Mathf.Lerp(Across, side * eye, Smooth(_aimed));
         AimingEyeAcross = side * eye;
         AimSide = side;
-        Horizontal = Mathf.Lerp(Across, side * eye, Smooth(_viewAimed));
+        // (A goggle before one eye: to the eye that leads, TwoEyes.)
+        Horizontal = Mathf.Lerp(Across, TwoEyes.AimAcross(side * eye), Smooth(_viewAimed));
         PoseAcross = pose - Horizontal;
     }
 

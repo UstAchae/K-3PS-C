@@ -142,7 +142,7 @@ internal static partial class NightVisionEyepieces
         }
     }
 
-    private static bool SameMaterials(Material[] known, Il2CppReferenceArray<Material> now)
+    internal static bool SameMaterials(Material[] known, Il2CppReferenceArray<Material> now)
     {
         if (known.Length != now.Length || known.Length == 0)
             return false;
@@ -165,7 +165,7 @@ internal static partial class NightVisionEyepieces
         return true;
     }
 
-    private static bool FinestLevel(Renderer renderer)
+    internal static bool FinestLevel(Renderer renderer)
     {
         LODGroup? group = Above<LODGroup>(renderer.transform);
         if (group == null)
@@ -292,6 +292,7 @@ internal static partial class NightVisionEyepieces
         _direct = LensesOn(camera) && PlaceGoggles(camera);
         if (_direct)
             HideDevice();
+        TwoEyes.OnCameraPreCull(camera, _direct);
         KeepAmbient(FilterOff);
     }
 
@@ -378,6 +379,7 @@ internal static partial class NightVisionEyepieces
         {
             _hiddenFrom = null;
             ShowDeviceAgain();
+            TwoEyes.ShowGunAgain();
         }
     }
 
@@ -393,6 +395,7 @@ internal static partial class NightVisionEyepieces
     {
         _first?.Clear();
         _motion?.Clear();
+        ClearLaid();
     }
 
     private static Mesh Quad(string name, float bounds)
@@ -452,6 +455,12 @@ internal static partial class NightVisionEyepieces
         Il2.Once($"Eyepieces: put first of {at}, before {(others.Count > 0 ? string.Join(", ", others) : "nothing else")}.");
     }
 
+    private static Il2CppStructArray<RenderTargetIdentifier> MainGBuffer => _gBuffer ??= new Il2CppStructArray<RenderTargetIdentifier>(new[]
+    {
+        new RenderTargetIdentifier(BuiltinRenderTextureType.GBuffer0), new RenderTargetIdentifier(BuiltinRenderTextureType.GBuffer1),
+        new RenderTargetIdentifier(BuiltinRenderTextureType.GBuffer2), new RenderTargetIdentifier(BuiltinRenderTextureType.CameraTarget),
+    });
+
     private static void DrawAhead(Camera main, Vector3 leftShift, Vector3 rightShift, float split)
     {
         Arrange(main);
@@ -465,27 +474,13 @@ internal static partial class NightVisionEyepieces
         float line = Mathf.Clamp(Mathf.Round(split * width), 0f, width);
         Rect whole = new Rect(0f, 0f, width, height);
         for (int side = 0; side < 2; side++)
-        {
             buffer.SetGlobalTexture(DirectLens[side], new RenderTargetIdentifier(_lensMaps[side]));
-            material.SetMatrix(EyeInvVpIds[side], _eyeInverse);
-            material.SetVector(EyeAimIds[side], composite.GetVector(EyeAimIds[side]));
-        }
-        for (int i = 0; i < TubeAxisIds.Length; i++)
-            material.SetVector(TubeAxisIds[i], composite.GetVector(TubeAxisIds[i]));
-        material.SetVector(TubeFieldId, composite.GetVector(TubeFieldId));
-        material.SetVector(TubeRectId, composite.GetVector(TubeRectId));
-        material.SetVector(TubeUpId, composite.GetVector(TubeUpId));
-        material.SetFloat(DirectStencilRefId, _stencilRef);
+        GiveFields(material, composite);
         buffer.SetGlobalFloat(DirectSplit, line <= 0f ? -1f : line >= width ? 2f : line / width);
         buffer.SetGlobalVector(DirectOverId, Vector4.zero);
         buffer.SetGlobalVector(DirectInset, new Vector4(DirectInsetPixels / _outWidth, DirectInsetPixels / _outHeight, 0f, 0f));
-        _gBuffer ??= new Il2CppStructArray<RenderTargetIdentifier>(new[]
-        {
-            new RenderTargetIdentifier(BuiltinRenderTextureType.GBuffer0), new RenderTargetIdentifier(BuiltinRenderTextureType.GBuffer1),
-            new RenderTargetIdentifier(BuiltinRenderTextureType.GBuffer2), new RenderTargetIdentifier(BuiltinRenderTextureType.CameraTarget),
-        });
         RenderTargetIdentifier target = new RenderTargetIdentifier(BuiltinRenderTextureType.CameraTarget);
-        buffer.SetRenderTarget(_gBuffer, target);
+        buffer.SetRenderTarget(MainGBuffer, target);
         buffer.DrawMesh(_quad, Matrix4x4.identity, material, 0, LensClosePass);
         // From the camera's own place, all of it small numbers.
         buffer.SetGlobalVector(CameraPlaceId, new Vector4(0f, 0f, 0f, 1f));
