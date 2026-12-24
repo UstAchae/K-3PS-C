@@ -58,7 +58,23 @@ internal static class Hitches
 
     // The game's own memory in use (its IL2CPP side), which it stops to clear every so often. It grows by whole blocks, so what one
     // frame takes says little; summed over thousands, this mod's share of all that is taken can be told.
-    private static long Used() => IL2CPP.il2cpp_gc_get_used_size();
+    private static long Used()
+    {
+        if (_unread)
+            return 0;
+        try
+        {
+            return IL2CPP.il2cpp_gc_get_used_size();
+        }
+        catch (Exception e)
+        {
+            _unread = true;   // (the game's functions go by other names: this one may not be among those known)
+            Plugin.Log?.LogInfo("The game's memory in use cannot be read here: " + e.GetType().Name);
+            return 0;
+        }
+    }
+
+    private static bool _unread;
     private static long _used, _taken;
 
     internal static Timed Time(Part part) => new(part);
