@@ -32,6 +32,7 @@ internal static class MagazineCount
     private static Transform? _round;
     private static bool _inMagazine, _following, _fromCheck, _placed;
     private static float _started;
+    private static int _saidEnd;
 
     // The game about to show a check's count on its panel.
     internal static void DetailsPrefix(GamePlayerOwner __instance)
@@ -60,7 +61,9 @@ internal static class MagazineCount
             _panelRect = panel.transform.TryCast<RectTransform>();
             _canvas = panel.GetComponentInParent<Canvas>()?.rootCanvas;
             _canvasRect = _canvas != null ? _canvas.transform.TryCast<RectTransform>() : null;
-            _fading = panel._animation != null ? panel._animation._canvasGroup : null;
+            // (Its own field is filled in only as it is first shown: read from there before that, up to 3.0.0-dev.33, there was
+            // nothing to tell the fading by, and the count went back to its corner after StartedSeconds.)
+            _fading = panel.GetComponent<BattleUIComponentAnimation>() is { } fade && fade != null ? fade._canvasGroup : null;
         }
         if (_panelRect == null || _canvas == null || _canvasRect == null)
             return;
@@ -143,12 +146,16 @@ internal static class MagazineCount
         if (!_following)
             return;
         float elapsed = Time.unscaledTime - _started;
-        if (_panel == null || _round == null || !NewCameraSwitch.Enabled || !Il2.Same(NewCameraSwitch.MainPlayer?.HandsController, _hands) || elapsed >= MaxSeconds
-            || elapsed >= StartedSeconds && (_fading == null || _fading.alpha <= 0.001f))
+        if (_panel == null || !NewCameraSwitch.Enabled || elapsed >= MaxSeconds || elapsed >= StartedSeconds && _fading != null && _fading.alpha <= 0.001f)
         {
+            if (_saidEnd++ < 6)
+                Plugin.Log?.LogInfo($"Magazine check: back in its corner after {elapsed:0.0} s, the panel's alpha {(_fading != null ? _fading.alpha : -1f):0.00}.");
             StopFollowing();
             return;
         }
+        // The magazine changed or the gun put away meanwhile: it stays where it was last, until faded.
+        if (_round == null || !Il2.Same(NewCameraSwitch.MainPlayer?.HandsController, _hands))
+            return;
 
         Vector3 place = _round.position;
         if (_inMagazine && _round.parent is { } magazine && magazine != null)
