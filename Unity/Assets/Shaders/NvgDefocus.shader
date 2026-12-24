@@ -189,9 +189,10 @@ Shader "Justachae/NVG/Defocus" {
    float lens = _DefocusLens.y * abs(1 / d - _DefocusLens.x);
    return _DefocusLens.w * (1 - exp(-lens / _DefocusLens.w)) * (1 - scope);
   }
-  // How much of a point is near (spread by its disc), the rest left sharp: none below half a quarter-size pixel, all
-  // from two and a half, eased between, so no line is seen where the spreading begins along a surface going away.
-  float Nearness(float r) { return smoothstep(0.5, 2.5, r); }
+  // How much of a point is near (spread by its disc), the rest left sharp: none below half a small pixel, all from two and a
+  // half at the game's own fields (_NearFrom; the same angles at a wider one, where a gun's far half was left partly sharp), eased between, so no line is seen where the spreading begins along a surface going away.
+  float2 _NearFrom;
+  float Nearness(float r) { return smoothstep(_NearFrom.x, _NearFrom.y, r); }
   bool IsNear(float r) { return Nearness(r) > 0; }
   // How much a near point counts in the colour of what is near about it: the nearer the more (the square of its
   // disc's radius against the most), so a nearer thing stands in front of what is behind it when both are blurred

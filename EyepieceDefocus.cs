@@ -19,7 +19,12 @@ internal static partial class NightVisionEyepieces
 
     private const float DefocusAperture = 0.0225f;      // the objective's, 27 mm at f/1.2
     private const float DefocusMostDegrees = 3f;
-    private const int DefocusScale = 8, DefocusLevels = 4;
+    private const int DefocusScale = 8, DefocusScaleFine = 4;
+    // The least of the small grid's pixels a radian: the fisheye's wide straight frame had 86 of them (the game's own field 193 at
+    // 50 degrees, 117 at 75), less than a blurred gun's outline and stripes need, and it is magnified after.
+    private const float DefocusPixelsPerRadianLeast = 100f;
+    // Up to what blur a thing counts as near is chosen at this many pixels a radian; wider, the same angles.
+    private const float DefocusNearnessScale = 0.5f;
     private const int LensSeenPass = 14;                // (NvgTube.shader)
     private const float RegionReach = 28f, RegionWideReach = 80f;   // quarter-size pixels about the glass still worked on
     private const float DefocusBlurPerRadius = 0.35f, DefocusPixelsPerRadianSet = 386f, DefocusShareSigma = 5f, DefocusTake = 0.35f;
@@ -39,7 +44,7 @@ internal static partial class NightVisionEyepieces
         DepthJitterId = Shader.PropertyToID("_DepthJitter"), TapSpreadId = Shader.PropertyToID("_TapSpread"), DepthTapsId = Shader.PropertyToID("_DepthTaps"), UseRegionId = Shader.PropertyToID("_UseRegion"),
         RegionTexelId = Shader.PropertyToID("_RegionTexel"), GlassAId = Shader.PropertyToID("_GlassA"), GlassBId = Shader.PropertyToID("_GlassB"), AspectId = Shader.PropertyToID("_Aspect"),
         SightDepthId = Shader.PropertyToID("_SightDepth"), ScopeOnId = Shader.PropertyToID("_ScopeOn"), UseConeId = Shader.PropertyToID("_UseCone"), ConeAxisId = Shader.PropertyToID("_ConeAxis"),
-        ConeCosId = Shader.PropertyToID("_ConeCos"), TakeId = Shader.PropertyToID("_Take"), TolId = Shader.PropertyToID("_Tol"), ThinNearId = Shader.PropertyToID("_ThinNear"),
+        ConeCosId = Shader.PropertyToID("_ConeCos"), TakeId = Shader.PropertyToID("_Take"), NearFromId = Shader.PropertyToID("_NearFrom"), TolId = Shader.PropertyToID("_Tol"), ThinNearId = Shader.PropertyToID("_ThinNear"),
         BlurredId = Shader.PropertyToID("_JustachaeNearFrame"), EasedId = Shader.PropertyToID("_JustachaeNearEased"), ScopeTempId = Shader.PropertyToID("_JustachaeNearScope"), NearestTempId = Shader.PropertyToID("_JustachaeNearNearest");
 
     private static int Near(string name) => Shader.PropertyToID("_JusNear" + name);
@@ -226,7 +231,8 @@ internal static partial class NightVisionEyepieces
     {
         Material defocus = _defocus!;
         CommandBuffer buffer = _near;
-        int width = Mathf.Max(size.width / DefocusScale, 1), height = Mathf.Max(size.height / DefocusScale, 1);
+        int smaller = Fisheye.On && 0.5f * size.height / DefocusScale * steady.m11 < DefocusPixelsPerRadianLeast ? DefocusScaleFine : DefocusScale;
+        int width = Mathf.Max(size.width / smaller, 1), height = Mathf.Max(size.height / smaller, 1);
         float pixelsPerRadian = 0.5f * height * steady.m11;
         float ahead = Mathf.Clamp(Vector3.Dot(_lensPlaces[0].MultiplyPoint3x4(_objectiveFront), camera.transform.forward), 0f, MaxEyeDistance);
         Matrix4x4 jittered = camera.projectionMatrix;
@@ -237,12 +243,14 @@ internal static partial class NightVisionEyepieces
         defocus.SetVector(DepthTexelId, new Vector4(1f / size.width, 1f / size.height, size.width, size.height));
         defocus.SetVector(DepthSizeId, new Vector4(depthWidth, depthHeight, 1f / depthWidth, 1f / depthHeight));
         defocus.SetVector(DepthJitterId, new Vector4(-0.5f * (jittered.m02 - steady.m02), -0.5f * (jittered.m12 - steady.m12), 0f, 0f));
-        float tapSpread = DefocusScale / 4f;
+        float tapSpread = smaller / 4f;
         defocus.SetFloat(TapSpreadId, tapSpread);
         defocus.SetFloat(DepthTapsId, Mathf.Min(Mathf.Ceil(8f * tapSpread * depthWidth / size.width) + 1f, 15f));
         defocus.SetFloat(AspectId, (float)size.width / size.height);
         SetCones(camera, defocus);
         float scale = pixelsPerRadian / DefocusPixelsPerRadianSet;
+        float narrower = Mathf.Min(scale / DefocusNearnessScale, 1f);
+        defocus.SetVector(NearFromId, new Vector4(0.5f * narrower, 2.5f * narrower, 0f, 0f));
 
         // Only about the eyepieces.
         int regionWidth = Mathf.Max(width / 4, 1), regionHeight = Mathf.Max(height / 4, 1);
