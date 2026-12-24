@@ -210,17 +210,14 @@ internal static partial class NightVisionEyepieces
     {
         CommandBuffer buffer = effects._commandBuffer;
         buffer.BeginSample("Justachae NVG eyepieces");
-        // (The game's depth of field takes a texture of its own, not a temporary one: the frame's copy is then that.)
-        bool own = Active && NearBlur == NearBlurWay.Games;
-        RenderTargetIdentifier frame = own ? Of(Same(DofSourceAt, size, "near blur's frame")) : new RenderTargetIdentifier(FrameId), picture = new RenderTargetIdentifier(PictureId), gained = new RenderTargetIdentifier(GainedId);
-        if (!own)
-            buffer.GetTemporaryRT(FrameId, size, FilterMode.Bilinear);
+        RenderTargetIdentifier frame = new RenderTargetIdentifier(FrameId), picture = new RenderTargetIdentifier(PictureId), gained = new RenderTargetIdentifier(GainedId);
+        buffer.GetTemporaryRT(FrameId, size, FilterMode.Bilinear);
         buffer.Blit(target, frame);
         Material? filter = Active ? NightMaterial() : null;
         int pictureId = PictureId;
         if (filter != null)
         {
-            bool blurred = NearBlurred(buffer, frame, size, effects, context, point, out RenderTargetIdentifier seen, out Pic cover);
+            bool blurred = NearBlurred(buffer, frame, size, context.Camera, out RenderTargetIdentifier seen, out Pic cover);
             filter.EnableKeyword(RenderStackStructure.ImageEffects.NightVisionStructure.NightVision.NightVisionNoiseKeyword);
             buffer.GetTemporaryRT(PictureId, size, FilterMode.Bilinear);
             bool gain = _tube != null && (!Mathf.Approximately(GameLensGain, 1f) || GameLensCompress > 0f);
@@ -261,8 +258,7 @@ internal static partial class NightVisionEyepieces
             buffer.ReleaseTemporaryRT(LightAId);
         if (filter != null)
             buffer.ReleaseTemporaryRT(pictureId);
-        if (!own)
-            buffer.ReleaseTemporaryRT(FrameId);
+        buffer.ReleaseTemporaryRT(FrameId);
         buffer.EndSample("Justachae NVG eyepieces");
     }
 

@@ -30,7 +30,7 @@
 //         passes give back at once. The blurred frame is only ever seen through the eyepieces.
 // Pass 20: each depth texel's nearest eye depth of itself and its four diagonal neighbours, for pass 10.
 // Pass 21: the picture less _Other; pass 22: the two together, no less than none (the heat over a tube, HeatNear).
-// Passes 23, 24: at the end.
+// Pass 23: at the end.
 // Pass 0 is left empty, so the others keep their numbers.
 Shader "Justachae/NVG/Defocus" {
  Properties { _MainTex ("frame", 2D) = "black" {} }
@@ -697,22 +697,6 @@ Shader "Justachae/NVG/Defocus" {
      for (int x = 0; x < 4; x++)
       soft += tex2Dlod(_MainTex, float4(i.uv + (float2(x, y) - 1.5) * _MainTex_TexelSize.xy, 0, 0)).rgb;
     return float4(lerp(picture.rgb, soft / 16, blurred), picture.a);
-   }
-   ENDCG
-  }
-  // Pass 24: the camera's depth as the tubes' objective would have it, for the game's own near blur: far away wherever no
-  // lens of the eyepieces is (the goggles' housing is not before their own objective), and in a magnified sight's lens
-  // (its picture is at infinity).
-  Pass {
-   CGPROGRAM
-   #pragma vertex vert_img
-   #pragma fragment frag
-   #pragma target 3.5
-   float4 frag (v2f_img i) : SV_Target {
-    float glass = max(_GlassA.SampleLevel(sampler_linear_clamp, i.uv, 0).r, _GlassB.SampleLevel(sampler_linear_clamp, i.uv, 0).r);
-    if (glass <= 0.02 || InLens(i.uv))
-     return UNITY_NEAR_CLIP_VALUE > 0.5 ? 0 : 1;
-    return SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(i.uv, 0, 0));
    }
    ENDCG
   }

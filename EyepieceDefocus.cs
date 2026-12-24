@@ -1,26 +1,21 @@
 using System;
-using Il2CppInterop.Runtime;
-using RenderStackStructure.Core;
-using RenderStackStructure.ImageEffects.DepthOfFieldStructure;
 using UnityEngine;
 using UnityEngine.Rendering;
-using GameEffects = RenderStackStructure.Core.ImageEffects;
 
 namespace EFTNewCamera;
 
-// The tubes' objective, focused far away: what is near is out of focus in the lenses. Two ways of drawing it:
-// Ours (NightVisionDefocus.cs, NvgDefocus.shader; the reasons for each step are there): a point at a distance d spread over
+// The tubes' objective, focused far away: what is near is out of focus in the lenses (NightVisionDefocus.cs,
+// NvgDefocus.shader; the reasons for each step are there): a point at a distance d spread over
 // a disc of D·|1/d − 1/s|, easing toward DefocusMostDegrees; at an eighth of the frame's size, how near each part is from
 // the depth's own texels, gathered over frames, the near parts blurred in bands of their radius and shown by their share
 // over what lies behind them, filled in from about them.
-// The game's: its own depth of field, asked for on our copy of the frame, by a depth that has nothing near where no lens is.
-// Either is laid into the picture the night-vision filter is given, so only the lenses show it.
+// Laid into the picture the night-vision filter is given, so only the lenses show it.
+// (The game's own depth of field was tried beside it in dev.16: the same cost, 1.3 ms a frame, and this one looks better.)
 // (For the SPT 5.0.0 line: all of it recorded into the game's command buffer before the camera renders, so what changes
 // from pass to pass is given as globals. Not in yet: the tritium vials' discs.)
 internal static partial class NightVisionEyepieces
 {
-    internal enum NearBlurWay { Off, Ours, Games }
-    internal static NearBlurWay NearBlur = NearBlurWay.Off;
+    internal static bool NearBlurOn;
 
     private const float DefocusAperture = 0.0225f;      // the objective's, 27 mm at f/1.2
     private const float DefocusMostDegrees = 3f;
@@ -31,7 +26,7 @@ internal static partial class NightVisionEyepieces
     private const int DefocusEncBand = 4;
     private static readonly float[] DefocusBandMiddles = { 1f, 2.5f, 4.5f, 7f, 10.5f, 15f, 20.2f }, DefocusFillSigmas = { 1.5f, 4f, 10f, 24f };
     private const int FarPass = 3, LayPass = 5, HalvePass = 7, TakePass = 9, NearPass = 10, MinMaxPass = 11, ThresholdPass = 12, LayerPass = 14, GaussPass = 15,
-        AddPass = 16, GatherPass = 18, RegionPass = 19, NearestPass = 20, GrainPass = 23, OwnDepthPass = 24;
+        AddPass = 16, GatherPass = 18, RegionPass = 19, NearestPass = 20, GrainPass = 23;
 
     private static Material? _defocus;
 
@@ -45,8 +40,7 @@ internal static partial class NightVisionEyepieces
         RegionTexelId = Shader.PropertyToID("_RegionTexel"), GlassAId = Shader.PropertyToID("_GlassA"), GlassBId = Shader.PropertyToID("_GlassB"), AspectId = Shader.PropertyToID("_Aspect"),
         ScopeMarginId = Shader.PropertyToID("_ScopeMargin"), ScopeOnId = Shader.PropertyToID("_ScopeOn"), UseConeId = Shader.PropertyToID("_UseCone"), ConeAxisId = Shader.PropertyToID("_ConeAxis"),
         ConeCosId = Shader.PropertyToID("_ConeCos"), TakeId = Shader.PropertyToID("_Take"), TolId = Shader.PropertyToID("_Tol"), ThinNearId = Shader.PropertyToID("_ThinNear"),
-        BlurredId = Shader.PropertyToID("_JustachaeNearFrame"), EasedId = Shader.PropertyToID("_JustachaeNearEased"), ScopeTempId = Shader.PropertyToID("_JustachaeNearScope"), NearestTempId = Shader.PropertyToID("_JustachaeNearNearest"),
-        OwnDepthId = Shader.PropertyToID("_JustachaeNearDepth");
+        BlurredId = Shader.PropertyToID("_JustachaeNearFrame"), EasedId = Shader.PropertyToID("_JustachaeNearEased"), ScopeTempId = Shader.PropertyToID("_JustachaeNearScope"), NearestTempId = Shader.PropertyToID("_JustachaeNearNearest");
 
     private static int Near(string name) => Shader.PropertyToID("_JusNear" + name);
 
@@ -157,14 +151,13 @@ internal static partial class NightVisionEyepieces
         _objectiveFront = Quaternion.Inverse(_lensNodes[0].localRotation) * (front - _device.Tubes[0].Centre);
     }
 
-    // The frame as the objective lays it on the tube; false when it stays as it is. Ours is in BlurredId, to be let go of by
+    // The frame as the objective lays it on the tube; false when it stays as it is. It is in BlurredId, to be let go of by
     // the caller (NearDone), with `cover`: how blurred each part of it is, for the tube's grain.
-    private static bool NearBlurred(CommandBuffer buffer, RenderTargetIdentifier frame, RenderTextureDescriptor size, GameEffects effects, FeatureContext context, InjectionPoint point, out RenderTargetIdentifier blurred, out Pic cover)
+    private static bool NearBlurred(CommandBuffer buffer, RenderTargetIdentifier frame, RenderTextureDescriptor size, Camera camera, out RenderTargetIdentifier blurred, out Pic cover)
     {
         cover = default;
         blurred = frame;
-        NearBlurWay way = NearBlur;
-        if (way == NearBlurWay.Off || _defocus == null || _eyesFrame != Time.frameCount || _glassMaps[0] == null || _glassMaps[1] == null)
+        if (!NearBlurOn || _defocus == null || _eyesFrame != Time.frameCount || _glassMaps[0] == null || _glassMaps[1] == null)
             return false;
         if (!_picsMade)
         {
@@ -181,20 +174,16 @@ internal static partial class NightVisionEyepieces
         }
         _near = buffer;
         Array.Clear(PicTaken, 0, PicMost);
-        Camera camera = context.Camera;
         Matrix4x4 steady = camera.nonJitteredProjectionMatrix;
         int depthWidth = camera.pixelWidth, depthHeight = camera.pixelHeight;
         _defocus.SetTexture(GlassAId, _glassMaps[0]);
         _defocus.SetTexture(GlassBId, _glassMaps[1]);
         bool scope = ScopeMask(buffer, camera, steady, size);
-        bool made = way == NearBlurWay.Ours
-            ? OurNearBlur(frame, size, camera, steady, depthWidth, depthHeight, scope, out cover)
-            : GamesNearBlur(buffer, frame, size, effects, context, point, steady, depthWidth, depthHeight, out blurred);
-        if (made && way == NearBlurWay.Ours)
-            blurred = new RenderTargetIdentifier(BlurredId);
+        LayNear(frame, size, camera, steady, depthWidth, depthHeight, scope, out cover);
+        blurred = new RenderTargetIdentifier(BlurredId);
         if (scope)
             buffer.ReleaseTemporaryRT(ScopeTempId);
-        return made;
+        return true;
     }
 
     // A magnified sight's lens in the frame the goggles look at: its picture is at infinity.
@@ -219,11 +208,11 @@ internal static partial class NightVisionEyepieces
         return true;
     }
 
-    private static bool _oursNoted;
+    private static bool _nearNoted;
     private static readonly RenderTexture?[] _gathered = new RenderTexture?[2];
     private static int _gatheredNearFrame = -100, _gatheredNear;
 
-    private static bool OurNearBlur(RenderTargetIdentifier frame, RenderTextureDescriptor size, Camera camera, Matrix4x4 steady, int depthWidth, int depthHeight, bool scope, out Pic cover)
+    private static void LayNear(RenderTargetIdentifier frame, RenderTextureDescriptor size, Camera camera, Matrix4x4 steady, int depthWidth, int depthHeight, bool scope, out Pic cover)
     {
         Material defocus = _defocus!;
         CommandBuffer buffer = _near;
@@ -351,12 +340,11 @@ internal static partial class NightVisionEyepieces
         Give(regionLens);
         Give(region);
         Give(regionWide);
-        if (!_oursNoted)
+        if (!_nearNoted)
         {
-            _oursNoted = true;
-            Plugin.Log?.LogInfo($"Near blur, ours: recorded at {width}x{height}, scale {scale:0.00}, the depth {depthWidth}x{depthHeight}, jitter {jittered.m02 - steady.m02:0.00000} {jittered.m12 - steady.m12:0.00000}, the objective {ahead * 1000f:0} mm ahead, a sight's lens {scope}.");
+            _nearNoted = true;
+            Plugin.Log?.LogInfo($"Near blur: recorded at {width}x{height}, scale {scale:0.00}, the depth {depthWidth}x{depthHeight}, jitter {jittered.m02 - steady.m02:0.00000} {jittered.m12 - steady.m12:0.00000}, the objective {ahead * 1000f:0} mm ahead, a sight's lens {scope}.");
         }
-        return true;
     }
 
     // How near, gathered over the frames as the game gathers its picture (only what stands still).
@@ -393,101 +381,6 @@ internal static partial class NightVisionEyepieces
         float edge = (_device.FieldDegrees * 0.5f + TubeFieldFade + 1f) * Mathf.Deg2Rad;
         defocus.SetVector(ConeCosId, new Vector4(Mathf.Cos(Mathf.Min(edge, Mathf.PI)), Mathf.Cos(Mathf.Min(edge + RegionReach / DefocusPixelsPerRadianSet, Mathf.PI)),
             Mathf.Cos(Mathf.Min(edge + RegionWideReach / DefocusPixelsPerRadianSet, Mathf.PI)), 0f));
-    }
-
-    // ---- the game's depth of field ----
-    // Its settings are taken as it is recorded (read from 1.3.5's machine code), so they are put in for our call alone.
-    private const float GamesFocus = 50f, GamesRange = 0.005f, GamesOverlap = 1f;   // m; a share of the far distance; the near part's spread
-    private const int DofSourceAt = 13, DofResultAt = 14;
-    private const int SettingsOffset = 0x2C;            // the settings in force within its value, checked below
-    internal static bool GamesDrew;                     // it did draw when last asked
-    private static DepthOfField? _games;
-    private static IntPtr _gamesOf;
-    private static ImageEffectContext? _gamesContext;
-    private static bool _gamesNoted, _gamesChecked, _gamesFailed;
-
-    private static unsafe bool GamesNearBlur(CommandBuffer buffer, RenderTargetIdentifier frame, RenderTextureDescriptor size, GameEffects effects, FeatureContext context, InjectionPoint point, Matrix4x4 steady, int depthWidth, int depthHeight, out RenderTargetIdentifier blurred)
-    {
-        blurred = frame;
-        if (_gamesFailed)
-            return false;
-        if (_gamesOf != effects.Pointer)
-        {
-            _gamesOf = effects.Pointer;
-            _games = null;
-            _gamesContext = new ImageEffectContext(context, buffer, point);
-            Il2CppSystem.Collections.Generic.List<IImageEffect> list = effects._imageEffects;
-            for (int i = 0; i < list.Count && _games is null; i++)
-                _games = list[i].TryCast<DepthOfField>();
-        }
-        if (_games?._value is not { } value)
-        {
-            Il2.Once("Near blur, the game's: its depth of field was not found.");
-            return false;
-        }
-        if (!_gamesChecked)
-        {
-            _gamesChecked = true;
-            IntPtr field = IL2CPP.GetIl2CppField(IL2CPP.il2cpp_object_get_class(value.Pointer), "_current");
-            uint offset = field == IntPtr.Zero ? 0u : IL2CPP.il2cpp_field_get_offset(field);
-            if (offset != SettingsOffset)
-            {
-                _gamesFailed = true;
-                Plugin.Log?.LogWarning($"Near blur, the game's: its settings are at {offset:X}, not where they were in 1.3.5; left out.");
-                return false;
-            }
-        }
-
-        // (The frame is already in the source, Compose.)
-        RenderTexture source = Same(DofSourceAt, size, "near blur's frame"), result = Same(DofResultAt, size, "near blur's result");
-        RenderTargetIdentifier depth = new RenderTargetIdentifier(OwnDepthId);
-        buffer.GetTemporaryRT(OwnDepthId, depthWidth, depthHeight, 0, FilterMode.Point, RenderTextureFormat.RFloat);
-        _near = buffer;
-        Draw(_black, 1, 1, depth, OwnDepthPass);
-        buffer.SetGlobalTexture(CameraDepthId, depth);
-
-        // The same lens as ours: a disc's radius of half the aperture over the distance, no more than the same most.
-        float pixelsPerRadian = 0.5f * size.height * steady.m11, most = DefocusMostDegrees * Mathf.Deg2Rad;
-        byte* settings = (byte*)value.Pointer + SettingsOffset;
-        const int bytes = 28;
-        byte* before = stackalloc byte[bytes];
-        Buffer.MemoryCopy(settings, before, bytes, bytes);
-        bool high = _games.HighResolution;
-        EBlurType type = _games.BlurType;
-        EBlurSampleCount samples = _games.BlurSampleCount;
-        RenderResult done;
-        try
-        {
-            settings[0] = 1;                                                              // on
-            *(float*)(settings + 4) = GamesFocus;
-            *(float*)(settings + 8) = GamesRange;
-            *(float*)(settings + 12) = 10f * 0.5f * DefocusAperture / (GamesFocus * most);   // (it divides by ten)
-            *(float*)(settings + 16) = 0.5f * most * pixelsPerRadian;                      // in pixels of half the size
-            settings[20] = 1;                                                             // what is near spreads over what is not
-            *(float*)(settings + 24) = GamesOverlap;
-            _games._HighResolution_k__BackingField = false;
-            _games._BlurType_k__BackingField = EBlurType.DiscBlur;
-            _games._BlurSampleCount_k__BackingField = EBlurSampleCount.High;
-            _gamesContext!.Prepare(source, result);
-            done = _games.Render(_gamesContext);
-        }
-        finally
-        {
-            Buffer.MemoryCopy(before, settings, bytes, bytes);
-            _games._HighResolution_k__BackingField = high;
-            _games._BlurType_k__BackingField = type;
-            _games._BlurSampleCount_k__BackingField = samples;
-        }
-        buffer.SetGlobalTexture(CameraDepthId, _gunsDrawn ? Of(_kept[GoggleDepthAt]!) : Of(BuiltinRenderTextureType.ResolvedDepth));
-        buffer.ReleaseTemporaryRT(OwnDepthId);
-        if (!_gamesNoted)
-        {
-            _gamesNoted = true;
-            Plugin.Log?.LogInfo($"Near blur, the game's: {done}, {size.width}x{size.height}, at most {most * pixelsPerRadian:0} pixels; its own were {(before[0] != 0 ? "on" : "off")}, focus {*(float*)(before + 4):0.00}, range {*(float*)(before + 8):0.000}, "
-                + $"aperture {*(float*)(before + 12):0.000}, most {*(float*)(before + 16):0.0}, near {before[20] != 0} {*(float*)(before + 24):0.00}, {(high ? "whole" : "half")} size, {type}, {samples} samples.");
-        }
-        blurred = Of(result);
-        return GamesDrew = done == RenderResult.Execute;
     }
 
     private static void NearDone(CommandBuffer buffer, in Pic cover)
