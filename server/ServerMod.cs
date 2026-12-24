@@ -14,7 +14,7 @@ public record ModMetadata : IModMetadata
     public string Name { get; init; } = "Justachae's Third-Person Camera (server part)";
     public string Author { get; init; } = "UstAchae";
     public List<string>? Contributors { get; init; }
-    public SemanticVersioning.Version Version { get; init; } = new("3.0.0-dev.27");
+    public SemanticVersioning.Version Version { get; init; } = new("3.0.0-dev.28");
     public SemanticVersioning.Range SptVersion { get; init; } = new("~5.0.0");
     public bool HasPrepatcher { get; init; }
     public List<string>? Incompatibilities { get; init; }

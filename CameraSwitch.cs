@@ -329,11 +329,12 @@ internal static class NewCameraSwitch
         AimArms.ObserveHead(player, _posePosition, _poseRotation);
         // The stock at the chest: the view balanced first, and the gun placed on the view as it is seen. So too another
         // mod's stance held as an aim (HandsOffset.SetHeld).
-        bool balancedFirst = ChestStance.Active || AimArms.HeldStance(player);
+        bool balancedFirst = ChestStance.Active || AimArms.HeldStance(player) || AimArms.StanceBlending;
+        AimArms.HeadView(_posePosition, _poseRotation);
         _headTurn = Quaternion.identity;
         if (balancedFirst)
             Balance(player, headPosition);
-        AimArms.AlignToCamera(player, _posePosition, _poseRotation);
+        AimArms.AlignToCamera(player, _posePosition, _poseRotation, balancedFirst);
         if (AimArms.TrackMountedSight(player))
         {
             headRotation = head.rotation;
@@ -345,6 +346,7 @@ internal static class NewCameraSwitch
         }
         if (!balancedFirst)
             Balance(player, headPosition);
+        AimArms.NoteViews(player, _posePosition, _poseRotation);
         // The recoil on the view, in the order the game's first-person camera takes it: its turn after the gun's flip
         // (aimed), then the camera recoil.
         _poseRotation = AimArms.FollowGun(player, _poseRotation);

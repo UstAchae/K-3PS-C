@@ -43,22 +43,45 @@ internal static partial class AimArms
     private static float _blend = 1f;
     private static float _mountBlend;
     private static Vector3 _offset;
-    // The gun part as drawn (against the camera it was placed for), and in which frame.
-    private static Transform? _drawnPart;
-    private static int _drawnFrame = -10;
-    private static Vector3 _drawnSeen;
-    private static Quaternion _drawnTurn = Quaternion.identity;
-
-    private static void Remember(Transform? part, Vector3 cameraPosition, Quaternion cameraRotation, Vector3 pivot, Vector3 displacement, Quaternion turn)
+    // The gun as drawn last frame, by its sight and by itself, in the world, and the two views of that frame: the head's
+    // own and the balanced one that was drawn. A blend starts from it against the view the gun is placed for.
+    private struct Drawn
     {
-        _drawnPart = part;
-        _drawnFrame = Time.frameCount;
-        if (part == null)
-            return;
-        Quaternion back = Quaternion.Inverse(cameraRotation);
-        _drawnSeen = back * (pivot + displacement + turn * (part.position - pivot) - cameraPosition);
-        _drawnTurn = back * (turn * part.rotation);
+        internal Transform? Part;
+        internal Vector3 Place;
+        internal Quaternion Turn;
     }
+
+    private static Drawn _drawnSight, _drawnGun;
+    private static int _drawnFrame = -10;
+    private static Vector3 _headEye, _viewEye, _rawEye;
+    private static Quaternion _rawView = Quaternion.identity;
+    private static Quaternion _headView = Quaternion.identity, _drawnView = Quaternion.identity;
+
+    private static void Remember(Transform? sight, Transform? gun, Vector3 pivot, Vector3 displacement, Quaternion turn)
+    {
+        _drawnFrame = Time.frameCount;
+        _drawnSight = AsDrawn(sight, pivot, displacement, turn);
+        _drawnGun = AsDrawn(gun, pivot, displacement, turn);
+    }
+
+    private static Drawn AsDrawn(Transform? part, Vector3 pivot, Vector3 displacement, Quaternion turn) => part == null ? default
+        : new Drawn { Part = part, Place = pivot + displacement + turn * (part.position - pivot), Turn = turn * part.rotation };
+
+    // The frame's views, once both are known.
+    internal static void NoteViews(Player player, Vector3 viewEye, Quaternion view)
+    {
+        _headEye = _rawEye;
+        _headView = _rawView;
+        _viewEye = viewEye;
+        _drawnView = view;
+        if (_drawnFrame == Time.frameCount && _drawnGun.Part != null)
+            StanceReport.Step(player, _blendSeen ? _blend : 1f, Quaternion.Inverse(view) * (_drawnGun.Place - viewEye), Quaternion.Inverse(view) * _drawnGun.Turn);
+    }
+
+    // The gun on its way into or out of a stance placed on the balanced view: the view is balanced first until it is there,
+    // or the frame the stance ends would lay the gun on another view than the one it was seen in.
+    internal static bool StanceBlending => _wasStance || _blend < 1f && _blendSeen;
 
     private static Vector3 _blendFrom;
     private static bool _blendSeen;
@@ -224,12 +247,19 @@ internal static partial class AimArms
         HandsOffset.HeldAsked && Firearm(player) != null && !player.HandsController.IsAiming
         && !(player.MovementContext != null && player.MovementContext.IsInMountedState);
 
-    internal static void AlignToCamera(Player player, Vector3 cameraPosition, Quaternion cameraRotation)
+    // The head's own view this frame, before it is balanced.
+    internal static void HeadView(Vector3 eye, Quaternion view)
     {
-        AlignToCameraCore(player, cameraPosition, cameraRotation);
+        _rawEye = eye;
+        _rawView = view;
     }
 
-    private static void AlignToCameraCore(Player player, Vector3 cameraPosition, Quaternion cameraRotation)
+    internal static void AlignToCamera(Player player, Vector3 cameraPosition, Quaternion cameraRotation, bool balanced)
+    {
+        AlignToCameraCore(player, cameraPosition, cameraRotation, balanced);
+    }
+
+    private static void AlignToCameraCore(Player player, Vector3 cameraPosition, Quaternion cameraRotation, bool balanced)
     {
         _mounted = player.MovementContext != null && player.MovementContext.IsInMountedState;
         UpdateHandAction(player);
@@ -248,6 +278,7 @@ internal static partial class AimArms
         Quaternion turn = Quaternion.identity;
         Vector3? sightPoint = null;
         Transform? gunPart = bones?.Weapon_Root_Anim;
+        Transform? gunWhole = player.ProceduralWeaponAnimation?.HandsContainer?.Weapon;
         if (bones != null)
         {
             ProceduralWeaponAnimation? animation = player.ProceduralWeaponAnimation;
@@ -372,7 +403,7 @@ internal static partial class AimArms
         if (!aiming && !hipRecoil && !_blendAiming && _offset.sqrMagnitude < 0.00000001f && Settled(_turn) && Settled(turn) && _blend >= 1f && !HandsOffset.Pending)
         {
             _hasCarry = false;
-            Remember(gunPart, cameraPosition, cameraRotation, Vector3.zero, Vector3.zero, Quaternion.identity);
+            Remember(gunPart, gunWhole, Vector3.zero, Vector3.zero, Quaternion.identity);
             return;
         }
 
@@ -382,6 +413,7 @@ internal static partial class AimArms
             return;
         }
 
+        Transform? sightPart = gunPart;
         Vector3 pivotNow = sightPoint ?? (bones.Weapon_Root_Anim != null ? bones.Weapon_Root_Anim.position : Vector3.zero);
         Vector3? seenPivot = null;
         if (aiming != _blendAiming || sightId != _blendSightId)
@@ -390,21 +422,32 @@ internal static partial class AimArms
             // Into or out of the stance at the chest: the gun goes along a straight line as seen, whatever the game's
             // own aim animation does under it (leaving, it starts from the eye, and would carry the gun up first). Where
             // the part was seen as it was last carried.
-            _blendSeen = (ChestStance.Weight > 0f || held || _wasHeld) && gunPart != null;
+            // The gun itself, not its sight: the stance is by the one and the aim and the hip by the other, and a part not
+            // carried last frame has no place to start from.
+            _blendSeen = (stance || wasStance || ChestStance.Weight > 0f || held || _wasHeld) && gunWhole != null;
+            if (_blendSeen)
+                gunPart = gunWhole;
+            Drawn last = _blendSeen ? _drawnGun : _drawnSight;
+            Vector3 eyeThen = balanced ? _viewEye : _headEye;
+            Quaternion backThen = Quaternion.Inverse(balanced ? _drawnView : _headView);
             // As it was drawn last frame, against that frame's camera: last frame's carry applied to this frame's bones
             // would put it off by however far the body moved in between, turned by the carry's turn (the stance's cant),
             // and the gun would start the blend with a jump while walking.
-            bool drawnLast = gunPart != null && Il2.Same(gunPart, _drawnPart) && _drawnFrame == Time.frameCount - 1;
+            bool drawnLast = gunPart != null && Il2.Same(gunPart, last.Part) && _drawnFrame == Time.frameCount - 1;
             _seenFrom = drawnLast
-                ? _drawnSeen
+                ? backThen * (last.Place - eyeThen)
                 : gunPart != null
                     ? Quaternion.Inverse(cameraRotation) * (_carryPivot + _turn * (gunPart.position - _carryPivot) + _offset - cameraPosition)
                     : Vector3.zero;
             _turnFrom = _turn;
             _viewTurnFrom = drawnLast
-                ? _drawnTurn
+                ? backThen * last.Turn
                 : gunPart != null ? Quaternion.Inverse(cameraRotation) * (_turn * gunPart.rotation) : Quaternion.identity;
             _viewTurnPart = gunPart;
+            if (_blendSeen && drawnLast)
+                StanceReport.Begin(!aiming ? "to the hip" : stance ? "into the stance" : "to the eye",
+                    // (How far off the start was before 3.0.0-dev.28: last frame's carry on this frame's bones, against the head's own view.)
+                    Vector3.Distance(_seenFrom, Quaternion.Inverse(_rawView) * (_carryPivot + _turn * (gunPart!.position - _carryPivot) + _offset - _rawEye)), balanced);
             _blend = 0f;
             _blendStance = stance || wasStance;
             _blendAiming = aiming;
@@ -414,6 +457,8 @@ internal static partial class AimArms
 
         if (_blend < 1f)
         {
+            if (_blendSeen)
+                gunPart = gunWhole;
             // Out of the stance to the hip, over as long as the game's own lowering of the gun takes, which would
             // otherwise go on moving it once the blend was done.
             _blend = Mathf.Min(1f, _blend + Time.deltaTime / (!aiming ? LeaveSeconds : _blendStance ? StanceBlendSeconds : BlendSeconds));
@@ -460,7 +505,7 @@ internal static partial class AimArms
         _carryPivot = pivot;
         _carryTurn = carryTurn;
         _hasCarry = displacement.sqrMagnitude >= 0.00000001f || !Settled(carryTurn);
-        Remember(gunPart, cameraPosition, cameraRotation, pivot, displacement, carryTurn);
+        Remember(sightPart, gunWhole, pivot, displacement, carryTurn);
         // Another mod's hand offset (HandsOffset), on the gun as placed: after Remember, so the blends into and out
         // of the aim start from the gun without it (it is put on again every frame).
         if (bones.Weapon_Root_Anim != null && HandsOffset.Pending)
@@ -1348,7 +1393,8 @@ internal static partial class AimArms
         ReleaseHead();
         _hands = null;
         _firearm = null;
-        _drawnPart = null;
+        _drawnSight = _drawnGun = default;
+        _blendSeen = _wasStance = false;
         if (!_suppress)
             return;
 
