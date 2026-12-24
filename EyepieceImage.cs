@@ -224,6 +224,8 @@ internal static partial class NightVisionEyepieces
             bool dimmed = SightDimmed(buffer, frame, size, context.Camera, out RenderTargetIdentifier reaching);
             bool beams = WithBeams(buffer, ref reaching, size, context.Camera);
             bool blurred = NearBlurred(buffer, reaching, size, context.Camera, out RenderTargetIdentifier seen, out Pic cover);
+            if (blurred)
+                LayTritium(buffer, seen, size, context.Camera);
             filter.EnableKeyword(RenderStackStructure.ImageEffects.NightVisionStructure.NightVision.NightVisionNoiseKeyword);
             buffer.GetTemporaryRT(PictureId, size, FilterMode.Bilinear);
             bool gain = _tube != null && (!Mathf.Approximately(GameLensGain, 1f) || GameLensCompress > 0f);

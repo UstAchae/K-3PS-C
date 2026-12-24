@@ -16,7 +16,7 @@ public sealed class Plugin : BasePlugin
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
     public const string PluginVersion = "3.0.0";
-    public const string Stage = "3.0.0-dev.25";   // (a BepInEx version has no room for it: said in the log)
+    public const string Stage = "3.0.0-dev.26";   // (a BepInEx version has no room for it: said in the log)
 
     internal new static ManualLogSource? Log;
     internal static Plugin? Instance;
@@ -85,6 +85,7 @@ public sealed class Plugin : BasePlugin
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "近处虚化", false,
             new ConfigDescription("夜视仪的物镜对焦在远处，近处的手、枪和机瞄是虚的，越近越虚，几米外是清楚的，和真实夜视仪的物镜一样。原版夜视和 Borkel's Realistic NVGs 的画面都会这样，热成像另见「热成像近处虚化」。关掉后目镜里近处也是清楚的。",
             null, new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.NearBlurOn = v);
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "氚光亮度", 0.6f, new ConfigDescription("透过夜视仪看氚光机瞄（以及游戏里做了氚光的其他瞄具）：每个氚光点被物镜散成一个亮度均匀、边缘清楚的圆盘，离眼睛越近圆盘越大、越暗。这一项调这些圆盘有多亮，0 是不画。", new AcceptableValueRange<float>(0f, 4f), new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.TritiumBrightness = v);
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "双眼近裁剪面（米）", 0.00001f,
             new ConfigDescription("夜视仪翻下时镜片里成像的近裁剪面：离眼睛比这更近的不算。太大时眼睛贴近目镜，那一侧的镜片就不成像；可以调到最小。眼睛画夜视仪外壳时最小按 0.5 毫米算（更近时灯光和阴影不稳，外壳会闪）。和「镜头位置」里主镜头的近裁剪面互不影响。",
             new AcceptableValueRange<float>(0.00001f, 0.02f), new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.EyeNearPlane = v);
@@ -285,6 +286,7 @@ public sealed class Host : MonoBehaviour
             Plugin.Instance?.AdjustAimDistance();
             NewCameraSwitch.LateUpdate();
             DovetailShoes.Update();
+            NightVisionEyepieces.UpdateShown();
         }
         catch (Exception e)
         {

@@ -32,8 +32,8 @@ namespace EFTNewCamera;
 // the carriage's other side is turned a couple of turns loose (tightened again when let go); and fore and aft, with
 // the buttons on the shoe's sides pressed in, the shoe slides along the arm. The base mesh holds the plate, the
 // carriage with its lever, and the two knobs; the arm mesh, under the hinge, the arm, the shoe and its buttons.
-// (From NightVisionMount.cs for the SPT 5.0.0 line. Not in yet: the inventory's preview of the mount as it is set. The
-// pieces are no part of the model's levels of detail: they are the finest one's, on the player's own head.)
+// (From NightVisionMount.cs for the SPT 5.0.0 line. The pieces are no
+// part of the model's levels of detail: they are the finest one's, to which a model shown apart is kept, EyepiecePreview.cs.)
 internal static partial class NightVisionEyepieces
 {
     private sealed class Mount

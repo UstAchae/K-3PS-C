@@ -123,6 +123,7 @@ internal static partial class NightVisionEyepieces
         Active = on;
         KeepSharp(filter, FilterOff);
         KeepGlow(present ? _worn : null);
+        LightOwnFace(on);
         if (!present)
             return;
         UpdateMount(player);
@@ -223,6 +224,7 @@ internal static partial class NightVisionEyepieces
         }
         MeasureObjective(body);
         BindPlaces();
+        _wornGlow = MakeGlow(body, kind, device);
         Plugin.Log?.LogInfo($"Eyepieces: {kind.Node} found on the head, under {_slot!.name}; {(_rotator != null ? "it flips" : "it does not flip")}; {_parts.Count} parts.");
     }
 
@@ -232,6 +234,10 @@ internal static partial class NightVisionEyepieces
         _ready = false;
         ShowDeviceAgain();
         ReleaseMount();
+        if (_wornGlow != null)
+            DropGlow(_wornGlow);
+        _wornGlow = null;
+        ReleaseTritium();
         KeepAmbient(false);
         ClearBuffers();
         _direct = false;

@@ -22,7 +22,7 @@ namespace EFTNewCamera;
 internal static class GamePatches
 {
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
-    internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
+    internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, SlotGoing, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
         SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady,
         ImageEffects, NightFilter, NightMask, NightBlur, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, Count }
 
@@ -49,6 +49,7 @@ internal static class GamePatches
         Patch(harmony, Id.SetStrategy, typeof(ProceduralWeaponAnimation), "SetStrategy", new[] { typeof(EPointOfView) }, false, prefix: Hook(typeof(AimArms), nameof(AimArms.SetStrategyPrefix)));
         Patch(harmony, Id.BodyRenders, typeof(PlayerBody), "UpdatePlayerRenders", null, true, postfix: Hook(typeof(BodyVisibility), nameof(BodyVisibility.UpdatePlayerRendersPostfix), Priority.Last));
         Patch(harmony, Id.SlotModel, typeof(PlayerBody.SlotView), "CreateAndParent", new[] { typeof(PlayerBody), typeof(GameObject) }, false, postfix: Hook(typeof(BodyVisibility), nameof(BodyVisibility.ParentEquipmentModelPostfix), Priority.Last));
+        Patch(harmony, Id.SlotGoing, typeof(PlayerBody.SlotView), "DestroyCurrentModel", Type.EmptyTypes, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.SlotModelGoingPrefix)));
         // What is looked at.
         Patch(harmony, Id.InteractionRay, AccessTools.PropertyGetter(typeof(Player), nameof(Player.InteractionRay)), "Player.InteractionRay", true, prefix: Hook(typeof(InteractionRay), nameof(InteractionRay.Prefix)));
         // The hideout.

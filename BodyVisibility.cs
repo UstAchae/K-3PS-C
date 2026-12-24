@@ -109,9 +109,10 @@ internal static class BodyVisibility
     }
 
     // After PlayerBody.SlotView.CreateAndParent.
-    internal static void ParentEquipmentModelPostfix(PlayerBody.SlotView __instance)
+    internal static void ParentEquipmentModelPostfix(PlayerBody.SlotView __instance, GameObject model)
     {
         GamePatches.Ran[(int)GamePatches.Id.SlotModel] = true;
+        NightVisionEyepieces.SlotModelPostfix(__instance, model);
         if (!NewCameraSwitch.Enabled)
             return;
 

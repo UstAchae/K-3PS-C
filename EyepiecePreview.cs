@@ -1,0 +1,188 @@
+using System;
+using System.Collections.Generic;
+using EFT;
+using EFT.InventoryLogic;
+using EFT.Visual;
+using UnityEngine;
+
+namespace EFTNewCamera;
+
+// The player's goggles on the models of the player shown elsewhere (the overview, the inventory, the loading screen): their
+// mount set as it is worn, by the settings kept for its item, and their eyepieces' light on the face. A model is given both
+// when the game puts a slot's model on it, and both are taken off before that model goes back to the game's pool; the worn
+// mount too. Nothing searched per frame.
+// (From NightVisionPreviewMounts.cs for the SPT 5.0.0 line. Not in yet: the helmet's tilt and the pods swung up.)
+internal static partial class NightVisionEyepieces
+{
+    private sealed class Preview
+    {
+        internal GameObject Model = null!;
+        internal Transform Device = null!;
+        internal PlayerBody Body = null!;
+        internal MountRig? Rig;                 // none: its mount has no settings kept, or is none that can be set
+        internal readonly List<LODGroup> Levels = new();        // switched off meanwhile, and what is of their coarser levels alone
+        internal readonly List<Renderer> Coarser = new();
+        internal bool Tried;
+    }
+
+    private static readonly List<Preview> _previews = new();
+    private static int _previewSettingsRead;
+
+    internal static void SlotModelPostfix(PlayerBody.SlotView __instance, GameObject model)
+    {
+        try
+        {
+            PlayerBody? body = __instance._playerBody;
+            if (!NewCameraSwitch.Enabled || body == null || model == null || Array.IndexOf(FaceSlots, __instance.EquipmentSlot) < 0)
+                return;
+            Forget(model);
+            Player? wearer = Above<Player>(body.transform);
+            if (wearer != null && wearer.IsYourPlayer)
+                return;                         // (the worn ones: EyepieceWorn.cs)
+            if (DeviceOn(model, out Device kind, out NightVisionDevice? device) is not { } node)
+                return;
+            ShowGlow(model, node, kind, device!, others: wearer != null);
+            if (wearer == null)
+                _previews.Add(new Preview { Model = model, Device = node, Body = body });
+        }
+        catch (Exception e)
+        {
+            Il2.Once($"Goggles on a model of the player not set (said once): {e}");
+        }
+    }
+
+    internal static void SlotModelGoingPrefix(PlayerBody.SlotView __instance)
+    {
+        GamePatches.Ran[(int)GamePatches.Id.SlotGoing] = true;
+        try
+        {
+            GameObject? model = __instance.Model;
+            if (model == null)
+                return;
+            Forget(model);
+            if (_mountOf != null && _mountOf.IsChildOf(model.transform))
+                ReleaseMount();
+        }
+        catch (Exception e)
+        {
+            Il2.Once($"Goggles on a model going not let go of (said once): {e}");
+        }
+    }
+
+    private static void Forget(GameObject model)
+    {
+        ForgetGlow(model);
+        for (int i = _previews.Count - 1; i >= 0; i--)
+        {
+            if (!Il2.Same(_previews[i].Model, model))
+                continue;
+            Whole(_previews[i]);
+            _previews.RemoveAt(i);
+        }
+    }
+
+    private static void Whole(Preview shown)
+    {
+        shown.Rig?.Release();
+        shown.Rig = null;
+        foreach (LODGroup group in shown.Levels)
+        {
+            if (group != null)
+                group.enabled = true;
+        }
+        foreach (Renderer renderer in shown.Coarser)
+        {
+            if (renderer != null)
+                renderer.forceRenderingOff = false;
+        }
+        shown.Levels.Clear();
+        shown.Coarser.Clear();
+    }
+
+    // Only the finest level of what hangs under `top` drawn, however far off. (LODGroup.ForceLOD is not to be had in this build.)
+    private static void KeepFinest(Preview shown, Transform top)
+    {
+        foreach (LODGroup group in top.GetComponentsInChildren<LODGroup>(true))
+        {
+            if (!group.enabled)
+                continue;
+            group.enabled = false;
+            shown.Levels.Add(group);
+        }
+        foreach (Renderer renderer in top.GetComponentsInChildren<Renderer>(true))
+        {
+            if (renderer.forceRenderingOff || FinestLevel(renderer))
+                continue;
+            renderer.forceRenderingOff = true;
+            shown.Coarser.Add(renderer);
+        }
+    }
+
+    // The goggles in a slot's model, by their node's name.
+    private static Transform? DeviceOn(GameObject model, out Device kind, out NightVisionDevice? device)
+    {
+        kind = Devices[0];
+        device = null;
+        foreach (NightVisionDevice found in model.GetComponentsInChildren<NightVisionDevice>(true))
+        {
+            foreach (Transform node in found.GetComponentsInChildren<Transform>(true))
+            {
+                string name = node.name;
+                foreach (Device known in Devices)
+                {
+                    if (known.Thermal || name != known.Node || known.CupNode.Length > 0 && HasCups(node, known) == known.CupOff)
+                        continue;
+                    kind = known;
+                    device = found;
+                    return node;
+                }
+            }
+        }
+        return null;
+    }
+
+    // Each frame, in the menus too: the models' mounts set (the goggles flipping moves what they hang from).
+    internal static void UpdateShown()
+    {
+        UpdateShownGlows();
+        if (_previews.Count == 0 || !LoadShaders())
+            return;                             // (a mount's meshes are read by one of the shaders)
+        bool saved = _previewSettingsRead != MountSettingsVersion;
+        _previewSettingsRead = MountSettingsVersion;
+        for (int i = _previews.Count - 1; i >= 0; i--)
+        {
+            Preview shown = _previews[i];
+            if (shown.Model == null || shown.Device == null || shown.Body == null || !NewCameraSwitch.Enabled)
+            {
+                Whole(shown);
+                _previews.RemoveAt(i);
+                continue;
+            }
+            if (!shown.Device.gameObject.activeInHierarchy)
+                continue;
+            if (saved)
+                shown.Rig?.Reload();
+            if (shown.Rig == null && (!shown.Tried || saved))
+            {
+                shown.Tried = true;
+                shown.Rig = MountRig.Make(shown.Device, shown.Body.Equipment, shown.Body.transform, worn: false, onlyIfSet: true);
+                if (shown.Rig != null)
+                {
+                    // The mount's pieces are the finest level's alone: that one is kept to.
+                    Transform top = shown.Device;
+                    for (Transform? t = top.parent; t != null && !Il2.Same(t, shown.Model.transform); t = t.parent)
+                    {
+                        if (t.name.StartsWith("mod_nvg", StringComparison.Ordinal))
+                            top = t;
+                    }
+                    KeepFinest(shown, top);
+                    Plugin.Log?.LogInfo("Eyepieces: on a model of the player shown apart, " + shown.Rig.Said());
+                }
+            }
+            if (shown.Rig == null)
+                continue;
+            shown.Rig.SyncPieces();
+            shown.Rig.Adjust();
+        }
+    }
+}

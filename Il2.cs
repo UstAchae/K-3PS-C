@@ -25,6 +25,14 @@ internal static class Il2
         return to;
     }
 
+    internal static Material[] CopyMaterials(Il2CppReferenceArray<Material> from)
+    {
+        Material[] to = new Material[from.Length];
+        for (int i = 0; i < to.Length; i++)
+            to[i] = from[i];
+        return to;
+    }
+
     private static readonly HashSet<string> Said = new();
 
     // Logged once, by its own text.

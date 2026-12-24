@@ -575,5 +575,64 @@ Shader "Justachae/NVG/Tube" {
    }
    ENDCG
   }
+  // 15: tritium vials' discs, added to the light the tubes are given, each a square of its own three radii wide
+  // (EyepieceTritium.cs): a disc as wide as the aperture spreads it, its edge a little soft, a little brighter toward the
+  // middle (the lens's own aberration), with a faint glow about it as the tube spreads a bright light.
+  Pass {
+   Cull Off ZWrite Off ZTest Always Blend One One, Zero One
+   CGPROGRAM
+   #pragma vertex vert
+   #pragma fragment frag
+   #pragma target 3.5
+   #include "UnityCG.cginc"
+   UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
+   sampler2D _VialWay;    // a tile a vial, side by side: 1 where something of the gun is in the way to that point's own place in the aperture
+   float4 _Vials[16];     // xy the vial's place in the frame (0 to 1), z its disc's radius (pixels), w its light
+   float4 _VialTint[16];  // rgb its colour, a its depth (m) where the frame itself tells whether it is hidden, else 0
+   float4 _VialFrame;     // xy the frame's size, zw where in the depth the frame's point is, from it
+   float4 _SightMetres;   // as in pass 11
+   struct v2f { float4 pos : SV_POSITION; float2 off : TEXCOORD0; nointerpolation float2 which : TEXCOORD1; };
+   static const float2 corners[6] = { float2(-3, -3), float2(3, -3), float2(3, 3), float2(-3, -3), float2(3, 3), float2(-3, 3) };
+   v2f vert (uint id : SV_VertexID) {
+    v2f o;
+    uint k = id / 6;
+    float4 vial = _Vials[k];
+    o.off = corners[id % 6];
+    float2 uv = vial.xy + o.off * vial.z / _VialFrame.xy;
+    o.pos = float4(uv.x * 2 - 1, 1 - uv.y * 2, 0.5, 1);
+    float shown = 1;
+    if (_VialTint[k].a > 0) {
+     shown = 0;
+     for (int y = -1; y <= 1; y++)
+      for (int x = -1; x <= 1; x++) {
+       float raw = SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(vial.xy + _VialFrame.zw + float2(x, y) / _VialFrame.xy, 0, 0));
+       shown += 1 / (_SightMetres.x * raw + _SightMetres.y) > _VialTint[k].a - 0.02 ? 1.0 / 9 : 0;
+      }
+    }
+    o.which = float2(k, shown);
+    return o;
+   }
+   float4 frag (v2f i) : SV_Target {
+    int k = (int)(i.which.x + 0.5);
+    float4 vial = _Vials[k];
+    float r = max(vial.z, 1), d = length(i.off);
+    if (d > 3)
+     return 0;
+    float2 across = d > 1 ? i.off / d : i.off;
+    float way = 0;
+    if (_VialTint[k].a <= 0)
+     // (the vial a couple of millimetres wide, not a point: what stands in its way has a soft edge)
+     for (int y = -1; y <= 1; y++)
+      for (int x = -1; x <= 1; x++) {
+       float2 local = clamp((across + float2(x, y) * 0.07) * 0.5 + 0.5, 0.5 / 64, 1 - 0.5 / 64);
+       way += tex2Dlod(_VialWay, float4((k + local.x) / 16, local.y, 0, 0)).r / 9;
+      }
+    float disc = saturate((1 - d) / max(0.12, 1.5 / r) + 0.5);
+    float core = 1 + 0.35 * saturate(1 - d * d);
+    float glow = 0.12 * exp(-max(d - 1, 0) / 0.25);
+    return float4(_VialTint[k].rgb * vial.w * i.which.y * (1 - way) * (disc * core + glow), 0);
+   }
+   ENDCG
+  }
  }
 }
