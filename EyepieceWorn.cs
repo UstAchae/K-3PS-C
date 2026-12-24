@@ -57,7 +57,45 @@ internal static partial class NightVisionEyepieces
     // The game's night-vision filter to be left out this frame.
     // With goggles this mod draws on the head it never lies over the frame, up or down, also while the game's switching and
     // theirs are a moment apart (it flashed over the whole view then; the user's, 2026-12-23).
-    private static bool FilterOff => Active || BinocularOn || _ready || HoldFilter;
+    private static bool FilterOff => _overview || Active || BinocularOn || _ready || HoldFilter;
+
+    // The hideout seen from above, the goggles on the player down: the game laid its night vision over that view, which is no
+    // one's through goggles (the user's, 2026-12-24).
+    private static bool _overview;
+    private static float _enteredAt = -1f, _foundAt;
+    private static int _switchingFrames;
+
+    internal static void KeepOverview(bool above, bool entering)
+    {
+        NightVisionController? filter = above ? Filter() : null;
+        above = filter is { On: true };
+        if (above)
+        {
+            if (!_overview)
+                Il2.Once("Eyepieces: the game's night vision kept off the hideout seen from above.");
+            _overview = true;
+            KeepSharp(filter, true);
+            KeepAmbient(true);
+            return;
+        }
+        if (!_overview)
+            return;
+        _overview = false;
+        if (entering)
+        {
+            _holdFilterUntil = Time.time + HoldFilterSeconds;
+            _enteredAt = Time.time;
+            _foundAt = -1f;
+            _switchingFrames = 0;
+            return;
+        }
+        KeepSharp(Filter(), false);
+        KeepAmbient(false);
+    }
+
+    // The goggles were already on as they were found on the head (walking into the hideout, a raid begun with them down): they
+    // are before the eyes and lit from the first frame, whatever of its own switching the game goes through.
+    private static bool _alreadyOn;
 
     private static NightVisionController? Filter()
     {
@@ -111,14 +149,23 @@ internal static partial class NightVisionEyepieces
         _ready = present && filter != null && ImageReady;
         bool switchedOn = _ready && item?.Togglable != null && item.Togglable.On;
         _split = present && _ready ? FlipProgress(switchedOn) : 0f;
+        if (item?.Togglable is not { On: true })
+            _alreadyOn = false;
         KeepInStep(player, item, filter, switchedOn);
         bool filterOn = filter != null && filter.On;
         // The picture comes on once the goggles are down and the game's own switching is through, as in the vanilla view.
-        bool powered = switchedOn && _split >= 0.999f && filterOn && !filter!.InProcessSwitching;
+        bool powered = switchedOn && _split >= 0.999f && filterOn && (_alreadyOn || !filter!.InProcessSwitching);
+        if (_enteredAt >= 0f && filterOn && filter!.InProcessSwitching)
+            _switchingFrames++;
         float power = Power(powered);
         bool on = _ready && (powered || power > 0.01f && filterOn);
         if (on && !Active)
             Il2.Once($"Eyepieces: {_device.Node}'s tubes on.");
+        if (on && _enteredAt >= 0f)
+        {
+            Plugin.Log?.LogInfo($"Eyepieces: their picture {(Time.time - _enteredAt) * 1000f:0} ms after walking into the hideout; the goggles found after {(_foundAt - _enteredAt) * 1000f:0} ms{(_alreadyOn ? ", already on" : "")}; the game's own switching went on for {_switchingFrames} frame(s) of it.");
+            _enteredAt = -1f;
+        }
         _tubeLight = on ? power : 0f;
         Active = on;
         KeepSharp(filter, FilterOff);
@@ -201,6 +248,8 @@ internal static partial class NightVisionEyepieces
         _device = kind;
         _body = body;
         _worn = device;
+        _foundAt = Time.time;
+        _alreadyOn = device?._nightVision?.Togglable is { On: true };
         _rotator = Above<CurveRotator>(body);
         int layer = body.gameObject.layer;
         _lenses = new GameObject("Justachae NVG eyepieces") { layer = layer };
@@ -276,6 +325,8 @@ internal static partial class NightVisionEyepieces
     {
         if (_rotator == null)
             return on ? 1f : 0f;
+        if (on && _alreadyOn && !_flipSeenMoving && !_rotator._rotating)
+            return 1f;
         float t = _rotator._t;
         AnimationCurve? curve = _rotator.AnimationCurve;
         float eased = Mathf.Clamp01(curve != null ? curve.Evaluate(t) : t);
@@ -351,7 +402,7 @@ internal static partial class NightVisionEyepieces
             _tries = 0;
             return;
         }
-        if (filter.InProcessSwitching || _apartSince < 0f)
+        if (filter.InProcessSwitching || _apartSince < 0f && !_alreadyOn)
         {
             _apartSince = Time.time;
             return;
@@ -414,6 +465,11 @@ internal static partial class NightVisionEyepieces
             _sinceSwitch = 0f;
             for (int i = 0; i < 4; i++)
                 _lag[i] = UnityEngine.Random.value * Stagger;
+        }
+        if (on && _alreadyOn)
+        {
+            Array.Fill(_warm, 1f);
+            Array.Clear(_lag);
         }
         _sinceSwitch += Time.deltaTime;
         Vector4 power = Vector4.zero, mottle = Vector4.zero;

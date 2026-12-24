@@ -370,8 +370,22 @@ internal static partial class NightVisionEyepieces
             {
                 string? path = item.Prefab?.path;
                 if (path != null && path.IndexOf(mount.PathMatch.Length > 0 ? mount.PathMatch : mount.Prefix, System.StringComparison.OrdinalIgnoreCase) >= 0)
-                    return item.Id.ToString();
+                    return Original(item.Id.ToString());
             }
+        }
+        return null;
+    }
+
+    // The mount item goggles hang from, or they themselves where the mount is part of them.
+    private static string? MountItemAbove(Mount mount, Item goggles)
+    {
+        Item? item = goggles;
+        for (int i = 0; i < 8 && item != null; i++)
+        {
+            string? path = item.Prefab?.path;
+            if (path != null && path.IndexOf(mount.PathMatch.Length > 0 ? mount.PathMatch : mount.Prefix, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return Original(item.Id.ToString());
+            item = item.CurrentAddress?.Container?.ParentItem;
         }
         return null;
     }
@@ -421,6 +435,7 @@ internal static partial class NightVisionEyepieces
         internal bool Worn;
         private readonly Transform _device;
         private readonly Transform? _facing;     // which way the wearer faces
+        private Vector3 _ahead;                  // with no wearer: which way the goggles look once down (as the rig is made)
         private float MountHeight, MountTilt, MountSlide;    // m, degrees (eyepieces up), m (forward)
         private string? _mountId;
         private Mount? _mount;
@@ -466,7 +481,7 @@ internal static partial class NightVisionEyepieces
 
         // The mount the device hangs from, if it is one this knows, with its base and arm split; its settings those kept
         // for its item among the gear given (none: only if some are kept).
-        internal static MountRig? Make(Transform device, InventoryEquipment? equipment, Transform? facing, bool worn, bool onlyIfSet)
+        internal static MountRig? Make(Transform device, InventoryEquipment? equipment, Transform? facing, bool worn, bool onlyIfSet, Item? hung = null, Vector3 ahead = default)
         {
             for (Transform? t = device.parent; t != null; t = t.parent)
             {
@@ -476,7 +491,7 @@ internal static partial class NightVisionEyepieces
                         continue;
                     if (mount.Joints)
                     {
-                        MountRig? jointed = MakeJoints(t, device, mount, equipment, facing, worn, onlyIfSet);
+                        MountRig? jointed = MakeJoints(t, device, mount, equipment, facing, worn, onlyIfSet, hung);
                         if (jointed != null || onlyIfSet)
                             return jointed;
                         continue;
@@ -484,10 +499,10 @@ internal static partial class NightVisionEyepieces
                     Transform? hinge = t.Find(mount.Hinge), shoe = mount.G24 ? hinge : t.Find(mount.Shoe);
                     if (hinge == null || shoe == null || !device.IsChildOf(shoe))
                         continue;
-                    string? id = MountItemId(mount, equipment);
+                    string? id = hung != null ? MountItemAbove(mount, hung) : MountItemId(mount, equipment);
                     if (onlyIfSet && (id == null || !HasMountSettings(id)))
                         return null;
-                    var rig = new MountRig(device, facing) { Worn = worn, _mount = mount, _mountHinge = hinge, _mountShoe = shoe };
+                    var rig = new MountRig(device, facing) { Worn = worn, _mount = mount, _mountHinge = hinge, _mountShoe = shoe, _ahead = ahead };
                     rig.LoadSettings(mount, id);
                     if (mount.G24)
                         rig.SplitG24(t, hinge, mount);
@@ -505,14 +520,14 @@ internal static partial class NightVisionEyepieces
         }
 
         // A Joints mount: its nodes found by name under the root, the device under its slide.
-        private static MountRig? MakeJoints(Transform root, Transform device, Mount mount, InventoryEquipment? equipment, Transform? facing, bool worn, bool onlyIfSet)
+        private static MountRig? MakeJoints(Transform root, Transform device, Mount mount, InventoryEquipment? equipment, Transform? facing, bool worn, bool onlyIfSet, Item? hung)
         {
             // (No screw named: none. Find("") gives the root itself, which the height would then have turned.)
             Transform? carriage = root.Find(mount.CarriageNode), hinge = root.Find(mount.Hinge), screw = mount.ScrewNode.Length > 0 ? root.Find(mount.ScrewNode) : null;
             Transform? tilt = root.Find(mount.TiltNode), slide = root.Find(mount.SlideNode);
             if (carriage == null || hinge == null || tilt == null || slide == null || !device.IsChildOf(slide))
                 return null;
-            string? id = MountItemId(mount, equipment);
+            string? id = hung != null ? MountItemAbove(mount, hung) : MountItemId(mount, equipment);
             if (onlyIfSet && (id == null || !HasMountSettings(id)))
                 return null;
             var rig = new MountRig(device, facing)
@@ -1323,7 +1338,7 @@ internal static partial class NightVisionEyepieces
         // is down as the mount is split (flipped up, they sit behind its hinge).
         private float TiltSign(Vector3 axis, Vector3 up)
         {
-            Vector3 forward = _facing != null ? _facing.forward : _mountHinge != null ? _mountHinge.forward : Vector3.forward;
+            Vector3 forward = _facing != null ? _facing.forward : _ahead != Vector3.zero ? _ahead : _mountHinge != null ? _mountHinge.forward : Vector3.forward;
             return Vector3.Dot(Vector3.Cross(axis, forward), up) >= 0f ? 1f : -1f;
         }
 

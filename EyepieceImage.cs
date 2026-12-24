@@ -225,7 +225,17 @@ internal static partial class NightVisionEyepieces
             bool dimmed = SightDimmed(buffer, frame, size, context.Camera, out RenderTargetIdentifier reaching);
             bool beams = WithBeams(buffer, ref reaching, size, context.Camera);
             bool blurred = NearBlurred(buffer, reaching, size, context.Camera, out RenderTargetIdentifier seen, out Pic cover);
-            if (blurred)
+            // Tritium's discs are the lens's too, but asked for on their own: with the near blur off they lie over the frame as it is.
+            bool vials = TritiumSeen(size, context.Camera);
+            bool copied = vials && !blurred;
+            if (copied)
+            {
+                RenderTargetIdentifier own = new RenderTargetIdentifier(VialSeenTempId);
+                buffer.GetTemporaryRT(VialSeenTempId, size, FilterMode.Bilinear);
+                buffer.Blit(seen, own);
+                seen = own;
+            }
+            if (vials)
                 LayTritium(buffer, seen, size, context.Camera);
             filter.EnableKeyword(RenderStackStructure.ImageEffects.NightVisionStructure.NightVision.NightVisionNoiseKeyword);
             buffer.GetTemporaryRT(PictureId, size, FilterMode.Bilinear);
@@ -251,6 +261,8 @@ internal static partial class NightVisionEyepieces
                 pictureId = EasedId;
                 NearDone(buffer, cover);
             }
+            if (copied)
+                buffer.ReleaseTemporaryRT(VialSeenTempId);
             if (beams)
                 buffer.ReleaseTemporaryRT(WithBeamsId);
             if (dimmed)

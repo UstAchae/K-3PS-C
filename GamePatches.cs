@@ -22,7 +22,7 @@ namespace EFTNewCamera;
 internal static class GamePatches
 {
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
-    internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, SlotGoing, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
+    internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, SlotGoing, ItemDiff, ItemMade, IconHash, IconPivot, IconBounds, ItemWindow, ToPool, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
         SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady,
         ImageEffects, NightFilter, NightMask, NightBlur, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, Count }
 
@@ -50,6 +50,15 @@ internal static class GamePatches
         Patch(harmony, Id.BodyRenders, typeof(PlayerBody), "UpdatePlayerRenders", null, true, postfix: Hook(typeof(BodyVisibility), nameof(BodyVisibility.UpdatePlayerRendersPostfix), Priority.Last));
         Patch(harmony, Id.SlotModel, typeof(PlayerBody.SlotView), "CreateAndParent", new[] { typeof(PlayerBody), typeof(GameObject) }, false, postfix: Hook(typeof(BodyVisibility), nameof(BodyVisibility.ParentEquipmentModelPostfix), Priority.Last));
         Patch(harmony, Id.SlotGoing, typeof(PlayerBody.SlotView), "DestroyCurrentModel", Type.EmptyTypes, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.SlotModelGoingPrefix)));
+        Patch(harmony, Id.ItemDiff, typeof(ItemFactory), "GetDiff", null, false, postfix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.ItemDiffPostfix)));
+        Patch(harmony, Id.ItemMade, typeof(ItemFactory), "CreateItem", null, false, postfix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.ItemMadePostfix)));
+        Patch(harmony, Id.IconHash, typeof(IconsHash), "GetItemHash", null, false, postfix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.IconHashPostfix)));
+        Patch(harmony, Id.IconPivot, typeof(ItemIconCreator), "PoseModelByPivot", null, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.IconModelPrefix)));
+        Patch(harmony, Id.IconBounds, typeof(ItemIconCreator), "PoseModelByBounds", null, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.IconModelPrefix)));
+        // (Measured as it is put before the window's camera. Not PositionGameObject itself: it takes a value that may be none,
+        // which a patch does not hand on as it was.)
+        Patch(harmony, Id.ItemWindow, typeof(EFT.UI.WeaponModding.WeaponPreview), "GetBounds", new[] { typeof(GameObject) }, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.WindowModelPrefix)));
+        Patch(harmony, Id.ToPool, typeof(EFT.AssetsManager.AssetPoolObject), "ReturnToPool", new[] { typeof(GameObject), typeof(bool) }, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.ToPoolPrefix)));
         // What is looked at.
         Patch(harmony, Id.InteractionRay, AccessTools.PropertyGetter(typeof(Player), nameof(Player.InteractionRay)), "Player.InteractionRay", true, prefix: Hook(typeof(InteractionRay), nameof(InteractionRay.Prefix)));
         // The hideout.

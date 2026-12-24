@@ -99,6 +99,20 @@ internal static partial class NightVisionEyepieces
         shown.Coarser.Clear();
     }
 
+    // The goggles with all they hang from: the outermost of the slots for them on a player's head; an item's model whole.
+    private static Transform TopOf(Preview shown)
+    {
+        if (shown.Body == null)
+            return shown.Model.transform;
+        Transform? top = null;
+        for (Transform? t = shown.Device; t != null && !Il2.Same(t, shown.Model.transform); t = t.parent)
+        {
+            if (t.name.StartsWith("mod_nvg", StringComparison.Ordinal))
+                top = t;
+        }
+        return top ?? shown.Device;
+    }
+
     // Only the finest level of what hangs under `top` drawn, however far off. (LODGroup.ForceLOD is not to be had in this build.)
     private static void KeepFinest(Preview shown, Transform top)
     {
@@ -144,8 +158,10 @@ internal static partial class NightVisionEyepieces
     // Each frame, in the menus too: the models' mounts set (the goggles flipping moves what they hang from).
     internal static void UpdateShown()
     {
+        bool ready = LoadShaders();
         UpdateShownGlows();
-        if (_previews.Count == 0 || !LoadShaders())
+        UpdateItemsShown();
+        if (_previews.Count == 0 || !ready)
             return;                             // (a mount's meshes are read by one of the shaders)
         bool saved = _previewSettingsRead != MountSettingsVersion;
         _previewSettingsRead = MountSettingsVersion;
@@ -169,13 +185,7 @@ internal static partial class NightVisionEyepieces
                 if (shown.Rig != null)
                 {
                     // The mount's pieces are the finest level's alone: that one is kept to.
-                    Transform top = shown.Device;
-                    for (Transform? t = top.parent; t != null && !Il2.Same(t, shown.Model.transform); t = t.parent)
-                    {
-                        if (t.name.StartsWith("mod_nvg", StringComparison.Ordinal))
-                            top = t;
-                    }
-                    KeepFinest(shown, top);
+                    KeepFinest(shown, TopOf(shown));
                     Plugin.Log?.LogInfo("Eyepieces: on a model of the player shown apart, " + shown.Rig.Said());
                 }
             }

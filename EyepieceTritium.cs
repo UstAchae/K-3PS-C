@@ -73,27 +73,39 @@ internal static partial class NightVisionEyepieces
     private static readonly Comparison<VialSeen> ByDistance = (a, b) => a.Distance.CompareTo(b.Distance);
     private static readonly Il2CppStructArray<Vector4> _vialShape = new(MaxVials), _vialTint = new(MaxVials);
     private static readonly int VialsId = Shader.PropertyToID("_Vials"), VialTintId = Shader.PropertyToID("_VialTint"), VialFrameId = Shader.PropertyToID("_VialFrame"),
-        VialWayId = Shader.PropertyToID("_VialWay"), VialWayTempId = Shader.PropertyToID("_JustachaeNvgVialWay");
+        VialWayId = Shader.PropertyToID("_VialWay"), VialWayTempId = Shader.PropertyToID("_JustachaeNvgVialWay"),
+        VialSeenTempId = Shader.PropertyToID("_JustachaeNvgVialSeen");
 
-    // Added to `seen`, which must be a picture of our own.
-    private static void LayTritium(CommandBuffer buffer, RenderTargetIdentifier seen, RenderTextureDescriptor size, Camera camera)
+    // The vials in the view this frame.
+    private static bool TritiumSeen(RenderTextureDescriptor size, Camera camera)
     {
+        _vialsSeen.Clear();
         if (_tube == null || _body == null || TritiumBrightness <= 0f || _lensPlaced.Length == 0)
-            return;
+            return false;
         Transform eye = camera.transform;
         Vector3 from = eye.position, right = eye.right, up = eye.up, ahead = eye.forward;
-        float out_ = Mathf.Clamp(Vector3.Dot(_lensPlaces[0].MultiplyPoint3x4(_objectiveFront), ahead), 0f, MaxEyeDistance);
-        Vector3 lens = from + ahead * out_;
+        Vector3 lens = ObjectiveAt(from, ahead);
         FindVials(lens);
-        _vialsSeen.Clear();
         Matrix4x4 steady = camera.nonJitteredProjectionMatrix;
         float pixelsPerRadian = 0.5f * size.height * steady.m11;
         if (_heldVials != null)
             SeeVials(_heldVials, true, lens, from, right, up, ahead, steady, pixelsPerRadian, size);
         foreach (VialHolder holder in _holdersNear)
             SeeVials(holder, false, lens, from, right, up, ahead, steady, pixelsPerRadian, size);
-        if (_vialsSeen.Count == 0)
-            return;
+        return _vialsSeen.Count > 0;
+    }
+
+    private static Vector3 ObjectiveAt(Vector3 from, Vector3 ahead) =>
+        from + ahead * Mathf.Clamp(Vector3.Dot(_lensPlaces[0].MultiplyPoint3x4(_objectiveFront), ahead), 0f, MaxEyeDistance);
+
+    private static bool _vialsNoted;
+
+    // Added to `seen`, which must be a picture of our own.
+    private static void LayTritium(CommandBuffer buffer, RenderTargetIdentifier seen, RenderTextureDescriptor size, Camera camera)
+    {
+        Transform eye = camera.transform;
+        Vector3 right = eye.right, up = eye.up, ahead = eye.forward, lens = ObjectiveAt(eye.position, ahead);
+        Matrix4x4 steady = camera.nonJitteredProjectionMatrix;
         _vialsSeen.Sort(ByDistance);
         int count = Mathf.Min(_vialsSeen.Count, MaxVials), drawn = 0;
         RenderTargetIdentifier ways = new(VialWayTempId);
@@ -117,10 +129,12 @@ internal static partial class NightVisionEyepieces
         buffer.SetGlobalVector(VialFrameId, new Vector4(size.width, size.height, -0.5f * (jittered.m02 - steady.m02), -0.5f * (jittered.m12 - steady.m12)));
         _tube.SetVectorArray(VialsId, _vialShape);
         _tube.SetVectorArray(VialTintId, _vialTint);
-        buffer.DrawProcedural(Matrix4x4.identity, _tube, VialPass, MeshTopology.Triangles, count * 6);
+        buffer.DrawProcedural(Matrix4x4.identity, _tube!, VialPass, MeshTopology.Triangles, count * 6);
         buffer.ReleaseTemporaryRT(VialWayTempId);
-        if (_vialsSeen[0].InHand)
-            Il2.Once($"Eyepieces: {count} tritium vial(s) before the lens, the nearest {_vialsSeen[0].Distance * 1000f:0} mm off, a disc of {_vialsSeen[0].Shape.z:0} pixels' radius; {drawn} part(s) drawn for what stands in their way.");
+        if (_vialsNoted || !_vialsSeen[0].InHand)
+            return;
+        _vialsNoted = true;
+        Plugin.Log?.LogInfo($"Eyepieces: {count} tritium vial(s) before the lens, the nearest {_vialsSeen[0].Distance * 1000f:0} mm off, a disc of {_vialsSeen[0].Shape.z:0} pixels' radius; {drawn} part(s) drawn for what stands in their way.");
     }
 
     private static void SeeVials(VialHolder holder, bool inHand, Vector3 lens, Vector3 from, Vector3 right, Vector3 up, Vector3 ahead, Matrix4x4 steady, float pixelsPerRadian, RenderTextureDescriptor size)

@@ -114,6 +114,14 @@ internal static class NewCameraSwitch
                 _appliedTo = null;
             }
         }
+        // The hideout seen from above: with the bare eye. What walking in needs is made ready meanwhile.
+        HideoutPlayer? hideout = Enabled && view == EPointOfView.FreeCamera ? player?.TryCast<HideoutPlayer>() : null;
+        NightVisionEyepieces.KeepOverview(Enabled && view == EPointOfView.FreeCamera && (player == null || hideout != null), wanted);
+        if (hideout != null)
+        {
+            HideoutGear.Update(hideout);
+            HideoutNight.Update(hideout);
+        }
         if (!wanted)
             return;
 
@@ -124,6 +132,7 @@ internal static class NewCameraSwitch
             AimFieldOfView.Reset();
             VestibularView.Reset();
             _appliedAt = Time.time;
+            HideoutNight.LookNow();
             Plugin.Log?.LogInfo($"Third-person skeleton on: player {player!.GetIl2CppType().Name}, view was {view}, now {player.PointOfView}; camera {(GameCamera is Camera c ? c.name : "none")}.");
         }
         ChooseSkeleton(player!);
@@ -191,7 +200,9 @@ internal static class NewCameraSwitch
         OpticPicture.Release();
         AimArms.Release(player);
         BodyVisibility.Restore();
-        HideoutGear.Release(player);
+        // (Walking out to the overview it stays on the worn gear: dressed anew each time, the goggles' model came a while after.)
+        if (!Enabled || player?.TryCast<HideoutPlayer>() == null)
+            HideoutGear.Release(player);
         HideoutCinemachine.Release();
         ChestStance.Release();
         _skeletonOf = null;

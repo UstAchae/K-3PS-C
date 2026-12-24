@@ -96,12 +96,16 @@ internal static class HideoutNight
         && (hideout.ThermalVisionObserver?.CurrentValue?.Pointer ?? IntPtr.Zero) == (Worn<ThermalVisionComponent>(hideout)?.Pointer ?? IntPtr.Zero);
 
     private static IntPtr _of, _headwear;
-    private static int _nextLook;
+    private static int _nextLook, _closeUntil;
+    private const int CloseFrames = 300;
+
+    // Just walked in: looked at each frame for a while, the game making its observers anew about now.
+    internal static void LookNow() => _closeUntil = UnityEngine.Time.frameCount + CloseFrames;
 
     // The goggles worn are looked at again when the headgear is another, and twice a second for what is put on it.
     internal static void Update(Player player)
     {
-        if (UnityEngine.Time.frameCount < _nextLook && player.Pointer == _of)
+        if (UnityEngine.Time.frameCount < _nextLook && UnityEngine.Time.frameCount > _closeUntil && player.Pointer == _of)
             return;
         _nextLook = UnityEngine.Time.frameCount + 30;
         if (player.TryCast<HideoutPlayer>() is not HideoutPlayer hideout)
