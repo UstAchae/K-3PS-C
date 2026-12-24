@@ -30,6 +30,7 @@ internal static partial class NightVisionEyepieces
     private static readonly int[] TubeAxisIds = Ids("_TubeAxis0", "_TubeAxis1", "_TubeAxis2", "_TubeAxis3");
     private static readonly int[] LensPointIds = Ids("_Lens0", "_Lens1", "_Lens2", "_Lens3"), AxisIds = Ids("_Axis0", "_Axis1", "_Axis2", "_Axis3");
     private static readonly int[] LensFloorIds = Ids("_LensFloor0", "_LensFloor1", "_LensFloor2", "_LensFloor3");
+    private static readonly int[] PupilIds = Ids("_Pupil0", "_Pupil1", "_Pupil2", "_Pupil3");
     private static readonly int[] EyeIds = Ids("_LeftEye", "_RightEye"), LensIds = Ids("_LeftLens", "_RightLens"), GlassIds = Ids("_LeftGlass", "_RightGlass");
     private static readonly int[] EyeInvVpIds = Ids("_EyeInvVP0", "_EyeInvVP1"), EyePosIds = Ids("_EyePos0", "_EyePos1"), EyeAimIds = Ids("_EyeAim0", "_EyeAim1");
     private static readonly int TubeFieldId = Shader.PropertyToID("_TubeField"), TubeRectId = Shader.PropertyToID("_TubeRect"), TubeUpId = Shader.PropertyToID("_TubeUp");
@@ -167,6 +168,8 @@ internal static partial class NightVisionEyepieces
         // One eyepiece away: the one left has the whole frame, over the first third of the swing.
         if (podMono)
             split = Mathf.Lerp(split, loneLeft ? 1f + Overscan : -Overscan, Mathf.SmoothStep(0f, 1f, PodGone(raised) * AgreeBy));
+        FitMount(seen, scale);
+        MeasureReach(seen, scale);
         composite.SetFloat(SplitId, split);
         composite.SetFloat(OverscanId, Overscan);
         composite.SetVector(EyeSpanId, new Vector4(1f, 1f, 0f, 0f));
@@ -187,7 +190,7 @@ internal static partial class NightVisionEyepieces
             bool whole = _blend.Mix > 0f || TwoEyes.GunHidden;
             float from = side == 0 || whole ? 0f : Mathf.Clamp(Mathf.Floor((split - Overscan * 0.5f) * _outWidth) - 8f, 0f, _outWidth);
             float to = side == 0 && !whole ? Mathf.Clamp(Mathf.Ceil((split + Overscan * 0.5f) * _outWidth) + 8f, 0f, _outWidth) : _outWidth;
-            DrawLensMap(side, lensMap, glassMap, shift, turned, projection, from, to, scale);
+            DrawLensMap(side, lensMap, glassMap, shift, right, seen * Vector3.up, turned, projection, from, to, scale);
             int tube = side == 0 ? leftTube : rightTube;
             float eyeBack = Mathf.InverseLerp(DistortionNear, DistortionFar, (RestPlace(tube) - shift).magnitude / scale);
             Vector3 eye = position + shift;
@@ -230,6 +233,51 @@ internal static partial class NightVisionEyepieces
         return shift + axis * ((least - along) * Mathf.Clamp01(_split));
     }
 
+    // Whether the goggles can be brought to the eye by the player: then it has to be where the eyepiece is seen into.
+    private static bool PupilSet => _wornMount != null && !_device.Thermal;
+
+    // What the mount cannot make up for of the eye's height over the eyepieces is not held against them (a TATM at its top has
+    // the PVS-31A too low for a third of the helmets): up to PupilBeyond. Worked out each frame.
+    private const float PupilBeyond = 0.02f;
+    private static float _pupilLift;
+
+    private static void MeasureReach(Quaternion seen, float scale)
+    {
+        _pupilLift = 0f;
+        if (!PupilSet)
+            return;
+        Vector3 axis = RestForward(CentreLensA), up = seen * Vector3.up;
+        float above = Vector3.Dot(-RestPlace(CentreLensA), (up - axis * Vector3.Dot(up, axis)).normalized) / scale;
+        _pupilLift = Mathf.Clamp(_wornMount!.OutOfReach(above), -PupilBeyond, PupilBeyond);
+    }
+
+    // The middle of a lens's exit pupil, from the eye that looks (the origin): an eye relief out on its axis; for an eye
+    // nearer than that, where the eye is.
+    private static Vector3 PupilAt(Vector3 point, Vector3 axis, Vector3 right, Vector3 up, float scale)
+    {
+        if (!PupilSet)
+            return point + axis * (EyeRelief * scale);
+        float away = Vector3.Dot(-point, axis);
+        Vector3 across = (right - axis * Vector3.Dot(right, axis)).normalized;
+        float aside = Mathf.Clamp(Vector3.Dot(-point, across), -PupilAcross * scale, PupilAcross * scale);
+        return point + axis * Mathf.Clamp(away, 0f, EyeRelief * scale) + across * aside
+            + (up - axis * Vector3.Dot(up, axis)).normalized * (_pupilLift * scale);
+    }
+
+    // A mount never set, worn for the first time: brought to the eye (MountRig.Fit). By the eyepiece as it stands from the
+    // camera: how far the eye is above its axis, how far up the axis points toward the eye, and how far away it is.
+    private static void FitMount(Quaternion seen, float scale)
+    {
+        if (_mountBroken || _wornMount == null || !_wornMount.Fitting || !PupilSet || !Active || _split < 0.999f || CameraPosition.ViewAimed > 0f)
+            return;
+        Vector3 axis = RestForward(CentreLensA), eye = -RestPlace(CentreLensA), up = seen * Vector3.up;
+        float away = Vector3.Dot(eye, axis);
+        Vector3 square = (up - axis * Vector3.Dot(up, axis)).normalized;
+        float rim = _device.CupYields ? 0f : Mathf.Max(_device.RimHeight, 0f);
+        _wornMount.Fit(Vector3.Dot(eye, square) / scale, Mathf.Asin(Mathf.Clamp(Vector3.Dot(axis, up), -1f, 1f)) * Mathf.Rad2Deg,
+            away / scale, Mathf.Max(EyeRelief, rim + EyeClear));
+    }
+
     private static float Across(Matrix4x4 projection, Quaternion seen, Vector3 to)
     {
         float z = Vector3.Dot(to, seen * Vector3.forward);
@@ -263,7 +311,7 @@ internal static partial class NightVisionEyepieces
     internal static float EyeFromMiddle(float side, float otherwise) =>
         _body is not null && _eyesOf == _body.Pointer ? Mathf.Lerp(_eyeLeft, _eyeRight, 0.5f * (side + 1f)) : otherwise;
 
-    private static void DrawLensMap(int side, RenderTexture target, RenderTexture glass, Vector3 shift, Matrix4x4 view, Matrix4x4 projection, float from, float to, float scale)
+    private static void DrawLensMap(int side, RenderTexture target, RenderTexture glass, Vector3 shift, Vector3 right, Vector3 seenUp, Matrix4x4 view, Matrix4x4 projection, float from, float to, float scale)
     {
         Material material = _lensMapMaterial!;
         CommandBuffer buffer = _lensMapBuffer ??= new CommandBuffer { name = "Justachae NVG lens map" };
@@ -279,6 +327,7 @@ internal static partial class NightVisionEyepieces
                 material.SetVector(LensPointIds[i], new Vector4(point.x, point.y, point.z, _lensFloors[i].w * scale));
                 material.SetVector(LensFloorIds[i], floor);
                 material.SetVector(AxisIds[i], Forward(i));
+                material.SetVector(PupilIds[i], PupilAt(point, Forward(i), right, seenUp, scale));
             }
             float cardHeight = (_device.RimHeight + _device.CardRaise + 0.001f) * scale, rimRadius = _device.RimRadius * scale;
             if (_device.CupYields)
@@ -293,7 +342,7 @@ internal static partial class NightVisionEyepieces
             }
             material.SetVector(OpeningId, new Vector4(_device.OpeningRadius * scale, rimRadius, _device.RimHeight * scale, 0f));
             material.SetVector(EyeId, Vector4.zero);
-            material.SetVector(OpticsId, new Vector4(EyeRelief * scale, ExitPupil * scale, ExitPupilEdge * scale, RimLight));
+            material.SetVector(OpticsId, new Vector4(EyeRelief * scale, (PupilSet ? SetExitPupil : ExitPupil) * scale, (PupilSet ? SetExitPupilEdge : ExitPupilEdge) * scale, RimLight));
             buffer.SetViewport(new Rect(from, 0f, to - from, target.height));
             buffer.SetViewProjectionMatrices(view, Narrowed(projection, from, to, target.width));
             Matrix4x4 fromEye = Matrix4x4.Translate(-shift);

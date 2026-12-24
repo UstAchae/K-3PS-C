@@ -209,7 +209,9 @@ internal static partial class NightVisionEyepieces
             return;
         ReleaseMount();
         _mountOf = _body;
-        _wornMount = MountRig.Make(_body, EquipmentIds.Worn(player), player.Transform.Original, worn: true, onlyIfSet: false);
+        InventoryEquipment? worn = EquipmentIds.Worn(player);
+        _wornMount = MountRig.Make(_body, worn, player.Transform.Original, worn: true, onlyIfSet: false);
+        _wornMount?.FitIfNew(_device.Node + "|" + (worn?.GetSlot(EquipmentSlot.Headwear)?.ContainedItem?.StringTemplateId ?? "none"));
         Plugin.Log?.LogInfo("Eyepieces: " + (_wornMount == null ? $"{_device.Node} hangs from no mount that can be set." : _wornMount.Said()));
         FindParts();   // (the mount's meshes are other ones now)
     }
@@ -336,6 +338,64 @@ internal static partial class NightVisionEyepieces
     }
 
     private static readonly object MountsWriteLock = new object();
+
+    // The mounts this mod brought to the eye itself, by item: what was worn then (the goggles and the helmet). With another
+    // goggle or helmet they are brought to it again; set by the player's keys, they are the player's from then on.
+    private static readonly string FitsPath = Path.Combine(BepInEx.Paths.ConfigPath, "justachae.thirdpersoncamera.mountfits.txt");
+    private static Dictionary<string, string>? _mountFits;
+
+    private static Dictionary<string, string> MountFits()
+    {
+        if (_mountFits != null)
+            return _mountFits;
+        _mountFits = new Dictionary<string, string>();
+        try
+        {
+            if (File.Exists(FitsPath))
+            {
+                foreach (string line in File.ReadAllLines(FitsPath))
+                {
+                    string[] f = line.Split(' ');
+                    if (f.Length == 2)
+                        _mountFits[f[0]] = f[1];
+                }
+            }
+        }
+        catch (IOException e)
+        {
+            Plugin.Log?.LogWarning("Mount fits not read: " + e.Message);
+        }
+        return _mountFits;
+    }
+
+    // `wornWith` null: the player's own setting.
+    private static void NoteMountFit(string? id, string? wornWith)
+    {
+        if (id == null)
+            return;
+        Dictionary<string, string> fits = MountFits();
+        if (wornWith == null ? !fits.Remove(id) : fits.TryGetValue(id, out string? was) && was == wornWith)
+            return;
+        if (wornWith != null)
+            fits[id] = wornWith;
+        var lines = new List<string>();
+        foreach (KeyValuePair<string, string> e in fits)
+            lines.Add(e.Key + " " + e.Value);
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            lock (MountsWriteLock)
+            {
+                try
+                {
+                    File.WriteAllLines(FitsPath, lines);
+                }
+                catch (IOException e)
+                {
+                    Plugin.Log?.LogWarning("Mount fits not saved: " + e.Message);
+                }
+            }
+        });
+    }
 
     // An item and all in its slots, down to the last.
     private static List<Item> ItemsOf(Item top)
@@ -601,6 +661,79 @@ internal static partial class NightVisionEyepieces
             }
         }
 
+        // Brought to the eye by itself, the first time it is worn (as a wearer sets it before going out): level first, then up
+        // or down to the eye, and as near as the eyepiece is made to be seen from. Where the carriage's travel is not enough
+        // the tilt makes up for it.
+        private const float FitSpeed = 0.06f, FitTiltSpeed = 40f, FitSeconds = 3f, FitTiltMost = 12f;   // m/s, degrees/s, s, degrees (off level, at most, to make up for the height)
+        private string? _fitFor;
+        private float _fitTime;
+        private bool _fitLevel, _fitByTilt;
+        internal bool Fitting => _fitFor != null;
+
+        internal void FitIfNew(string wornWith)
+        {
+            if (_mountId != null && (!HasMountSettings(_mountId) || MountFits().TryGetValue(_mountId, out string? was) && was != wornWith))
+                _fitFor = wornWith;
+        }
+
+        // How much of the eye's height over the eyepiece's axis (m, either way) the carriage cannot make up for, run to the
+        // end of its travel: all of it for a mount without one.
+        internal float OutOfReach(float above)
+        {
+            if (_mount == null || _carriage == null)
+                return above;
+            float lift = _mount.L4 ? _modelLift : 0f;
+            float up = Mathf.Max(_mount.HeightMax - lift - MountHeight, 0f), down = Mathf.Max(MountHeight - _mount.HeightMin + lift, 0f);
+            return above > up ? above - up : above < -down ? above + down : 0f;
+        }
+
+        // One frame of it. above: the eye above the eyepiece's axis (m); up: how far up the axis points toward the eye
+        // (degrees); away, wanted: the eye from the eyepiece along it (m).
+        internal void Fit(float above, float up, float away, float wanted)
+        {
+            Mount? m = _mount;
+            if (m == null || _fitFor == null)
+                return;
+            float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            _fitTime += dt;
+            // Half of what is missing a frame: what is measured is as the last frame left it.
+            float Step(float missing, float speed) => Mathf.Clamp(missing * 0.5f, -speed * dt, speed * dt);
+            float lift = m.L4 ? _modelLift : 0f, back = m.L4 ? _modelSlide : 0f;
+            float height = MountHeight, tilt = MountTilt, slide = MountSlide;
+            if (_fitLevel)
+            {
+                if (_carriage != null)
+                    MountHeight = Mathf.Clamp(MountHeight + Step(above, FitSpeed), m.HeightMin - lift, m.HeightMax - lift);
+                // (The carriage at the end of its travel, or none.)
+                if (Mathf.Abs(above) > 0.002f && MountHeight == height)
+                    _fitByTilt = true;
+            }
+            bool level = _fitLevel;
+            if (_arm != null || _goggleShoe != null || m.L4 || _jointTilt != null)
+            {
+                // Tilted by a positive angle the eyepiece's end goes down and points less far up.
+                float missing = !_fitByTilt ? up : Mathf.Abs(above) > 0.001f && (above > 0f ? up < FitTiltMost : up > -FitTiltMost) ? -above * 500f : 0f;
+                MountTilt = Mathf.Clamp(MountTilt + Step(missing, FitTiltSpeed), m.MinTilt, m.MaxTilt);
+                if (m.Slots.Length > 0)
+                {
+                    if (Mathf.Abs(wanted - away) > 0.003f && _slot >= 0 && Mathf.Abs(MountSlide - SlotOffset(m, _slot)) < 1e-5f)
+                        _slot = NearestSlot(m, MountSlide + wanted - away);   // (gone to by StepSlots)
+                }
+                else
+                    MountSlide = Mathf.Clamp(MountSlide + Step(wanted - away, FitSpeed), -m.SlideBack - back, m.SlideForward - back);
+            }
+            _fitLevel |= Mathf.Abs(up) < 0.5f || Mathf.Abs(MountTilt - tilt) < 0.01f;   // (level, or as near as it tilts)
+            bool still = level && Mathf.Abs(MountHeight - height) < 5e-5f && Mathf.Abs(MountTilt - tilt) < 0.02f && Mathf.Abs(MountSlide - slide) < 5e-5f
+                && (m.Slots.Length == 0 || Mathf.Abs(MountSlide - SlotOffset(m, Mathf.Max(_slot, 0))) < 1e-5f);
+            if (!still && _fitTime < FitSeconds || _fitTime < 0.1f)
+                return;
+            SaveMountSettings(_mountId, new Vector3(MountHeight, MountTilt, MountSlide));
+            NoteMountFit(_mountId, _fitFor);
+            Plugin.Log?.LogInfo($"Eyepieces: the mount brought to the eye for {_fitFor} in {_fitTime:0.0} s: {MountHeight * 1000f:0.0} mm, {MountTilt:0.0} degrees, {MountSlide * 1000f:0.0} mm; "
+                + $"the eye {above * 1000f:0.0} mm above the eyepiece's axis, {away * 1000f:0.0} mm away, the axis {up:0.0} degrees up{(_fitByTilt ? "; the tilt used, the carriage at its end" : "")}.");
+            _fitFor = null;
+        }
+
         // The player's hotkeys, only while the eyepieces show and the weapon is held at the hip: the carriage up or down
         // its track, the arm tilted, the slide along its slot. Saved once the keys are let go.
         internal void UpdateKeys(Player player)
@@ -608,7 +741,10 @@ internal static partial class NightVisionEyepieces
             bool aiming = player.ProceduralWeaponAnimation != null && player.ProceduralWeaponAnimation.IsAiming;
             bool can = Active && _mount != null && !aiming;
             if (can && (Held(RaiseMount) || Held(LowerMount) || Held(TiltUp) || Held(TiltDown) || Held(SlideForward) || Held(SlideBack)))
+            {
                 Il2.Once("Eyepieces: a mount key is held.");
+                _fitFor = null;   // (the player sets it)
+            }
             bool moved = false;
             Mount? m = _mount;
             if (can && m != null && _carriage != null)
@@ -654,6 +790,7 @@ internal static partial class NightVisionEyepieces
             {
                 _mountChanged = false;
                 SaveMountSettings(_mountId, new Vector3(MountHeight, MountTilt, MountSlide));
+                NoteMountFit(_mountId, null);
                 Plugin.Log?.LogInfo($"Eyepieces: the mount set to {MountHeight * 1000f:0.0} mm, {MountTilt:0.0} degrees, {MountSlide * 1000f:0.0} mm{(_mountId != null ? "" : "; not kept, its item was not found")}.");
             }
         }

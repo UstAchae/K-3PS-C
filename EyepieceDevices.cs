@@ -274,4 +274,8 @@ internal static partial class NightVisionEyepieces
     // further back than an eye would be, sees the whole lens from where it sits; and how much light the lens keeps at
     // its rim.
     private const float EyeRelief = 0.025f, ExitPupil = 0.02f, ExitPupilEdge = 0.005f, RimLight = 0.35f;
+    // On a mount that can be set, as the real one (dev.47, the user's, 2026-12-24: raised or lowered, the picture did not
+    // change at all): the PVS-14's 14 mm across, its edge as soft as an eye's own pupil in the dark is wide (5 mm). Across,
+    // each eye is taken to be at its own lens, up to PupilAcross: the eyes' views stop short of it (EyeShift).
+    private const float SetExitPupil = 0.007f, SetExitPupilEdge = 0.0025f, PupilAcross = 0.013f;
 }

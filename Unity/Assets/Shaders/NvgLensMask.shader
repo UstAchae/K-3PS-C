@@ -33,6 +33,7 @@ Shader "Justachae/NVG/LensMask" {
    float4 _Lens0, _Lens1, _Lens2, _Lens3;   // each lens's axis where it crosses the plate (world), xyz; w its radius on the floor (m)
    float4 _LensFloor0, _LensFloor1, _LensFloor2, _LensFloor3;   // each lens's centre on the floor (world)
    float4 _Axis0, _Axis1, _Axis2, _Axis3;   // each lens's axis, toward the eye (world)
+   float4 _Pupil0, _Pupil1, _Pupil2, _Pupil3;   // each lens's exit pupil: the middle of its disc (world)
    float4 _Eye;                             // where the lens map is drawn from (world)
    float4 _Opening;                         // x the opening's radius at the axis points, y at the rim, z how far the rim rises above them (m)
    float4 _Optics;                          // x eye relief from the plate, y exit pupil radius, z its soft edge (m); w the light left at a lens's rim
@@ -67,7 +68,8 @@ Shader "Justachae/NVG/LensMask" {
     clip(cover - 0.001);
     float rim = smoothstep(0.55, 1.0, dot(tube, d) / lens.w);
     float rimLight = cover * lerp(1, _Optics.w, rim * rim);
-    float pupil = distance(cross_plane(ray, lens.xyz + axis * _Optics.x, axis), lens.xyz + axis * _Optics.x);
+    float3 pupilAt = tube.x * _Pupil0.xyz + tube.y * _Pupil1.xyz + tube.z * _Pupil2.xyz + tube.w * _Pupil3.xyz;
+    float pupil = distance(cross_plane(ray, pupilAt, axis), pupilAt);
     targets o;
     // r the glass; g the light it would let through with the eye on the pupil (its rim's falloff only).
     o.glass = float4(cover, rimLight, 0, 0);
