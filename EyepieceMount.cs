@@ -497,6 +497,9 @@ internal static partial class NightVisionEyepieces
                         continue;
                     }
                     Transform? hinge = t.Find(mount.Hinge), shoe = mount.G24 ? hinge : t.Find(mount.Shoe);
+                    // (The left eye's place, which this mod adds beside it: DovetailShoes.cs.)
+                    if (!mount.G24 && shoe != null && !device.IsChildOf(shoe))
+                        shoe = t.Find(mount.Shoe + "_left");
                     if (hinge == null || shoe == null || !device.IsChildOf(shoe))
                         continue;
                     string? id = hung != null ? MountItemAbove(mount, hung) : MountItemId(mount, equipment);
