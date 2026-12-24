@@ -32,12 +32,47 @@ internal static partial class NightVisionEyepieces
     private static readonly List<Preview> _previews = new();
     private static int _previewSettingsRead;
 
+    // The gear on every head as the game put it there, the mod on or off: what hangs on one is let go as the master switch goes off,
+    // and given to it again as it comes on (the user's word, 2026-12-24: until dev.48 a model dressed meanwhile stayed as the game
+    // has it until it was dressed anew).
+    private static readonly List<(PlayerBody.SlotView View, GameObject Model)> _dressed = new();
+    private static bool _shownOn;
+
+    private static void Dressed(PlayerBody.SlotView view, GameObject? model)
+    {
+        for (int i = _dressed.Count - 1; i >= 0; i--)
+        {
+            if (_dressed[i].Model == null || Il2.Same(_dressed[i].View, view) || Il2.Same(_dressed[i].Model, model))
+                _dressed.RemoveAt(i);
+        }
+        if (model != null)
+            _dressed.Add((view, model));
+    }
+
+    // The master switch just come on.
+    private static void DressAgain()
+    {
+        int again = 0;
+        foreach ((PlayerBody.SlotView view, GameObject model) in _dressed.ToArray())
+        {
+            if (model == null || !Il2.Same(view.Model, model))
+                continue;
+            SlotModelPostfix(view, model);
+            again++;
+        }
+        if (again > 0)
+            Plugin.Log?.LogInfo($"Goggles on models of the player: the mod switched on, {again} pieces of headgear set again, {_previews.Count} of them goggles on a model shown apart.");
+    }
+
     internal static void SlotModelPostfix(PlayerBody.SlotView __instance, GameObject model)
     {
         try
         {
             PlayerBody? body = __instance._playerBody;
-            if (!NewCameraSwitch.Enabled || body == null || model == null || Array.IndexOf(FaceSlots, __instance.EquipmentSlot) < 0)
+            if (body == null || model == null || Array.IndexOf(FaceSlots, __instance.EquipmentSlot) < 0)
+                return;
+            Dressed(__instance, model);
+            if (!NewCameraSwitch.Enabled)
                 return;
             Forget(model);
             Player? wearer = Above<Player>(body.transform);
@@ -69,6 +104,8 @@ internal static partial class NightVisionEyepieces
             GameObject? model = __instance.Model;
             if (model == null)
                 return;
+            if (Array.IndexOf(FaceSlots, __instance.EquipmentSlot) >= 0)
+                Dressed(__instance, null);
             Forget(model);
             if (_mountOf != null && _mountOf.IsChildOf(model.transform))
                 ReleaseMount();
@@ -192,6 +229,12 @@ internal static partial class NightVisionEyepieces
     internal static void UpdateShown()
     {
         bool ready = LoadShaders();
+        if (_shownOn != NewCameraSwitch.Enabled)
+        {
+            _shownOn = NewCameraSwitch.Enabled;
+            if (_shownOn)
+                DressAgain();
+        }
         HeadwearTilt.UpdateShown();
         UpdateShownGlows();
         UpdateItemsShown();
