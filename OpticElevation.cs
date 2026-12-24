@@ -270,10 +270,10 @@ internal static class OpticElevation
     {
         GamePatches.Ran[(int)GamePatches.Id.OpticSync] = true;
         _turned = _turn;
-        if (_turn == 0f)
-            return;
         Transform camera = __instance.transform;
-        camera.rotation *= Quaternion.Euler(_turn, 0f, 0f);
+        if (_turn != 0f)
+            camera.rotation *= Quaternion.Euler(_turn, 0f, 0f);
+        OpticEarly.Set(camera);
     }
 
     // The sight's own axis, which the mark is on: the camera's without the turn.

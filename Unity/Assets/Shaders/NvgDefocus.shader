@@ -204,11 +204,24 @@ Shader "Justachae/NVG/Defocus" {
     + _NearAcc2.SampleLevel(sampler_linear_clamp, uv, 0) + _NearAcc3.SampleLevel(sampler_linear_clamp, uv, 0);
    return n.a > 1 ? n / n.a : n;
   }
+  // A small layer laid up to the frame's size by a cubic B-spline (four bilinear taps): by one bilinear tap its slopes break at
+  // every small pixel, and as the gun moved over them its outlines rippled, eight pixels a step (the user's, 2026-12-24).
+  float4 Smooth(Texture2D layer, float2 uv) {
+   float2 size;
+   layer.GetDimensions(size.x, size.y);
+   float2 at = uv * size - 0.5, f = frac(at), g = 1 - f;
+   at -= f;
+   float2 w0 = g * g * g / 6, w3 = f * f * f / 6, w1 = 2.0 / 3 - 0.5 * f * f * (2 - f), w2 = 1 - w0 - w1 - w3;
+   float2 a = w0 + w1, b = w2 + w3;
+   float2 p = (at + w1 / a - 0.5) / size, q = (at + 1.5 + w3 / b) / size;
+   return (layer.SampleLevel(sampler_linear_clamp, p, 0) * a.x + layer.SampleLevel(sampler_linear_clamp, float2(q.x, p.y), 0) * b.x) * a.y
+    + (layer.SampleLevel(sampler_linear_clamp, float2(p.x, q.y), 0) * a.x + layer.SampleLevel(sampler_linear_clamp, q, 0) * b.x) * b.y;
+  }
   float4 Far(int level, float2 uv) {
-   if (level <= 0) return _Far0.SampleLevel(sampler_linear_clamp, uv, 0);
-   if (level == 1) return _Far1.SampleLevel(sampler_linear_clamp, uv, 0);
-   if (level == 2) return _Far2.SampleLevel(sampler_linear_clamp, uv, 0);
-   return _Far3.SampleLevel(sampler_linear_clamp, uv, 0);
+   if (level <= 0) return Smooth(_Far0, uv);
+   if (level == 1) return Smooth(_Far1, uv);
+   if (level == 2) return Smooth(_Far2, uv);
+   return Smooth(_Far3, uv);
   }
  ENDCG
  SubShader {
@@ -348,9 +361,13 @@ Shader "Justachae/NVG/Defocus" {
     float wa = _LThickW.SampleLevel(sampler_linear_clamp, i.uv, 0).a;
     if (near <= 0 && seamHere <= 0 && cover <= 0 && wa <= 0)
      return f;
-    float4 ck = _LThickB.SampleLevel(sampler_linear_clamp, i.uv, 0);
-    float4 cn = _LThinB.SampleLevel(sampler_linear_clamp, i.uv, 0);
-    float4 cf = _LThinF.SampleLevel(sampler_linear_clamp, i.uv, 0);
+    near = Smooth(_QRad, i.uv).g;
+    seamHere = Smooth(_Seam, i.uv).r;
+    cover = saturate(Smooth(_MaskB, i.uv).r);
+    wa = Smooth(_LThickW, i.uv).a;
+    float4 ck = Smooth(_LThickB, i.uv);
+    float4 cn = Smooth(_LThinB, i.uv);
+    float4 cf = Smooth(_LThinF, i.uv);
     float wsum = ck.a + cn.a + cf.a;
     float3 colour = wsum > 1e-6 ? (ck.rgb + cn.rgb + cf.rgb) / wsum : f.rgb;
     // How solid the near parts show: as with a table behind them. There the table is near too and blurred with them,
@@ -361,9 +378,9 @@ Shader "Justachae/NVG/Defocus" {
     // The share taken from the layers blurred wider still (DefocusShareSigma): over a far scene the share lifts a
     // little of the gun about to most of it, and taken from the narrow blur it lifted a pixel of the gun's stepped
     // outline flipping with the breath into a whole patch pulsing; over the wider blur a pixel is as little as it is.
-    float wcover = saturate(_MaskW.SampleLevel(sampler_linear_clamp, i.uv, 0).r);
+    float wcover = saturate(Smooth(_MaskW, i.uv).r);
     float ak = max(cover, wa / max(wa + 0.08 * (1 - wcover), 1e-6));
-    float a2 = saturate(_MaskF.SampleLevel(sampler_linear_clamp, i.uv, 0).g);
+    float a2 = saturate(Smooth(_MaskF, i.uv).g);
     float af = a2 / max(a2 + 0.3 * (1 - a2), 1e-6);
     float shown = 1 - (1 - ak) * (1 - af);
     // What lies behind: the frame as it is; where the frame has a near thing itself, and a little about it, what is
@@ -429,30 +446,41 @@ Shader "Justachae/NVG/Defocus" {
    #pragma vertex vert_img
    #pragma fragment frag
    #pragma target 3.5
+   // One of a tent's taps along a side, over 2 * side pixels: where it is from the middle, in pixels, and its weight; two pixels'
+   // own weights by one bilinear tap between them.
+   float2 TentTap(int n, float side) {
+    float from = 2 * n - side;   // the pair's first pixel's near corner
+    float a = side - abs(from + 0.5), b = side - abs(from + 1.5);
+    return float2(from + 0.5 + b / (a + b), a + b);
+   }
    float4 frag (v2f_img i) : SV_Target {
     float2 t = _MainTex_TexelSize.xy;
     // A tent over eight by eight of the frame's pixels (twice the quarter-size pixel), not a box of four: as the gun
     // swayed by less than a quarter-size pixel a box's mean stepped, and the blurred gun moved in steps (jitter).
     // A magnified sight's picture left out of the colour: it is no part of what is near, and taken into the colour of
     // a pixel at its rim, its bright parts (an IR laser) were spread over the rim with the gun, a glow about the lens.
-    // The same tent by sixteen bilinear taps (the frame filtered bilinear for it, NightVisionDefocus.cs): each two of
-    // its pixels along a side taken by one tap between them, weighted as the two (3.5 and 2.5 at 0.917 pixels out, 1.5
-    // and 0.5 at 2.75). Until 1.9.19 sixty-four taps, each with the nearness of five depth taps that nothing read:
+    // By bilinear taps (the frame filtered bilinear for it), each two of its pixels along a side taken by one between them,
+    // weighted as the two (TentTap): sixteen. Until 1.9.19 sixty-four taps, each with the nearness of five depth taps that nothing read:
     // 1.3 to 1.8 ms of the 3 the near blur cost (probe of 1.9.15).
     if (!InRegion(i.uv))
      return float4(tex2Dlod(_MainTex, float4(i.uv, 0, 0)).rgb, 0);
-    // (_TapSpread 2 at an eighth of the size: the taps twice as far apart, over its sixteen by sixteen pixels)
-    const float at[4] = { -2.75, -0.9166667, 0.9166667, 2.75 };
-    const float tw[4] = { 2, 6, 6, 2 };
+    // At an eighth of the size the tent is over sixteen by sixteen, and as many more taps: the sixteen set twice as far apart, up
+    // to 3.0.0-dev.42, left half of the pixels out, and a thin bright glint was taken and missed by turns as the gun moved.
+    float side = 4 * _TapSpread;
     float3 sum = 0;
     float kept = 0;
-    for (int y = 0; y < 4; y++)
-     for (int x = 0; x < 4; x++) {
-      float2 uv = i.uv + float2(at[x], at[y]) * t * _TapSpread;
-      float k = (1 - ScopeNear(uv)) * tw[x] * tw[y];
+    [loop] for (int y = 0; y < 8; y++) {
+     if (y >= side) break;
+     float2 oy = TentTap(y, side);
+     [loop] for (int x = 0; x < 8; x++) {
+      if (x >= side) break;
+      float2 ox = TentTap(x, side);
+      float2 uv = i.uv + float2(ox.x, oy.x) * t;
+      float k = (1 - ScopeNear(uv)) * ox.y * oy.y;
       sum += tex2Dlod(_MainTex, float4(uv, 0, 0)).rgb * k;
       kept += k;
      }
+    }
     return float4(kept > 0 ? sum / kept : tex2Dlod(_MainTex, float4(i.uv, 0, 0)).rgb, 0);
    }
    ENDCG

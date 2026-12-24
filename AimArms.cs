@@ -652,12 +652,20 @@ internal static partial class AimArms
 
     internal static void CarryOptic(Camera camera)
     {
-        if (!_hasCarry || _opticFrame == Time.frameCount)
+        if (_opticFrame == Time.frameCount)
             return;
+        OpticEarly.Back(camera.transform);
+        if (!_hasCarry)
+        {
+            _opticFrame = Time.frameCount;
+            OpticEarly.Drawn(camera);
+            return;
+        }
 
         _opticFrame = Time.frameCount;
         // The game placed the sight's camera from the gun as it posed it; the carry moves it with the gun.
         CarryWithGun(camera.transform);
+        OpticEarly.Drawn(camera);
     }
 
     internal static bool GunCarried => _hasCarry;
