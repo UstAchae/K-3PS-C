@@ -265,7 +265,8 @@ internal static partial class NightVisionEyepieces
             return;
         }
         _wornPods = pods;
-        _wornPodsItem = item.Night?.Item?.Id.ToString();
+        // (Walking into the hideout again, a copy of the goggles is worn for a moment, with an id of its own.)
+        _wornPodsItem = item.Night?.Item is { } its ? Original(its.Id.ToString()) : null;
         _lensPod = new int[_lensNodes.Length];
         _lensRest = _lensNodes;
         _lensNodes = new Transform[_lensRest.Length];
