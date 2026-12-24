@@ -24,7 +24,7 @@ internal static class GamePatches
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
         SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady,
-        ImageEffects, NightFilter, NightMask, NightBlur, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Count }
+        ImageEffects, NightFilter, NightMask, NightBlur, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -81,6 +81,9 @@ internal static class GamePatches
         Patch(harmony, Id.AimChanged, typeof(ProceduralWeaponAnimation), "OnAimOrPoseChanged", new[] { typeof(bool) }, true, postfix: Hook(typeof(OpticPicture), nameof(OpticPicture.AimChangedPostfix)));
         Patch(harmony, Id.OpticSync, typeof(OpticCameraUpdaterRs), "SyncTransform", Type.EmptyTypes, false, postfix: Hook(typeof(OpticElevation), nameof(OpticElevation.SyncPostfix)));
         Patch(harmony, Id.AimSteady, typeof(CameraManagerRs), "UpdateAim", Type.EmptyTypes, true, postfix: Hook(typeof(SteadyMark), nameof(SteadyMark.UpdateAimPostfix)));
+        // The rangefinder looked through.
+        Patch(harmony, Id.Finder, typeof(PortableRangeFinderController.PortableRangeFinderIdling), "SetAiming", new[] { typeof(bool) }, false, prefix: Hook(typeof(RangefinderSight), nameof(RangefinderSight.AimPrefix)), postfix: Hook(typeof(RangefinderSight), nameof(RangefinderSight.AimPostfix)));
+        Patch(harmony, Id.FinderPack, typeof(PortableRangeFinderController.PortableRangeFinderDropBackpackOperation), "SetAiming", new[] { typeof(bool) }, false, prefix: Hook(typeof(RangefinderSight), nameof(RangefinderSight.AimPrefix)), postfix: Hook(typeof(RangefinderSight), nameof(RangefinderSight.AimPostfix)));
         // The mark in them, as it is drawn.
         Patch(harmony, Id.Mark, typeof(CrosshairFeatureRenderer), "Render", Type.EmptyTypes, false, prefix: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkPrefix)), finalizer: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkFinalizer)));
         Patch(harmony, Id.ThermalMark, typeof(CrosshairEffect), "SetAdjustableProjectionMatrices", null, false, prefix: Hook(typeof(OpticElevation), nameof(OpticElevation.ThermalMarkPrefix)), finalizer: Hook(typeof(OpticElevation), nameof(OpticElevation.MarkFinalizer)));

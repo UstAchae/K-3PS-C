@@ -236,9 +236,18 @@ internal static class OpticPicture
             OpticInfinity.Release();
             OpticElevation.Release();
             SightReport.NoPicture(_manager);
+            RangefinderSight.ClearReading();
             return;
         }
         AimArms.CarryOptic(_camera);
+        try
+        {
+            RangefinderSight.DrawReading(_camera);
+        }
+        catch (System.Exception e)
+        {
+            Il2.Once($"The rangefinder's reading failed (said once): {e}");
+        }
         OpticSight? sight = _manager?.CurrentOpticSight;
         try
         {
@@ -255,6 +264,7 @@ internal static class OpticPicture
 
     internal static void Release()
     {
+        RangefinderSight.ReleaseReading();
         OpticInfinity.Release();
         OpticElevation.Release();
         GunBounds.Release();
