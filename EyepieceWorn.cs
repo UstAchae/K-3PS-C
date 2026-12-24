@@ -11,7 +11,7 @@ namespace EFTNewCamera;
 // bright their tubes are. The eyepieces show the night vision in the lenses alone; the game's own filter over the frame
 // is left out meanwhile (EyepieceImage.cs), so what is seen past the goggles is the naked eye's.
 // (From NightVisionEyepieces.cs for the SPT 5.0.0 line. Not in yet: the pods swung up one by one,
-// the shade of the sealed eyecups, the near blur, the infrared lights, the thermal and the other mods' pictures.)
+// the shade of the sealed eyecups, the infrared lights, the thermal and the other mods' pictures.)
 internal static partial class NightVisionEyepieces
 {
     internal static bool EyepieceGlow;              // the lenses' light spread over the glass and eyecups (F12)
@@ -213,6 +213,7 @@ internal static partial class NightVisionEyepieces
             Vector3 local = Quaternion.Inverse(at.localRotation) * (floor - tube.Centre);
             _lensFloors[i] = new Vector4(local.x, local.y, local.z, tube.LensRadius > 0f ? tube.LensRadius : kind.LensRadius);
         }
+        MeasureObjective(body);
         BindPlaces();
         Plugin.Log?.LogInfo($"Eyepieces: {kind.Node} found on the head, under {_slot!.name}; {(_rotator != null ? "it flips" : "it does not flip")}; {_parts.Count} parts.");
     }

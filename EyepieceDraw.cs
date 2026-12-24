@@ -377,6 +377,8 @@ internal static partial class NightVisionEyepieces
     {
         if (main || _hiddenFrom is not null && Il2.Same(camera, _hiddenFrom))
         {
+            if (main)
+                NoteDepth();
             _hiddenFrom = null;
             ShowDeviceAgain();
             TwoEyes.ShowGunAgain();

@@ -71,6 +71,7 @@ internal static partial class NightVisionEyepieces
             _meshRead = Of("Justachae/NVG/MeshRead");
             _directMaterial = Of("Justachae/NVG/Direct");
             _lensMapMaterial = Of("Justachae/NVG/LensMask");
+            _defocus = Of("Justachae/NVG/Defocus");
             binocular = Of("Justachae/NVG/Binocular");
         }
         if (binocular == null || _glow == null || _tube == null || _directMaterial == null || _lensMapMaterial == null)
@@ -99,6 +100,7 @@ internal static partial class NightVisionEyepieces
             Drop(ref _glassMaps[side]);
             _lensTargets[side] = null;
         }
+        ReleaseNear();
     }
 
     // The game's image effects of one camera, just put into their command buffer (before the camera renders, its
@@ -189,6 +191,8 @@ internal static partial class NightVisionEyepieces
             _outWidth = size.width;
             _outHeight = size.height;
         }
+        _drawnWidth = camera.pixelWidth;
+        _drawnHeight = camera.pixelHeight;
         PrepareEyes(camera);
         // With an effect of the game's before ours the frame is where they leave it; with none, where they would find it.
         bool enabled = effects.HasEnabledEffects;
@@ -206,12 +210,17 @@ internal static partial class NightVisionEyepieces
     {
         CommandBuffer buffer = effects._commandBuffer;
         buffer.BeginSample("Justachae NVG eyepieces");
-        RenderTargetIdentifier frame = new RenderTargetIdentifier(FrameId), picture = new RenderTargetIdentifier(PictureId), gained = new RenderTargetIdentifier(GainedId);
-        buffer.GetTemporaryRT(FrameId, size, FilterMode.Bilinear);
+        // (The game's depth of field takes a texture of its own, not a temporary one: the frame's copy is then that.)
+        bool own = Active && NearBlur == NearBlurWay.Games;
+        RenderTargetIdentifier frame = own ? Of(Same(DofSourceAt, size, "near blur's frame")) : new RenderTargetIdentifier(FrameId), picture = new RenderTargetIdentifier(PictureId), gained = new RenderTargetIdentifier(GainedId);
+        if (!own)
+            buffer.GetTemporaryRT(FrameId, size, FilterMode.Bilinear);
         buffer.Blit(target, frame);
         Material? filter = Active ? NightMaterial() : null;
+        int pictureId = PictureId;
         if (filter != null)
         {
+            bool blurred = NearBlurred(buffer, frame, size, effects, context, point, out RenderTargetIdentifier seen, out Pic cover);
             filter.EnableKeyword(RenderStackStructure.ImageEffects.NightVisionStructure.NightVision.NightVisionNoiseKeyword);
             buffer.GetTemporaryRT(PictureId, size, FilterMode.Bilinear);
             bool gain = _tube != null && (!Mathf.Approximately(GameLensGain, 1f) || GameLensCompress > 0f);
@@ -220,12 +229,22 @@ internal static partial class NightVisionEyepieces
                 _tube!.SetFloat(TubeGainId, GameLensGain);
                 _tube.SetFloat(TubeCompressId, GameLensCompress);
                 buffer.GetTemporaryRT(GainedId, size, FilterMode.Bilinear);
-                buffer.Blit(frame, gained, _tube, 0);
+                buffer.Blit(seen, gained, _tube, 0);
                 buffer.Blit(gained, picture, filter);
                 buffer.ReleaseTemporaryRT(GainedId);
             }
             else
-                buffer.Blit(frame, picture, filter);
+                buffer.Blit(seen, picture, filter);
+            if (blurred && cover.Width > 0)
+            {
+                RenderTargetIdentifier eased = new RenderTargetIdentifier(EasedId);
+                buffer.GetTemporaryRT(EasedId, size, FilterMode.Bilinear);
+                Draw(picture, size.width, size.height, eased, GrainPass);
+                buffer.ReleaseTemporaryRT(PictureId);
+                picture = eased;
+                pictureId = EasedId;
+                NearDone(buffer, cover);
+            }
             buffer.SetGlobalTexture(NightVisionId, picture);
         }
         else
@@ -241,8 +260,9 @@ internal static partial class NightVisionEyepieces
         if (glow)
             buffer.ReleaseTemporaryRT(LightAId);
         if (filter != null)
-            buffer.ReleaseTemporaryRT(PictureId);
-        buffer.ReleaseTemporaryRT(FrameId);
+            buffer.ReleaseTemporaryRT(pictureId);
+        if (!own)
+            buffer.ReleaseTemporaryRT(FrameId);
         buffer.EndSample("Justachae NVG eyepieces");
     }
 

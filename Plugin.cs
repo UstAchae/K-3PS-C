@@ -16,7 +16,7 @@ public sealed class Plugin : BasePlugin
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
     public const string PluginVersion = "3.0.0";
-    public const string Stage = "3.0.0-dev.15";   // (a BepInEx version has no room for it: said in the log)
+    public const string Stage = "3.0.0-dev.16";   // (a BepInEx version has no room for it: said in the log)
 
     internal new static ManualLogSource? Log;
     internal static Plugin? Instance;
@@ -28,8 +28,9 @@ public sealed class Plugin : BasePlugin
         Instance = this;
         Bind();
         GamePatches.Install();
+        NearBlurCompare.Words = AddComponent<NearBlurWords>();
         AddComponent<Host>();
-        Log.LogInfo($"K-3PS-C {Stage}: the third-person skeleton, the camera, the aim, the recoil, the lasers, the sights (pictures, marks, elevation) and the night-vision eyepieces, a monocular with both eyes; the thermal is not in yet.");
+        Log.LogInfo($"K-3PS-C {Stage}: the third-person skeleton, the camera, the aim, the recoil, the lasers, the sights (pictures, marks, elevation) and the night-vision eyepieces, a monocular with both eyes, the near blur in two ways; the thermal is not in yet.");
     }
 
     // A setting's value given to the code now and at each change.
@@ -82,6 +83,15 @@ public sealed class Plugin : BasePlugin
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "目镜光晕", false,
             new ConfigDescription("夜视开着时，镜片的光往四周晕开，照在镜片玻璃边缘和眼罩内侧的那一圈光。关掉后只剩镜片里的画面。热成像也一样。",
             null, new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.EyepieceGlow = v);
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "近处虚化", false,
+            new ConfigDescription("夜视仪的物镜对焦在远处，近处的手、枪和机瞄是虚的，越近越虚，几米外是清楚的，和真实夜视仪的物镜一样。原版夜视和 Borkel's Realistic NVGs 的画面都会这样，热成像另见「热成像近处虚化」。关掉后目镜里近处也是清楚的。",
+            null, new ConfigurationManagerAttributes { Order = 0 })), v => NearBlurCompare.Set(on: v));
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "近处虚化画法", NearBlurCompare.Ours,
+            new ConfigDescription("近处虚化由谁来画，用来比较。只在上一项打开时有效。", new AcceptableValueList<string>(NearBlurCompare.Ours, NearBlurCompare.Games), new ConfigurationManagerAttributes { Order = 0 })), v => NearBlurCompare.Set(games: v == NearBlurCompare.Games));
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "近处虚化：换画法看", new KeyboardShortcut(KeyCode.F9),
+            new ConfigDescription("夜视仪开着时，每按一次换一种：不虚化、本模组画的、游戏自带景深画的。屏幕左上角会写出现在是哪一种。不改变上面的设置，重开游戏后按设置来。", null, new ConfigurationManagerAttributes { Order = 0 })), v => NearBlurCompare.NextKey = v);
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "近处虚化：计时对比", new KeyboardShortcut(KeyCode.F10),
+            new ConfigDescription("夜视仪开着时按一次，三种画法自动轮流画约一分钟，量出各自每帧多花多少时间，结果写在屏幕左上角和日志里。这期间请站着不动。再按一次中止。", null, new ConfigurationManagerAttributes { Order = 0 })), v => NearBlurCompare.TimeKey = v);
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "双眼近裁剪面（米）", 0.00001f,
             new ConfigDescription("夜视仪翻下时镜片里成像的近裁剪面：离眼睛比这更近的不算。太大时眼睛贴近目镜，那一侧的镜片就不成像；可以调到最小。眼睛画夜视仪外壳时最小按 0.5 毫米算（更近时灯光和阴影不稳，外壳会闪）。和「镜头位置」里主镜头的近裁剪面互不影响。",
             new AcceptableValueRange<float>(0.00001f, 0.02f), new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.EyeNearPlane = v);
@@ -280,6 +290,7 @@ public sealed class Host : MonoBehaviour
             Plugin.Instance?.AdjustAimDistance();
             NewCameraSwitch.LateUpdate();
             DovetailShoes.Update();
+            NearBlurCompare.Update();
         }
         catch (Exception e)
         {

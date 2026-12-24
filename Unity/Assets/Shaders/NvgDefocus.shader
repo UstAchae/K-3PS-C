@@ -30,11 +30,43 @@
 //         passes give back at once. The blurred frame is only ever seen through the eyepieces.
 // Pass 20: each depth texel's nearest eye depth of itself and its four diagonal neighbours, for pass 10.
 // Pass 21: the picture less _Other; pass 22: the two together, no less than none (the heat over a tube, HeatNear).
+// Passes 23, 24: at the end.
 // Pass 0 is left empty, so the others keep their numbers.
 Shader "Justachae/NVG/Defocus" {
  Properties { _MainTex ("frame", 2D) = "black" {} }
  CGINCLUDE
   #include "UnityCG.cginc"
+  // Given by a command buffer (EyepieceDefocus.cs), as globals: what changes from pass to pass would hold only its last
+  // value as a property of the material. Under names of our own, so that no shader of the game's takes them up.
+  #define _Step _JusNear_Step
+  #define _Radius _JusNear_Radius
+  #define _Mode _JusNear_Mode
+  #define _Sigma _JusNear_Sigma
+  #define _Which _JusNear_Which
+  #define _Thresh _JusNear_Thresh
+  #define _BandHat _JusNear_BandHat
+  #define _EncIn _JusNear_EncIn
+  #define _Far0 _JusNear_Far0
+  #define _Far1 _JusNear_Far1
+  #define _Far2 _JusNear_Far2
+  #define _Far3 _JusNear_Far3
+  #define _ScopeLens _JusNear_ScopeLens
+  #define _ScopeSoft _JusNear_ScopeSoft
+  #define _LThickW _JusNear_LThickW
+  #define _MaskW _JusNear_MaskW
+  #define _QColor _JusNear_QColor
+  #define _QRad _JusNear_QRad
+  #define _Closed _JusNear_Closed
+  #define _LThickB _JusNear_LThickB
+  #define _MaskB _JusNear_MaskB
+  #define _Seam _JusNear_Seam
+  #define _Region _JusNear_Region
+  #define _RegionLens _JusNear_RegionLens
+  #define _RegionWide _JusNear_RegionWide
+  #define _NearestZ _JusNear_NearestZ
+  #define _History _JusNear_History
+  // (the source's texel, given with it)
+  #define _MainTex_TexelSize _JusNearTexel
   sampler2D _MainTex;
   float4 _MainTex_TexelSize;
   UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
@@ -645,6 +677,42 @@ Shader "Justachae/NVG/Defocus" {
    float4 frag (v2f_img i) : SV_Target {
     float4 o = tex2D(_Other, i.uv);
     return float4(max(tex2D(_MainTex, i.uv).rgb + o.rgb, 0), o.a);
+   }
+   ENDCG
+  }
+  // Pass 23: the tube's picture, its grain eased where the frame was blurred (_MaskB): the filter's noise, one pixel fine,
+  // made a blurred thing look textured and its edge hard (NvgObjective.shader, pass 7).
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 3.5
+   float4 frag (v2f_img i) : SV_Target {
+    float4 picture = tex2Dlod(_MainTex, float4(i.uv, 0, 0));
+    float blurred = saturate(_MaskB.SampleLevel(sampler_linear_clamp, i.uv, 0).r);
+    if (blurred < 0.01)
+     return picture;
+    float3 soft = 0;
+    for (int y = 0; y < 4; y++)
+     for (int x = 0; x < 4; x++)
+      soft += tex2Dlod(_MainTex, float4(i.uv + (float2(x, y) - 1.5) * _MainTex_TexelSize.xy, 0, 0)).rgb;
+    return float4(lerp(picture.rgb, soft / 16, blurred), picture.a);
+   }
+   ENDCG
+  }
+  // Pass 24: the camera's depth as the tubes' objective would have it, for the game's own near blur: far away wherever no
+  // lens of the eyepieces is (the goggles' housing is not before their own objective), and in a magnified sight's lens
+  // (its picture is at infinity).
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 3.5
+   float4 frag (v2f_img i) : SV_Target {
+    float glass = max(_GlassA.SampleLevel(sampler_linear_clamp, i.uv, 0).r, _GlassB.SampleLevel(sampler_linear_clamp, i.uv, 0).r);
+    if (glass <= 0.02 || InLens(i.uv))
+     return UNITY_NEAR_CLIP_VALUE > 0.5 ? 0 : 1;
+    return SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(i.uv, 0, 0));
    }
    ENDCG
   }

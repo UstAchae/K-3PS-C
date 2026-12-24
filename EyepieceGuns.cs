@@ -511,18 +511,25 @@ internal static partial class NightVisionEyepieces
         buffer.SetRenderTarget(target);
     }
 
-    private static int _depthKind = -1;
+    private static int _depthKind = -1, _drawnWidth, _drawnHeight;   // (the size the camera draws at)
 
-    private static bool DepthIsPicture()
+    private static bool DepthIsPicture() => _depthKind == 1;
+
+    // How the camera keeps its depth, read once it has rendered: before that the name still stands for another camera's
+    // (dev.15 read a 1024x512 one of a shadow's there and took it for this one).
+    private static void NoteDepth()
     {
-        if (_depthKind < 0)
+        if (_depthKind >= 0 || _eyesFrame != Time.frameCount)
+            return;
+        RenderTexture? depth = Shader.GetGlobalTexture("_CameraDepthTexture")?.TryCast<RenderTexture>();
+        if (depth == null || Il2.Same(depth, _kept[GoggleDepthAt]))
+            return;
+        if (depth.width != _drawnWidth || depth.height != _drawnHeight)
         {
-            RenderTexture? depth = Shader.GetGlobalTexture("_CameraDepthTexture")?.TryCast<RenderTexture>();
-            if (depth == null || Il2.Same(depth, _kept[GoggleDepthAt]))
-                return false;
-            _depthKind = depth.format == RenderTextureFormat.RFloat ? 1 : 0;
-            Plugin.Log?.LogInfo($"Two eyes: the camera's depth is kept as {depth.format} {depth.width}x{depth.height}; the upscaler is {(_depthKind == 1 ? "given the goggle eye's" : "left with the camera's own")}.");
+            Il2.Once($"Eyepieces: the depth by its name after the camera is {depth.format} {depth.width}x{depth.height}, the camera draws {_drawnWidth}x{_drawnHeight}: not its own.");
+            return;
         }
-        return _depthKind == 1;
+        _depthKind = depth.format == RenderTextureFormat.RFloat ? 1 : 0;
+        Plugin.Log?.LogInfo($"Eyepieces: the camera's depth is kept as {depth.format} {depth.width}x{depth.height}; with both eyes' views the upscaler is {(_depthKind == 1 ? "given the goggle eye's" : "left with the camera's own")}.");
     }
 }
