@@ -15,6 +15,7 @@ internal static class SightReport
     private const int Most = 12, PictureFrames = 60;
     private static readonly HashSet<IntPtr> Marks = new(), Pictures = new(), Dots = new();
     private static readonly HashSet<(IntPtr, int)> Guns = new();
+    private static readonly HashSet<(IntPtr, bool, bool)> Magnifieds = new();
     private static float _missing;
     private static int _missingSaid;
     private static IntPtr _picture;
@@ -37,6 +38,14 @@ internal static class SightReport
             return;
         CrosshairEffect? effect = marks?._effect?.TryCast<CrosshairEffect>();
         Plugin.Log?.LogInfo($"Red dot {sight.name}: the game {(had ? "drew its mark already" : "had NOT been told to draw its mark, told now")}; its drawing there {effect != null}, on {effect != null && effect.IsEnabled}, for this sight {Il2.Same(effect?._opticSight as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase, sight)}, on camera {marks?._cameraType}.");
+    }
+
+    // At most twice for each sight and what was found: a fault the first look did not show is said too.
+    internal static void Magnified(OpticSight sight, bool same, bool on)
+    {
+        if (Magnifieds.Count >= Most * 2 || !Magnifieds.Add((sight.Pointer, same, on)))
+            return;
+        Plugin.Log?.LogInfo($"Mark of the magnified sight {sight.name}: the game {(same && on ? "draws it" : same ? "had it, but switched OFF, told again" : "had NOT been given it, told now")}.");
     }
 
     // Every sight of the gun in hand as the game has it, said once for each and each time its mode changes.

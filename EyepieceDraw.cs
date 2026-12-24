@@ -14,9 +14,9 @@ namespace EFTNewCamera;
 // frame with: each half has a viewport of its own there, and its projection narrowed to it, which gives the same pixels.)
 internal static partial class NightVisionEyepieces
 {
-    private const int PartSearchFrames = 30, ArrangeFrames = 300, StencilRetryFrames = 60;
+    private const int PartSearchFrames = 30, ArrangeFrames = 300;
     private const float DirectInsetPixels = 6f;   // of the screen: past a pixel of the upscaler's render and its jitter
-    private const int StencilBitsPass = 4, LensClosePass = 23, LensOpenPass = 24, FirstStencilPass = 25, FirstMotionPass = 26;
+    private const int LensClosePass = 23, LensOpenPass = 24, FirstStencilPass = 25, FirstMotionPass = 26;
 
     private static readonly int[] DirectLens = { Shader.PropertyToID("_DirectLens0"), Shader.PropertyToID("_DirectLens1") };
     private static readonly int DirectInset = Shader.PropertyToID("_DirectInset"), DirectSplit = Shader.PropertyToID("_DirectSplit"), DirectOverId = Shader.PropertyToID("_DirectOver");
@@ -74,7 +74,7 @@ internal static partial class NightVisionEyepieces
     private static int _partsFrame;
     private static readonly MaterialPropertyBlock _block = new();
 
-    private static CommandBuffer? _first, _motion, _stencilProbe;
+    private static CommandBuffer? _first, _motion;
     private static Camera? _buffersOn;
     private static int _arrangeAt;
     private static Material? _directMaterial;
@@ -565,81 +565,10 @@ internal static partial class NightVisionEyepieces
         _motionFrame = frame;
     }
 
-    // The stencil the game leaves under the goggles when it draws them itself (its lights and decals go by it), read once
-    // for each pair while they are seen flipped up; until then the value most things on the player have.
-    private static float _stencilRef = 128f;
-    private static IntPtr _stencilOf;
-    private static int _stencilAt = -1000;
-    private static bool _stencilWaiting;
-    private static Camera? _stencilCamera;
-    private static RenderTexture? _stencilSeen;
-
-    private static void ProbeStencil(Camera main)
-    {
-        if (_stencilWaiting)
-        {
-            _stencilWaiting = false;
-            if (_stencilCamera != null)
-                _stencilCamera.RemoveCommandBuffer(CameraEvent.AfterGBuffer, _stencilProbe);
-            ReadStencil();
-            return;
-        }
-        if (_body == null || _slot == null || _slot.Pointer == _stencilOf || Time.frameCount - _stencilAt < StencilRetryFrames || !NewCameraSwitch.AtEyes(main))
-            return;
-        _stencilAt = Time.frameCount;
-        int width = main.pixelWidth, height = main.pixelHeight;
-        if (_stencilSeen == null || _stencilSeen.width != width || _stencilSeen.height != height)
-        {
-            Drop(ref _stencilSeen);
-            _stencilSeen = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear) { name = "Justachae NVG stencil seen", filterMode = FilterMode.Point };
-        }
-        _stencilProbe ??= new CommandBuffer { name = "Justachae NVG stencil of the device" };
-        _stencilProbe.Clear();
-        _stencilProbe.SetRenderTarget(new RenderTargetIdentifier(_stencilSeen), new RenderTargetIdentifier(BuiltinRenderTextureType.CameraTarget));
-        _stencilProbe.ClearRenderTarget(false, true, Color.clear);
-        for (int bit = 0; bit < 8; bit++)
-        {
-            foreach (Part part in _parts)
-            {
-                if (!part.Drawn || part.Skin != null || part.Renderer == null || !part.Object.activeInHierarchy || !part.Renderer.enabled)
-                    continue;
-                for (int s = 0; s < part.Subs; s++)
-                    _stencilProbe.DrawRenderer(part.Renderer, _directMaterial, s, StencilBitsPass + bit);
-            }
-        }
-        _stencilProbe.SetRenderTarget(new RenderTargetIdentifier(BuiltinRenderTextureType.CameraTarget));
-        main.AddCommandBuffer(CameraEvent.AfterGBuffer, _stencilProbe);
-        _stencilCamera = main;
-        _stencilWaiting = true;
-    }
-
-    private static void ReadStencil()
-    {
-        if (_stencilSeen == null || _slot == null)
-            return;
-        RenderTexture? active = RenderTexture.active;
-        Texture2D read = new Texture2D(_stencilSeen.width, _stencilSeen.height, TextureFormat.RGBA32, false, true);
-        RenderTexture.active = _stencilSeen;
-        read.ReadPixels(new Rect(0, 0, _stencilSeen.width, _stencilSeen.height), 0, 0);
-        RenderTexture.active = active;
-        int[] counts = new int[256];
-        Color32[] pixels = read.GetPixels32();   // (copied out whole: one by one across to the game would take long)
-        foreach (Color32 c in pixels)
-            counts[c.r]++;
-        UnityEngine.Object.Destroy(read);
-        int best = 0;
-        for (int v = 1; v < 256; v++)
-        {
-            if (counts[v] > counts[best] || best == 0)
-                best = v;
-        }
-        if (counts[best] < 16)
-            return;
-        _stencilOf = _slot.Pointer;
-        _stencilRef = best;
-        Drop(ref _stencilSeen);
-        Plugin.Log?.LogInfo($"Eyepieces: the game's stencil under {_device.Node} is {best} ({counts[best]} pixels).");
-    }
+    // The stencil the game leaves under the goggles when it draws them itself (its lights and decals go by it). It was read
+    // back from the picture once for each pair up to 3.0.0-dev.23, which held a frame up by 23 to 26 ms; it came to 193 every
+    // time, of the PVS-14 and of the GPNVG-18, in the hideout and in raids: what the game's shader for things worn writes.
+    private const float _stencilRef = 193f;
 
     private static void Drop(ref RenderTexture? texture)
     {

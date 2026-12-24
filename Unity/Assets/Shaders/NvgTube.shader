@@ -515,5 +515,27 @@ Shader "Justachae/NVG/Tube" {
    }
    ENDCG
   }
+  // 13: a screen's own mark over its picture, texel for texel (ScreenMark.cs). A triangle of its own, so that nothing of the
+  // camera it is asked for in is touched.
+  Pass {
+   Cull Off ZWrite Off ZTest Always
+   Blend SrcAlpha OneMinusSrcAlpha, Zero One
+   CGPROGRAM
+   #pragma vertex vert
+   #pragma fragment frag
+   #pragma target 3.5
+   #include "UnityCG.cginc"
+   sampler2D _ScreenMark;
+   struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
+   v2f vert (uint id : SV_VertexID) {
+    v2f o;
+    float2 at = float2((id << 1) & 2, id & 2);
+    o.pos = float4(at * float2(2, -2) + float2(-1, 1), 0.5, 1);
+    o.uv = at;
+    return o;
+   }
+   float4 frag (v2f i) : SV_Target { return tex2D(_ScreenMark, i.uv); }
+   ENDCG
+  }
  }
 }

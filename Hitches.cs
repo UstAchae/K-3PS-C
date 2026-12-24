@@ -6,7 +6,8 @@ namespace EFTNewCamera;
 
 // Each frame that takes far longer than those before it, said in the log with how much of it was this mod's, and whether
 // memory was cleared in it: the game's own (its IL2CPP side) or the plugins' (.NET). From one LateUpdate to the next, and which stretch
-// of the frame was the long one. With the mod switched off too, to compare; the count starts anew with each world.
+// of the frame was the long one. The frames with the mod on and off are counted apart, those with the game in front only and once the
+// first two hundred are over, so that the two can be compared; the count starts anew with each world.
 internal static class Hitches
 {
     internal enum Part { Late, PreCull, Body, Sway, Effects, Count }
@@ -18,9 +19,22 @@ internal static class Hitches
     private static int _settle, _said, _seen, _collected;
     private static TimeSpan _paused;
     private static long _updating, _culling, _rendered;
-    private static float _summedFrom;
-    private static int _frames;
-    private static bool _was;
+    private static bool _was, _wasOn;
+    private const double BigMilliseconds = 100;
+
+    // Of the frames with the mod on, and off.
+    private struct Tally
+    {
+        internal int Frames, Slow, Big;
+        internal double Milliseconds, Ours;
+        internal long Bytes, Collected;
+
+        internal readonly string Said => Frames == 0 ? "none" :
+            $"{Frames} frames in {Milliseconds / 1000:0} s ({Milliseconds / Frames:0.0} ms each), slow {Slow} ({Slow * 60000 / Milliseconds:0.0} a minute), over {BigMilliseconds:0} ms {Big}; this mod {Ours / Frames:0.00} ms a frame, plugins' memory {Bytes / 1024.0 / Frames:0.0} KB a frame, cleared by the game {Collected} times";
+    }
+
+    private static readonly Tally[] Tallies = new Tally[2];
+    private static long _allocated;
 
     internal readonly struct Timed : IDisposable
     {
@@ -62,14 +76,17 @@ internal static class Hitches
         _last = now;
         if (playing && !_was)
         {
-            _said = _seen = _frames = 0;
-            _summedFrom = UnityEngine.Time.unscaledTime;
+            _said = _seen = 0;
+            Array.Clear(Tallies);
         }
-        else if (!playing && _was && _frames > 0)
-            Plugin.Log?.LogInfo($"Slow frames in this world: {_seen} of {_frames} in {UnityEngine.Time.unscaledTime - _summedFrom:0} s.");
+        else if (!playing && _was && Tallies[0].Frames + Tallies[1].Frames > 0)
+            Plugin.Log?.LogInfo($"Frames of this world with the mod on: {Tallies[1].Said}. With it off: {Tallies[0].Said}.");
         _was = playing;
-        if (playing)
-            _frames++;
+        // (Switched: the frames about it belong to neither.)
+        if (on != _wasOn)
+            _settle = 200;
+        _wasOn = on;
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
         int collected = Il2CppSystem.GC.CollectionCount(0);
         TimeSpan paused = GC.GetTotalPauseDuration();
         long all = 0;
@@ -87,6 +104,9 @@ internal static class Hitches
         else if (took > LeastMilliseconds && took > _usual * Times)
         {
             _seen++;
+            Count(on, took, ours, allocated, collected).Slow++;
+            if (took > BigMilliseconds)
+                Tallies[on ? 1 : 0].Big++;
             if (_said < Most)
             {
                 _said++;
@@ -96,12 +116,25 @@ internal static class Hitches
         }
         else
         {
+            Count(on, took, ours, allocated, collected);
             _usual += (took - _usual) * 0.05;
             _ours += (ours - _ours) * 0.05;
         }
         Array.Clear(Spent);
         _collected = collected;
         _paused = paused;
+        _allocated = allocated;
+    }
+
+    private static ref Tally Count(bool on, double took, double ours, long allocated, int collected)
+    {
+        ref Tally tally = ref Tallies[on ? 1 : 0];
+        tally.Frames++;
+        tally.Milliseconds += took;
+        tally.Ours += ours;
+        tally.Bytes += allocated - _allocated;
+        tally.Collected += collected - _collected;
+        return ref tally;
     }
 
     private static string Of(Part part) => Milliseconds(Spent[(int)part]).ToString("0.00");

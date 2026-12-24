@@ -30,6 +30,9 @@ internal static partial class NightVisionEyepieces
 
     private static bool ImageReady => _binocular != null && !_broken && GamePatches.Ran[(int)GamePatches.Id.ImageEffects];
 
+    // For ScreenMark: null until the shaders are read.
+    internal static Material? TubeMaterial => LoadShaders() ? _tube : null;
+
     // The shaders beside the mod's DLL, read without holding the game up.
     private static bool LoadShaders()
     {
@@ -178,8 +181,6 @@ internal static partial class NightVisionEyepieces
             if (_filled)
                 ClearBuffers();
             _filled = false;
-            if (_body != null)
-                ProbeStencil(camera);
             return;
         }
         ClearBuffers();

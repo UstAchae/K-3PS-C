@@ -1,6 +1,7 @@
 using EFT;
 using EFT.Animations;
 using EFT.CameraControl;
+using RenderStackStructure.ImageEffects.CrosshairEffectStructure;
 using RenderStackStructure.ScopeMaskRenderingStructure;
 using UnityEngine;
 
@@ -206,7 +207,10 @@ internal static class OpticPicture
     private static void GiveMark(ScopePrefabCache? scope)
     {
         CameraManagerRs? cameras = CameraManager.Exist ? CameraManager.Instance?.TryCast<CameraManagerRs>() : null;
-        if (cameras == null || scope == null || scope._scopeModeInfos is not { } modes)
+        if (cameras == null)
+            return;
+        GiveMagnified(cameras);
+        if (scope == null || scope._scopeModeInfos is not { } modes)
             return;
         CollimatorSight? sight = null;
         for (int i = 0; i < modes.Length && sight == null; i++)
@@ -224,6 +228,18 @@ internal static class OpticPicture
         SightReport.Given(sight, had, marks);
     }
 
+    // The magnified sight aimed through: the game gives it itself, and looks only then whether the sight is on.
+    private static void GiveMagnified(CameraManagerRs cameras)
+    {
+        if (!_aiming || _manager is not { _isScreenMode: false } manager || manager.CurrentOpticSight is not { } sight || sight == null || !sight.isActiveAndEnabled
+            || cameras._crosshairEffectController is not { } marks)
+            return;
+        bool same = Il2.Same(marks._opticSight as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase, sight), on = marks._effect?.TryCast<CrosshairEffect>() is { IsEnabled: true };
+        if (!same || !on)
+            marks.SetOpticSight(sight.Cast<IOpticSight>());
+        SightReport.Magnified(sight, same, on);
+    }
+
     private static int Listed(ScopeOverlay overlay) => overlay._collimatorSights?.Count ?? 0;
 
     // The gun, the head and the camera are placed for the frame: the sight's camera, which the game put on the gun as it
@@ -233,6 +249,7 @@ internal static class OpticPicture
         Read();
         if (_camera == null || !_camera.isActiveAndEnabled)
         {
+            ScreenMark.Clear();
             OpticInfinity.Release();
             OpticElevation.Release();
             SightReport.NoPicture(_manager);
@@ -258,6 +275,14 @@ internal static class OpticPicture
             Il2.Once($"The elevation failed (said once): {e}");   // (the picture is placed all the same)
         }
         OpticInfinity.Place(sight, _camera, _manager!._isScreenMode, eye);
+        try
+        {
+            ScreenMark.Place(_manager, sight);
+        }
+        catch (System.Exception e)
+        {
+            Il2.Once($"The screen's mark failed (said once): {e}");
+        }
         SightReport.Picture(sight, _camera, _manager);
         GunBounds.After(_camera);
     }
@@ -265,6 +290,7 @@ internal static class OpticPicture
     internal static void Release()
     {
         RangefinderSight.ReleaseReading();
+        ScreenMark.Release();
         OpticInfinity.Release();
         OpticElevation.Release();
         GunBounds.Release();
