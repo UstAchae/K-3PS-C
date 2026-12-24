@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using Il2CppInterop.Runtime;
 using UnityEngine;
 
 namespace EFTNewCamera;
@@ -27,10 +28,10 @@ internal static class Hitches
     {
         internal int Frames, Slow, Big;
         internal double Milliseconds, Ours;
-        internal long Bytes, Collected;
+        internal long Bytes, Collected, Taken, OursTaken;
 
         internal readonly string Said => Frames == 0 ? "none" :
-            $"{Frames} frames in {Milliseconds / 1000:0} s ({Milliseconds / Frames:0.0} ms each), slow {Slow} ({Slow * 60000 / Milliseconds:0.0} a minute), over {BigMilliseconds:0} ms {Big}; this mod {Ours / Frames:0.00} ms a frame, plugins' memory {Bytes / 1024.0 / Frames:0.0} KB a frame, cleared by the game {Collected} times";
+            $"{Frames} frames in {Milliseconds / 1000:0} s ({Milliseconds / Frames:0.0} ms each), slow {Slow} ({Slow * 60000 / Milliseconds:0.0} a minute), over {BigMilliseconds:0} ms {Big}; this mod {Ours / Frames:0.00} ms a frame, plugins' memory {Bytes / 1024.0 / Frames:0.0} KB a frame, the game's memory {Taken / 1024.0 / Frames:0.0} KB a frame, {OursTaken / 1024.0 / Frames:0.0} of it in this mod's work, cleared {Collected} times";
     }
 
     private static readonly Tally[] Tallies = new Tally[2];
@@ -39,16 +40,26 @@ internal static class Hitches
     internal readonly struct Timed : IDisposable
     {
         private readonly Part _part;
-        private readonly long _from;
+        private readonly long _from, _used;
 
         internal Timed(Part part)
         {
             _part = part;
+            _used = Used();
             _from = Stopwatch.GetTimestamp();
         }
 
-        public void Dispose() => Spent[(int)_part] += Stopwatch.GetTimestamp() - _from;
+        public void Dispose()
+        {
+            Spent[(int)_part] += Stopwatch.GetTimestamp() - _from;
+            _taken += Math.Max(0L, Used() - _used);
+        }
     }
+
+    // The game's own memory in use (its IL2CPP side), which it stops to clear every so often. It grows by whole blocks, so what one
+    // frame takes says little; summed over thousands, this mod's share of all that is taken can be told.
+    private static long Used() => IL2CPP.il2cpp_gc_get_used_size();
+    private static long _used, _taken;
 
     internal static Timed Time(Part part) => new(part);
 
@@ -87,6 +98,7 @@ internal static class Hitches
             _settle = 200;
         _wasOn = on;
         long allocated = GC.GetAllocatedBytesForCurrentThread();
+        long used = Used();
         int collected = Il2CppSystem.GC.CollectionCount(0);
         TimeSpan paused = GC.GetTotalPauseDuration();
         long all = 0;
@@ -104,7 +116,7 @@ internal static class Hitches
         else if (took > LeastMilliseconds && took > _usual * Times)
         {
             _seen++;
-            Count(on, took, ours, allocated, collected).Slow++;
+            Count(on, took, ours, allocated, collected, used).Slow++;
             if (took > BigMilliseconds)
                 Tallies[on ? 1 : 0].Big++;
             if (_said < Most)
@@ -116,7 +128,7 @@ internal static class Hitches
         }
         else
         {
-            Count(on, took, ours, allocated, collected);
+            Count(on, took, ours, allocated, collected, used);
             _usual += (took - _usual) * 0.05;
             _ours += (ours - _ours) * 0.05;
         }
@@ -124,9 +136,11 @@ internal static class Hitches
         _collected = collected;
         _paused = paused;
         _allocated = allocated;
+        _used = used;
+        _taken = 0;
     }
 
-    private static ref Tally Count(bool on, double took, double ours, long allocated, int collected)
+    private static ref Tally Count(bool on, double took, double ours, long allocated, int collected, long used)
     {
         ref Tally tally = ref Tallies[on ? 1 : 0];
         tally.Frames++;
@@ -134,6 +148,8 @@ internal static class Hitches
         tally.Ours += ours;
         tally.Bytes += allocated - _allocated;
         tally.Collected += collected - _collected;
+        tally.Taken += Math.Max(0L, used - _used);
+        tally.OursTaken += _taken;
         return ref tally;
     }
 
