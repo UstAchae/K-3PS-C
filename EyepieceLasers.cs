@@ -14,6 +14,13 @@ namespace EFTNewCamera;
 // So the frame is drawn with _NightVisionOn at 0 throughout: a visible laser is in it at its own light, which the tube
 // amplifies as all the rest, an infrared one is not in it at all, nor seen by the bare eye. The infrared ones are drawn into
 // a picture of their own, against the frame's depth, and added to the light the tubes are given.
+//
+// How bright: in the game's own night vision a visible beam is the thicker (80 times its light), an infrared one (once its
+// own) the thinner; the user looked, 2026-12-24. Here a visible one is at its own light, so an infrared one at half of that.
+//
+// A magnified sight's own camera had the game's night-vision switch on still, set by its own copy of the filter: every laser
+// in the sight's picture at its night-vision light, before that picture's bloom, a ball that swelled and shrank with each
+// frame's sampling. It is off there too, and the infrared ones laid into that picture after its effects (EyepieceSight.cs).
 internal static partial class NightVisionEyepieces
 {
     private const int BeamsAddPass = 12;    // NvgTube.shader
@@ -66,42 +73,24 @@ internal static partial class NightVisionEyepieces
     private static bool WithBeams(CommandBuffer buffer, ref RenderTargetIdentifier light, RenderTextureDescriptor size, Camera camera)
     {
         ClearBeams();
-        if (_tube == null || _lasersFrame != Time.frameCount)
+        if (_tube == null || _lasersFrame != Time.frameCount || !InfraredLit())
             return false;
         int width = camera.pixelWidth, height = camera.pixelHeight;
         Matrix4x4 view = camera.worldToCameraMatrix, steady = camera.nonJitteredProjectionMatrix;
-        foreach (LaserBeam laser in _lasersNow)
+        BeginBeams(camera, width, height);
+        DrawInfrared(_beams!, view, steady, width, height, VisibleBeam * InfraredShare, VisiblePoint * InfraredShare);
+        // What a magnified sight's lens covers is not seen past it: its own picture has the laser where that one shows it.
+        if (OpticPicture.LensNow is { } lens && lens != null && lens.enabled && lens.gameObject.activeInHierarchy)
         {
-            if (laser == null || !laser.isActiveAndEnabled || laser._beamInfo is not { } info)
-                continue;
-            Material? beam = info.BeamMaterial, point = info.PointMaterial;
-            Material? any = beam != null ? beam : point;
-            if (any == null)
-                continue;
-            bool infrared = any.HasProperty(LaserFactorId) && any.GetFloat(LaserFactorId) <= 0f;
-            NoteLaser(laser, any, infrared);
-            if (!infrared)
-                continue;
-            if (!_beamsFilled)
-                BeginBeams(camera, width, height);
-            Mesh? spot = laser._laserBeamEffect?.PointMesh;
-            float own = info.Intensity;
-            info.Intensity = own / BeamOffsets.Length;     // (copied into the buffer as each draw is recorded)
-            foreach (Vector2 offset in BeamOffsets)
-            {
-                Matrix4x4 projection = steady;
-                projection.m02 += 2f * offset.x / width;
-                projection.m12 += 2f * offset.y / height;
-                _beams!.SetViewProjectionMatrices(view, projection);
-                if (beam != null && info.BeamMesh != null)
-                    _beams.DrawMesh(info.BeamMesh, info.BeamTransform, beam, 0, 0, info.BeamBlock);
-                if (point != null && info.DrawPoint && spot != null)
-                    _beams.DrawMesh(spot, info.PointTransform, point, 0, 0, info.PointBlock);
-            }
-            info.Intensity = own;
+            Matrix4x4 jittered = camera.projectionMatrix;
+            float near = camera.nearClipPlane, far = camera.farClipPlane;
+            _beams!.SetRenderTarget(new RenderTargetIdentifier(_beamsPicture));
+            _beams.SetGlobalFloat(SightLightId, 0f);
+            _beams.SetGlobalVector(SightFrameId, new Vector4(1f / width, 1f / height, -0.5f * (jittered.m02 - steady.m02), -0.5f * (jittered.m12 - steady.m12)));
+            _beams.SetGlobalVector(SightMetresId, new Vector4((far / near - 1f) / far, 1f / far, 0f, 0f));
+            _beams.SetViewProjectionMatrices(view, steady);
+            _beams.DrawRenderer(lens, _tube, 0, SightLightPass);
         }
-        if (!_beamsFilled)
-            return false;
         _beams!.SetGlobalFloat(NightVisionOnId, 0f);
         _beams.SetViewProjectionMatrices(view, camera.projectionMatrix);
         _beams.SetRenderTarget(new RenderTargetIdentifier(BuiltinRenderTextureType.CameraTarget));
@@ -133,6 +122,76 @@ internal static partial class NightVisionEyepieces
         _beams.ClearRenderTarget(false, true, Color.clear);
         _beams.SetGlobalFloat(NightVisionOnId, 1f);
         _beamsFilled = true;
+    }
+
+    // The light of the game's visible red laser, its beam's and its point's (the mean of the colours; its materials, laser.bundle).
+    private const float VisibleBeam = 0.165f, VisiblePoint = 2.6f, InfraredShare = 0.5f;
+    private static readonly int LaserIkFactorId = Shader.PropertyToID("_IkFactor"), LaserColorId = Shader.PropertyToID("_Color");
+
+    private static bool Infrared(LaserBeam laser, out BeamInfo info, out Material? beam, out Material? point)
+    {
+        info = null!;
+        beam = point = null;
+        if (laser == null || !laser.isActiveAndEnabled || laser._beamInfo is not { } found)
+            return false;
+        info = found;
+        beam = found.BeamMaterial;
+        point = found.PointMaterial;
+        Material? any = beam != null ? beam : point;
+        if (any == null)
+            return false;
+        bool infrared = any.HasProperty(LaserFactorId) && any.GetFloat(LaserFactorId) <= 0f;
+        NoteLaser(laser, any, infrared);
+        return infrared;
+    }
+
+    private static bool InfraredLit()
+    {
+        foreach (LaserBeam laser in _lasersNow)
+            if (Infrared(laser, out _, out _, out _))
+                return true;
+        return false;
+    }
+
+    // What of a material's own night-vision light gives `light` (never more than it has).
+    private static float ShareFor(Material material, float light)
+    {
+        Color c = material.GetColor(LaserColorId);
+        float own = material.GetFloat(LaserIkFactorId) * (c.r + c.g + c.b) / 3f;
+        return own > light ? light / own : 1f;
+    }
+
+    // The infrared lasers, each beam and point no brighter than given, into the picture `buffer` has set.
+    private static void DrawInfrared(CommandBuffer buffer, Matrix4x4 view, Matrix4x4 steady, int width, int height, float beamLight, float pointLight)
+    {
+        foreach (LaserBeam laser in _lasersNow)
+        {
+            if (!Infrared(laser, out BeamInfo info, out Material? beam, out Material? point))
+                continue;
+            Mesh? spot = laser._laserBeamEffect?.PointMesh, line = info.BeamMesh;
+            bool drawBeam = beam != null && line != null, drawPoint = point != null && info.DrawPoint && spot != null;
+            // (The intensity is copied into the buffer as each draw is recorded.)
+            float own = info.Intensity, each = own / BeamOffsets.Length;
+            float ofBeam = drawBeam ? each * ShareFor(beam!, beamLight) : 0f, ofPoint = drawPoint ? each * ShareFor(point!, pointLight) : 0f;
+            foreach (Vector2 offset in BeamOffsets)
+            {
+                Matrix4x4 projection = steady;
+                projection.m02 += 2f * offset.x / width;
+                projection.m12 += 2f * offset.y / height;
+                buffer.SetViewProjectionMatrices(view, projection);
+                if (drawBeam)
+                {
+                    info.Intensity = ofBeam;
+                    buffer.DrawMesh(line, info.BeamTransform, beam, 0, 0, info.BeamBlock);
+                }
+                if (drawPoint)
+                {
+                    info.Intensity = ofPoint;
+                    buffer.DrawMesh(spot, info.PointTransform, point, 0, 0, info.PointBlock);
+                }
+            }
+            info.Intensity = own;
+        }
     }
 
     // Said once of each kind of laser: how it is drawn.

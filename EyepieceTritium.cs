@@ -18,14 +18,15 @@ namespace EFTNewCamera;
 // about or is in others' hands: whether the frame shows the vial.
 // (From NightVisionTritium.cs for the SPT 5.0.0 line, where the vials were found in the models and read back from the GPU, and
 // the way traced through the gun's triangles. That reading back does not work in this build of the game, and the game has four
-// pairs of such sights: their vials are listed, measured from its own files, 2026-12-24. Not in yet: the discs in a magnified
-// sight's own picture.)
+// pairs of such sights: their vials are listed, measured from its own files, 2026-12-24. In a magnified sight's own picture:
+// EyepieceSight.cs.)
 internal static partial class NightVisionEyepieces
 {
     internal static float TritiumBrightness = 0.6f;
     private const float VialGlow = 0.25f;            // a vial's disc, in the frame's light
     private const int MaxVials = 16, VialTile = 64;  // the shader's (NvgTube.shader, pass 15)
-    private const float VialRange = 15f;             // m, from the lens
+    private const float VialRange = 15f, VialRangeSight = 50f;   // m, from the lens; through a magnified sight
+    private const int VialSearchesEachFrame = 3;
     private const float VialMinRadius = 1.5f;        // the least disc drawn (frame pixels)
     private const float VialOwnPost = 0.012f;        // its own post or notch round it stands in no one's way (m)
     private const int VialPass = 15, LootEachFrame = 20;
@@ -68,7 +69,7 @@ internal static partial class NightVisionEyepieces
     private static IntPtr _heldPartsOf;
     private static float _heldPartsAt;
     private static (Renderer Renderer, int Subs)[] _heldParts = Array.Empty<(Renderer, int)>();
-    private static int _lootAt;
+    private static int _lootAt, _vialSearches;
     private static readonly List<VialSeen> _vialsSeen = new();
     private static readonly Comparison<VialSeen> ByDistance = (a, b) => a.Distance.CompareTo(b.Distance);
     private static readonly Il2CppStructArray<Vector4> _vialShape = new(MaxVials), _vialTint = new(MaxVials);
@@ -89,9 +90,9 @@ internal static partial class NightVisionEyepieces
         Matrix4x4 steady = camera.nonJitteredProjectionMatrix;
         float pixelsPerRadian = 0.5f * size.height * steady.m11;
         if (_heldVials != null)
-            SeeVials(_heldVials, true, lens, from, right, up, ahead, steady, pixelsPerRadian, size);
+            SeeVials(_vialsSeen, _heldVials, true, VialRange, DefocusAperture, lens, from, right, up, ahead, steady, pixelsPerRadian, size);
         foreach (VialHolder holder in _holdersNear)
-            SeeVials(holder, false, lens, from, right, up, ahead, steady, pixelsPerRadian, size);
+            SeeVials(_vialsSeen, holder, false, VialRange, DefocusAperture, lens, from, right, up, ahead, steady, pixelsPerRadian, size);
         return _vialsSeen.Count > 0;
     }
 
@@ -137,7 +138,7 @@ internal static partial class NightVisionEyepieces
         Plugin.Log?.LogInfo($"Eyepieces: {count} tritium vial(s) before the lens, the nearest {_vialsSeen[0].Distance * 1000f:0} mm off, a disc of {_vialsSeen[0].Shape.z:0} pixels' radius; {drawn} part(s) drawn for what stands in their way.");
     }
 
-    private static void SeeVials(VialHolder holder, bool inHand, Vector3 lens, Vector3 from, Vector3 right, Vector3 up, Vector3 ahead, Matrix4x4 steady, float pixelsPerRadian, RenderTextureDescriptor size)
+    private static void SeeVials(List<VialSeen> into, VialHolder holder, bool inHand, float range, float aperture, Vector3 lens, Vector3 from, Vector3 right, Vector3 up, Vector3 ahead, Matrix4x4 steady, float pixelsPerRadian, RenderTextureDescriptor size)
     {
         foreach ((Transform sight, Vector3[] places, Color tint) in holder.Sights)
         {
@@ -149,12 +150,12 @@ internal static partial class NightVisionEyepieces
             {
                 Vector3 at = toWorld.MultiplyPoint3x4(place), toLens = lens - at, seen = at - from;
                 float distance = toLens.magnitude, depth = Vector3.Dot(seen, ahead);
-                if (distance < 0.02f || distance > VialRange || depth < 0.01f || Vector3.Dot(-toLens, ahead) < VialOwnPost * 2f)
+                if (distance < 0.02f || distance > range || depth < 0.01f || Vector3.Dot(-toLens, ahead) < VialOwnPost * 2f)
                     continue;
                 // It glows out of its open end, toward whoever looks along the sight.
                 float facing = Mathf.Clamp01(Vector3.Dot(opens, toLens / distance) * 3f);
                 float x = 0.5f + 0.5f * steady.m00 * Vector3.Dot(seen, right) / depth, y = 0.5f + 0.5f * steady.m11 * Vector3.Dot(seen, up) / depth;
-                float radius = DefocusAperture * 0.5f / distance * pixelsPerRadian, glow = VialGlow * TritiumBrightness * facing;
+                float radius = aperture * 0.5f / distance * pixelsPerRadian, glow = VialGlow * TritiumBrightness * facing;
                 if (facing <= 0f || x < -3f * radius / size.width || x > 1f + 3f * radius / size.width || y < -3f * radius / size.height || y > 1f + 3f * radius / size.height)
                     continue;
                 // (A disc smaller than the least drawn keeps its light, not its brightness.)
@@ -163,7 +164,7 @@ internal static partial class NightVisionEyepieces
                     glow *= radius * radius / (VialMinRadius * VialMinRadius);
                     radius = VialMinRadius;
                 }
-                _vialsSeen.Add(new VialSeen { Distance = distance, At = at, InHand = inHand, Shape = new Vector4(x, y, radius, glow), Tint = new Vector4(tint.r, tint.g, tint.b, inHand ? 0f : depth) });
+                into.Add(new VialSeen { Distance = distance, At = at, InHand = inHand, Shape = new Vector4(x, y, radius, glow), Tint = new Vector4(tint.r, tint.g, tint.b, inHand ? 0f : depth) });
             }
         }
     }
@@ -225,14 +226,21 @@ internal static partial class NightVisionEyepieces
         }
         if (world == null)
             return;
+        float range = OpticPicture.LensNow != null ? VialRangeSight : VialRange, reach = range * range;
+        _vialSearches = VialSearchesEachFrame;
         var loot = world.LootItems;
         int count = loot != null ? loot.Count : 0;
         for (int i = 0; i < Mathf.Min(LootEachFrame, count); i++)
         {
             _lootAt = (_lootAt + 1) % count;
             LootItem? item = loot!.GetByIndex(_lootAt);
-            if (item != null && (item.transform.position - lens).sqrMagnitude < VialRange * VialRange)
+            if (item != null && (item.transform.position - lens).sqrMagnitude < reach)
+            {
+                // (A few looked through each frame at most; the list comes round again.)
+                if (!_holders.ContainsKey(item.transform.Pointer) && _vialSearches-- <= 0)
+                    break;
                 Holder(item.transform, now, float.PositiveInfinity).Near = now;
+            }
         }
         if (Time.frameCount % 30 != 0)
             return;
@@ -241,7 +249,7 @@ internal static partial class NightVisionEyepieces
             for (int i = 0; i < players.Count; i++)
             {
                 Player other = players[i];
-                if (other == null || Il2.Same(other, player) || (other.Position - lens).sqrMagnitude >= VialRange * VialRange)
+                if (other == null || Il2.Same(other, player) || (other.Position - lens).sqrMagnitude >= reach)
                     continue;
                 Transform? held = other.ProceduralWeaponAnimation?.HandsContainer?.Weapon;
                 if (held != null)

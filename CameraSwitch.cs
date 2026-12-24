@@ -263,8 +263,15 @@ internal static class NewCameraSwitch
         try
         {
             // The lasers held back for the gun to be placed: run now, whether or not it was.
-            if (camera != null && Il2.Same(camera, GameCamera))
+            // Before a magnified sight's camera too, which comes first and draws them in its picture: up to 3.0.0-dev.36 it had
+            // them where they were the frame before, and they shook in it as one moved.
+            if (camera != null && (Il2.Same(camera, GameCamera) || OpticPicture.IsCamera(camera)))
+            {
+                int before = LaserReplay.Runs;
                 LaserReplay.Run();
+                if (LaserReplay.Runs > before && !Il2.Same(camera, GameCamera))
+                    Il2.Once("Lasers: placed before the magnified sight's camera, which draws first.");
+            }
         }
         catch (Exception e)
         {

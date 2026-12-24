@@ -106,6 +106,7 @@ internal static partial class NightVisionEyepieces
             _lensTargets[side] = null;
         }
         ReleaseBeams();
+        ReleaseSightPicture();
         ReleaseNear();
     }
 

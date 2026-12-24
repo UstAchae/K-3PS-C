@@ -283,6 +283,7 @@ internal static partial class NightVisionEyepieces
         if (!main)
         {
             HideFromSight(camera);
+            OnSightPreCull(camera);
             return;
         }
         if (_placedFrame == Time.frameCount)
