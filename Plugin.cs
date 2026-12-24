@@ -16,7 +16,7 @@ public sealed class Plugin : BasePlugin
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
     public const string PluginVersion = "3.0.0";
-    public const string Stage = "3.0.0-dev.28";   // (a BepInEx version has no room for it: said in the log)
+    public const string Stage = "3.0.0-dev.29";   // (a BepInEx version has no room for it: said in the log)
 
     internal new static ManualLogSource? Log;
     internal static Plugin? Instance;
@@ -29,7 +29,7 @@ public sealed class Plugin : BasePlugin
         Bind();
         GamePatches.Install();
         AddComponent<Host>();
-        Log.LogInfo($"K-3PS-C {Stage}: the third-person skeleton, the camera, the aim, the recoil, the lasers, the sights (pictures, marks, elevation) and the night-vision eyepieces, a monocular with both eyes, the near blur; the thermal is not in yet.");
+        Log.LogInfo($"K-3PS-C {Stage}: the third-person skeleton, the camera, the aim, the recoil, the lasers, the sights (pictures, marks, elevation) and the night-vision eyepieces, a monocular with both eyes, the near blur, the helmet's tilt and the T-7's thermal picture.");
     }
 
     // A setting's value given to the code now and at each change.
@@ -77,6 +77,12 @@ public sealed class Plugin : BasePlugin
             new ConfigDescription("按住时把夜视仪沿支架往前推（离眼睛远；G24 一格一格地走）。只在夜视仪开着、并且处于腰射（没有瞄准）时有效。", null, new ConfigurationManagerAttributes { Order = -7 })), v => NightVisionEyepieces.SlideForward = v);
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "挂架往后", new KeyboardShortcut(KeyCode.Minus, KeyCode.LeftControl),
             new ConfigDescription("按住时把夜视仪沿支架往后拉（离眼睛近）。只在夜视仪开着、并且处于腰射（没有瞄准）时有效。", null, new ConfigurationManagerAttributes { Order = -8 })), v => NightVisionEyepieces.SlideBack = v);
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "头部装备仰起", new KeyboardShortcut(KeyCode.Equals),
+            new ConfigDescription("按住时把头盔前沿往上抬（只转头盔和挂在上面的夜视仪，头和镜头不动）。每顶头盔各自记住自己的角度，像夜视仪支架一样。只在腰射（没有瞄准）时有效，瞄准时同样的键调瞄准距离。",
+            null, new ConfigurationManagerAttributes { Order = -10 })), v => HeadwearTilt.Up = v);
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "头部装备俯下", new KeyboardShortcut(KeyCode.Minus),
+            new ConfigDescription("按住时把头盔前沿往回放（最低回到原位）。",
+            null, new ConfigurationManagerAttributes { Order = -11 })), v => HeadwearTilt.Down = v);
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "单筒：切换主视眼", new KeyboardShortcut(KeyCode.Slash),
             new ConfigDescription("戴单筒夜视仪（PVS-14，或 ENVG-B 翻上一个目镜）、用没戴夜视仪的那只眼瞄准时，按这个键在两种画面之间切换。夜视眼为主：镜头移到戴夜视仪的那只眼，夜视眼看到的枪和夜视仪是实心的，裸眼看到的枪和夜视仪以一半的透明度叠上去。裸眼为主：镜头像平时瞄准一样移到瞄准眼，只显示裸眼看到的画面，夜视眼的东西（目镜里的夜视画面、它看到的枪和夜视仪）一概不叠上来，是纯裸眼瞄准。只在这样瞄准时有效，选择会一直保留到下次切换。", null, new ConfigurationManagerAttributes { Order = 0 })), v => TwoEyes.LeadKey = v);
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "目镜光晕", false,
@@ -85,6 +91,29 @@ public sealed class Plugin : BasePlugin
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "近处虚化", false,
             new ConfigDescription("夜视仪的物镜对焦在远处，近处的手、枪和机瞄是虚的，越近越虚，几米外是清楚的，和真实夜视仪的物镜一样。原版夜视和 Borkel's Realistic NVGs 的画面都会这样，热成像另见「热成像近处虚化」。关掉后目镜里近处也是清楚的。",
             null, new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.NearBlurOn = v);
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "热成像近处虚化", false,
+            new ConfigDescription("和「近处虚化」一样的效果，用在热成像上：T-7，以及 ENVG-B、F-PANO、ECOTI 的热融合。热融合时只虚化热像这一层，不会和夜视画面自己的虚化叠加。关掉后热像里近处也是清楚的。",
+            null, new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.ThermalNearOn = v);
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 细节增强", true,
+            new ConfigDescription("T-7 目镜里把细小的温差放大，草、树皮、衣服的纹理更清楚。关掉后画面更平滑，细节少一些。",
+            null, new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.ThermalDetail = v);
+        ConfigEntry<string> polarity = SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 画面", "白热",
+            new ConfigDescription("T-7 目镜里的画面：白热是越热越亮，黑热是越热越暗。也可以用下面的快捷键切换。",
+            new AcceptableValueList<string>("白热", "黑热"), new ConfigurationManagerAttributes { Order = 0 }));
+        Follow(polarity, v => NightVisionEyepieces.ThermalBlackHot = v == "黑热");
+        NightVisionEyepieces.ThermalPolarityTurned = () => polarity.Value = polarity.Value == "黑热" ? "白热" : "黑热";
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 下一个模式", new KeyboardShortcut(KeyCode.RightArrow),
+            new ConfigDescription("T-7 翻下并打开时，按一下在白热和黑热之间切换。",
+            null, new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.ThermalNextKey = v);
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 上一个模式", new KeyboardShortcut(KeyCode.LeftArrow),
+            new ConfigDescription("同上。只有白热和黑热两种画面，所以两个键效果一样。",
+            null, new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.ThermalPreviousKey = v);
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 放大", new KeyboardShortcut(KeyCode.UpArrow),
+            new ConfigDescription("T-7 翻下并打开时，按一下画面放大到 2 倍（数码放大：只把中间拉大，不会更清楚）。右上角显示当前倍率。",
+            null, new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.ThermalZoomInKey = v);
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "T-7 缩小", new KeyboardShortcut(KeyCode.DownArrow),
+            new ConfigDescription("按一下回到 1 倍。",
+            null, new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.ThermalZoomOutKey = v);
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "氚光亮度", 0.6f, new ConfigDescription("透过夜视仪看氚光机瞄（以及游戏里做了氚光的其他瞄具）：每个氚光点被物镜散成一个亮度均匀、边缘清楚的圆盘，离眼睛越近圆盘越大、越暗。这一项调这些圆盘有多亮，0 是不画。", new AcceptableValueRange<float>(0f, 4f), new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.TritiumBrightness = v);
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "双眼近裁剪面（米）", 0.00001f,
             new ConfigDescription("夜视仪翻下时镜片里成像的近裁剪面：离眼睛比这更近的不算。太大时眼睛贴近目镜，那一侧的镜片就不成像；可以调到最小。眼睛画夜视仪外壳时最小按 0.5 毫米算（更近时灯光和阴影不稳，外壳会闪）。和「镜头位置」里主镜头的近裁剪面互不影响。",

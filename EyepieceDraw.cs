@@ -84,7 +84,7 @@ internal static partial class NightVisionEyepieces
 
     private static void BindPlaces()
     {
-        Transform root = _worn != null ? _worn.transform : _body!;
+        Transform root = _worn != null ? _worn.transform : _wornHeat != null ? _wornHeat.transform : _body!;
         for (Transform? t = root.parent; t != null && t.parent != null; t = t.parent)
         {
             if (t.name.StartsWith("mod_nvg", StringComparison.Ordinal))
@@ -286,7 +286,11 @@ internal static partial class NightVisionEyepieces
             return;
         }
         if (_placedFrame == Time.frameCount)
+        {
+            if (NarrowNow)
+                KeepNarrow(camera);   // (the camera has just been put at its pose again)
             return;   // (called once by Unity's own event and once by the game's render stack)
+        }
         _placedFrame = Time.frameCount;
         AdjustMount();
         _direct = LensesOn(camera) && PlaceGoggles(camera);
@@ -294,6 +298,7 @@ internal static partial class NightVisionEyepieces
             HideDevice();
         TwoEyes.OnCameraPreCull(camera, _direct);
         KeepAmbient(FilterOff);
+        Narrow(camera);
     }
 
     // What is seen past the goggles is lit as for the naked eye: the level's own light, not the one the game puts in its

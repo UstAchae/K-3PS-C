@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using BepInEx.Configuration;
+using BepInEx.Unity.IL2CPP.Configuration;
 using EFT;
 using EFT.InventoryLogic;
 using UnityEngine;
@@ -12,6 +12,7 @@ namespace EFTNewCamera;
 // axis, as the bones are posed each frame (after the head model's lift); what hangs from it (the night vision) goes
 // with it. Set by hotkeys held (F12), kept for each helmet (the worn item, as each mount keeps its own: NightVisionMount)
 // in its own file; a helmet never set sits as the game has it.
+// (On the SPT 5.0.0 line.)
 internal static class HeadwearTilt
 {
     private const float Speed = 2.5f;         // degrees per second while a key is held
@@ -51,7 +52,7 @@ internal static class HeadwearTilt
             }
             catch (IOException e)
             {
-                NewCameraPlugin.Log?.LogWarning("Helmet tilts not read: " + e.Message);
+                Plugin.Log?.LogWarning("Helmet tilts not read: " + e.Message);
             }
         }
         return id != null && _saved.TryGetValue(id, out float degrees) ? degrees : 0f;
@@ -79,7 +80,7 @@ internal static class HeadwearTilt
                 }
                 catch (IOException e)
                 {
-                    NewCameraPlugin.Log?.LogWarning("Helmet tilts not saved: " + e.Message);
+                    Plugin.Log?.LogWarning("Helmet tilts not saved: " + e.Message);
                 }
             }
         });
@@ -89,7 +90,7 @@ internal static class HeadwearTilt
     {
         Transform? model = player.PlayerBody != null && player.PlayerBody.SlotViews.TryGetByKey(EquipmentSlot.Headwear, out PlayerBody.SlotView? view)
             && view?.Model != null ? view.Model.transform : null;
-        if (model != _model)
+        if (model == null ? _model is not null : !Il2.Same(model, _model))
         {
             Release();
             if (model != null)
@@ -126,7 +127,6 @@ internal static class HeadwearTilt
         {
             Degrees = Mathf.Clamp(Degrees + direction * Speed * Time.deltaTime, 0f, Range);
             _turned = true;
-            NightVisionEyepieces.TouchMount();
         }
         else if (_turned)
         {
@@ -177,7 +177,7 @@ internal static class HeadwearTilt
     {
         for (int i = _shown.Count - 1; i >= 0; i--)
         {
-            if (_shown[i].Model != model)
+            if (!Il2.Same(_shown[i].Model, model))
                 continue;
             if (model != null)
                 model.SetLocalPositionAndRotation(_shown[i].RestPosition, _shown[i].RestRotation);

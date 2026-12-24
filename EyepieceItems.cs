@@ -100,9 +100,8 @@ internal static partial class NightVisionEyepieces
                 return;
             if (_itemsShown.Exists(s => Il2.Same(s.Model, model)))
                 return;
-            if (DeviceOn(model, out Device kind, out NightVisionDevice? device) is not { } node)
+            if (DeviceOn(model, out Device kind, out NightVisionDevice? _, out Item? item) is not { } node)
                 return;
-            Item? item = device!._nightVision?.Item;
             if (item == null)
             {
                 Il2.Once($"Eyepieces: {kind.Node} in an item's {where} knows no item of its own; its mount is left as the model has it.");

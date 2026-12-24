@@ -196,6 +196,7 @@ internal static class NewCameraSwitch
     {
         NightVisionEyepieces.Release();
         CameraPosition.ResetAimEye();
+        HeadwearTilt.Release();
         CameraNear.Release();
         OpticPicture.Release();
         AimArms.Release(player);
@@ -233,6 +234,8 @@ internal static class NewCameraSwitch
     internal static void PostRender(Camera camera)
     {
         Hitches.Rendered();
+        if (camera != null)
+            NightVisionEyepieces.WidenAgain(camera);
         if (_poseFrame == Time.frameCount && Il2.Same(camera, GameCamera))
         {
             AimReport.Drawn();

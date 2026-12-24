@@ -76,6 +76,7 @@ internal static partial class NightVisionEyepieces
             _directMaterial = Of("Justachae/NVG/Direct");
             _lensMapMaterial = Of("Justachae/NVG/LensMask");
             _defocus = Of("Justachae/NVG/Defocus");
+            _thermalScreen = Of("Justachae/NVG/ThermalScreen");
             binocular = Of("Justachae/NVG/Binocular");
         }
         if (binocular == null || _glow == null || _tube == null || _directMaterial == null || _lensMapMaterial == null)
@@ -217,7 +218,7 @@ internal static partial class NightVisionEyepieces
         RenderTargetIdentifier frame = new RenderTargetIdentifier(FrameId), picture = new RenderTargetIdentifier(PictureId), gained = new RenderTargetIdentifier(GainedId);
         buffer.GetTemporaryRT(FrameId, size, FilterMode.Bilinear);
         buffer.Blit(target, frame);
-        Material? filter = Active ? NightMaterial() : null;
+        Material? filter = Active && !_thermalNow && !_device.Thermal ? NightMaterial() : null;
         int pictureId = PictureId;
         if (filter != null)
         {
@@ -269,6 +270,8 @@ internal static partial class NightVisionEyepieces
                 buffer.ReleaseTemporaryRT(DimmedId);
             buffer.SetGlobalTexture(NightVisionId, picture);
         }
+        else if (_thermalNow)
+            ComposeHeat(buffer, frame, size, context.Camera);
         else
             buffer.SetGlobalTexture(NightVisionId, new RenderTargetIdentifier(Texture2D.blackTexture));
         bool glow = EyepieceGlow && filter != null;
@@ -281,7 +284,7 @@ internal static partial class NightVisionEyepieces
             LayBareEye(buffer, target, frame, size, context, point, effects);
         if (glow)
             buffer.ReleaseTemporaryRT(LightAId);
-        if (filter != null)
+        if (filter != null || _thermalNow)
             buffer.ReleaseTemporaryRT(pictureId);
         buffer.ReleaseTemporaryRT(FrameId);
         buffer.EndSample("Justachae NVG eyepieces");
@@ -331,9 +334,10 @@ internal static partial class NightVisionEyepieces
     internal static bool MaskPrefix(RenderStackStructure.ImageEffects.TextureMaskStructure.TextureMask __instance, ref RenderResult __result)
     {
         GamePatches.Ran[(int)GamePatches.Id.NightMask] = true;
-        // (The mask is the thermal goggles' too: only the night vision's is left out.)
-        if (!FilterOff || Filter() is not NightVisionController filter || !Il2.Same(__instance, filter._textureMaskEffect) || !filter.On
-            || !Il2.Same(__instance._camera, NewCameraSwitch.GameCamera))
+        // (One mask for both kinds of goggles: left out for the kind that is on.)
+        bool night = FilterOff && Filter() is { On: true } filter && Il2.Same(__instance, filter._textureMaskEffect);
+        bool thermal = !night && HeatOff && HeatFilter() is { On: true } heat && Il2.Same(__instance, heat._textureMaskEffect);
+        if (!night && !thermal || !Il2.Same(__instance._camera, NewCameraSwitch.GameCamera))
             return true;
         __result = RenderResult.Skip;
         return false;

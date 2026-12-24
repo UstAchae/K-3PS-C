@@ -79,14 +79,14 @@ internal static partial class NightVisionEyepieces
     {
         Material composite = _binocular!;
         Vector3 position = camera.transform.position;
-        Quaternion seen = camera.transform.rotation;
+        // (What the frame is of, and the view the eyepieces are laid out by: another one while the camera is narrowed to a
+        // thermal screen, EyepieceThermal.cs.)
+        composite.SetMatrix(NightVisionVpId, camera.nonJitteredProjectionMatrix * camera.worldToCameraMatrix);
+        Quaternion seen = SeenTurn(camera);
         Vector3 right = seen * Vector3.right;
-        Matrix4x4 view = camera.worldToCameraMatrix, steady = camera.nonJitteredProjectionMatrix;
-        Matrix4x4 turned = view;
-        turned.SetColumn(3, new Vector4(0f, 0f, 0f, 1f));
+        Matrix4x4 steady = SeenProjection(camera), turned = SeenView(camera);
         float scale = Scale;
 
-        composite.SetMatrix(NightVisionVpId, steady * view);
         for (int i = 0; i < 4; i++)
             composite.SetVector(TubeAxisIds[i], FieldAxis(i));
         float halfField = _device.FieldDegrees * 0.5f;
@@ -151,6 +151,7 @@ internal static partial class NightVisionEyepieces
         composite.SetVector(BareOverId, new Vector4(_blend.BareBeforePicture, _goggleEyeRight ? 0f : 1f, _blend.PictureShare, 1f));
         composite.SetFloat(FeatherId, HalfFeather);
         composite.SetFloat(FusedShareId, 0f);
+        SetThermalMarks(composite, leftTube, rightTube);
 
         Matrix4x4 projection = Planes(steady, EyeNear, LensMapRange);
         _eyeInverse = (Planes(steady, RayNear, RayFar) * turned).inverse;
@@ -174,7 +175,9 @@ internal static partial class NightVisionEyepieces
             composite.SetVector(EyePosIds[side], new Vector4(eye.x, eye.y, eye.z, eyeBack));
         }
         _eyesFrame = Time.frameCount;
-        if (_blend.Mix > 0f || TwoEyes.GunHidden)
+        if (_thermalNow)
+            _motionFrame = -100;   // (nothing is seen around the eyepieces: the device is not drawn)
+        else if (_blend.Mix > 0f || TwoEyes.GunHidden)
             DrawLaid(camera, leftShift, rightShift, split);
         else
             DrawAhead(camera, leftShift, rightShift, split);

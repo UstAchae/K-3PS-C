@@ -157,7 +157,7 @@ internal static partial class NightVisionEyepieces
     {
         cover = default;
         blurred = frame;
-        if (!NearBlurOn || _defocus == null || _eyesFrame != Time.frameCount || _glassMaps[0] == null || _glassMaps[1] == null)
+        if (!(_thermalNow ? ThermalNearOn : NearBlurOn) || _defocus == null || _eyesFrame != Time.frameCount || _glassMaps[0] == null || _glassMaps[1] == null)
             return false;
         if (!_picsMade)
         {
@@ -176,8 +176,9 @@ internal static partial class NightVisionEyepieces
         Array.Clear(PicTaken, 0, PicMost);
         Matrix4x4 steady = camera.nonJitteredProjectionMatrix;
         int depthWidth = camera.pixelWidth, depthHeight = camera.pixelHeight;
-        _defocus.SetTexture(GlassAId, _glassMaps[0]);
-        _defocus.SetTexture(GlassBId, _glassMaps[1]);
+        // (A thermal screen shows the whole frame, which is not laid out as the glasses are.)
+        _defocus.SetTexture(GlassAId, _thermalNow ? Texture2D.whiteTexture : _glassMaps[0]);
+        _defocus.SetTexture(GlassBId, _thermalNow ? Texture2D.whiteTexture : _glassMaps[1]);
         bool scope = ScopeMask(buffer, camera, steady, size);
         LayNear(frame, size, camera, steady, depthWidth, depthHeight, scope, out cover);
         blurred = new RenderTargetIdentifier(BlurredId);

@@ -132,6 +132,7 @@ internal static partial class AimArms
         if (head != null)
         {
             LiftHead(head);
+            HeadwearTilt.Apply(__instance, head);
         }
     }
 

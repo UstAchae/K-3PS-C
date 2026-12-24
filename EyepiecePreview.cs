@@ -11,7 +11,7 @@ namespace EFTNewCamera;
 // mount set as it is worn, by the settings kept for its item, and their eyepieces' light on the face. A model is given both
 // when the game puts a slot's model on it, and both are taken off before that model goes back to the game's pool; the worn
 // mount too. Nothing searched per frame.
-// (From NightVisionPreviewMounts.cs for the SPT 5.0.0 line. Not in yet: the helmet's tilt and the pods swung up.)
+// (From NightVisionPreviewMounts.cs for the SPT 5.0.0 line. Not in yet: the pods swung up.)
 internal static partial class NightVisionEyepieces
 {
     private sealed class Preview
@@ -39,9 +39,12 @@ internal static partial class NightVisionEyepieces
             Player? wearer = Above<Player>(body.transform);
             if (wearer != null && wearer.IsYourPlayer)
                 return;                         // (the worn ones: EyepieceWorn.cs)
-            if (DeviceOn(model, out Device kind, out NightVisionDevice? device) is not { } node)
+            if (wearer == null && __instance.EquipmentSlot == EquipmentSlot.Headwear)
+                HeadwearTilt.Show(body, model.transform, __instance.ContainedItem?.Value);
+            if (DeviceOn(model, out Device kind, out NightVisionDevice? device, out Item? _) is not { } node)
                 return;
-            ShowGlow(model, node, kind, device!, others: wearer != null);
+            if (device != null)
+                ShowGlow(model, node, kind, device, others: wearer != null);
             if (wearer == null)
                 _previews.Add(new Preview { Model = model, Device = node, Body = body });
         }
@@ -72,6 +75,7 @@ internal static partial class NightVisionEyepieces
     private static void Forget(GameObject model)
     {
         ForgetGlow(model);
+        HeadwearTilt.Forget(model.transform);
         for (int i = _previews.Count - 1; i >= 0; i--)
         {
             if (!Il2.Same(_previews[i].Model, model))
@@ -133,25 +137,43 @@ internal static partial class NightVisionEyepieces
     }
 
     // The goggles in a slot's model, by their node's name.
-    private static Transform? DeviceOn(GameObject model, out Device kind, out NightVisionDevice? device)
+    private static Transform? DeviceOn(GameObject model, out Device kind, out NightVisionDevice? device, out Item? item)
     {
-        kind = Devices[0];
         device = null;
         foreach (NightVisionDevice found in model.GetComponentsInChildren<NightVisionDevice>(true))
         {
-            foreach (Transform node in found.GetComponentsInChildren<Transform>(true))
+            if (KnownShown(found, out kind) is not { } node)
+                continue;
+            device = found;
+            item = found._nightVision?.Item;
+            return node;
+        }
+        foreach (ThermalVisionDevice found in model.GetComponentsInChildren<ThermalVisionDevice>(true))
+        {
+            if (KnownShown(found, out kind) is not { } node)
+                continue;
+            item = found._thermalVision?.Item;
+            return node;
+        }
+        kind = Devices[0];
+        item = null;
+        return null;
+    }
+
+    private static Transform? KnownShown(Component device, out Device kind)
+    {
+        foreach (Transform node in device.GetComponentsInChildren<Transform>(true))
+        {
+            string name = node.name;
+            foreach (Device known in Devices)
             {
-                string name = node.name;
-                foreach (Device known in Devices)
-                {
-                    if (known.Thermal || name != known.Node || known.CupNode.Length > 0 && HasCups(node, known) == known.CupOff)
-                        continue;
-                    kind = known;
-                    device = found;
-                    return node;
-                }
+                if (name != known.Node || known.CupNode.Length > 0 && HasCups(node, known) == known.CupOff)
+                    continue;
+                kind = known;
+                return node;
             }
         }
+        kind = Devices[0];
         return null;
     }
 
@@ -159,6 +181,7 @@ internal static partial class NightVisionEyepieces
     internal static void UpdateShown()
     {
         bool ready = LoadShaders();
+        HeadwearTilt.UpdateShown();
         UpdateShownGlows();
         UpdateItemsShown();
         if (_previews.Count == 0 || !ready)

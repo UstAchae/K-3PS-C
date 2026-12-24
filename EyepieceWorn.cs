@@ -11,7 +11,7 @@ namespace EFTNewCamera;
 // bright their tubes are. The eyepieces show the night vision in the lenses alone; the game's own filter over the frame
 // is left out meanwhile (EyepieceImage.cs), so what is seen past the goggles is the naked eye's.
 // (From NightVisionEyepieces.cs for the SPT 5.0.0 line. Not in yet: the pods swung up one by one,
-// the shade of the sealed eyecups, the infrared lights, the thermal and the other mods' pictures.)
+// the shade of the sealed eyecups, the infrared lights and the other mods' pictures. The thermal ones: EyepieceThermal.cs.)
 internal static partial class NightVisionEyepieces
 {
     internal static bool EyepieceGlow;              // the lenses' light spread over the glass and eyecups (F12)
@@ -57,7 +57,7 @@ internal static partial class NightVisionEyepieces
     // The game's night-vision filter to be left out this frame.
     // With goggles this mod draws on the head it never lies over the frame, up or down, also while the game's switching and
     // theirs are a moment apart (it flashed over the whole view then; the user's, 2026-12-23).
-    private static bool FilterOff => _overview || Active || BinocularOn || _ready || HoldFilter;
+    private static bool FilterOff => _overview || !_heat && (Active || BinocularOn || _ready || HoldFilter);
 
     // The hideout seen from above, the goggles on the player down: the game laid its night vision over that view, which is no
     // one's through goggles (the user's, 2026-12-24).
@@ -67,6 +67,7 @@ internal static partial class NightVisionEyepieces
 
     internal static void KeepOverview(bool above, bool entering)
     {
+        KeepHeatAbove(above, entering);
         NightVisionController? filter = above ? Filter() : null;
         above = filter is { On: true };
         if (above)
@@ -112,9 +113,14 @@ internal static partial class NightVisionEyepieces
                 _holdFilterUntil = Time.time + HoldFilterSeconds;   // (a moment yet)
             return;
         }
-        NightVisionComponent? item = player.NightVisionObserver?.Component;
-        if (_body == null && item == null && !Active && !HoldFilter && !_filterWasOn)
+        Goggles item = new(player.NightVisionObserver?.Component, player.ThermalVisionObserver?.Component);
+        _heat = item.Heat != null || !item.There && _body is not null && _device.Thermal;
+        if (_body == null && !item.There && !Active && !HoldFilter && !_filterWasOn)
+        {
+            if (_heatHeld || _heatAbove)
+                HoldHeat(HeatFilter(), _heatAbove);
             return;
+        }
         if (CupsChanged())
         {
             Plugin.Log?.LogInfo($"Eyepieces: {_device.Node}'s eyecups {(_device.CupOff ? "put on" : "taken off")}.");
@@ -122,40 +128,43 @@ internal static partial class NightVisionEyepieces
         }
         // Looked for when there is none or the one had is gone, put away or no longer the one worn.
         bool gone = _body == null || !_body.gameObject.activeInHierarchy || !Il2.Same(_body.root, player.transform.root) || WornElsewhere(item);
-        int every = item == null ? int.MaxValue : Time.time < _holdFilterUntil ? 1 : item.Pointer == _unknown ? UnknownFrames : SearchFrames;
+        int every = !item.There ? int.MaxValue : Time.time < _holdFilterUntil ? 1 : item.Pointer == _unknown ? UnknownFrames : SearchFrames;
         if (gone && Time.frameCount - _searchedFrame >= every)
         {
             _searchedFrame = Time.frameCount;
-            Transform? found = FindDevice(player, item, out Device kind, out NightVisionDevice? device, out bool unknown);
+            Transform? found = FindDevice(player, item, out Device kind, out NightVisionDevice? device, out ThermalVisionDevice? heatDevice, out bool unknown);
             if (!Il2.Same(found, _body))
             {
                 if (_body is not null)
                     Release();
                 _searchedFrame = Time.frameCount;
                 if (found != null)
-                    Attach(found, kind, device);
+                    Attach(found, kind, device, heatDevice);
             }
             // (No model at all is not an unknown one: it comes a little after the goggles are put on.)
-            _unknown = found == null && unknown && item != null ? item.Pointer : IntPtr.Zero;
+            _unknown = found == null && unknown && item.There ? item.Pointer : IntPtr.Zero;
             if (unknown)
                 _holdFilterUntil = -1f;
         }
-        else if (gone && item == null && _body is not null)
+        else if (gone && !item.There && _body is not null)
             Release();
 
-        NightVisionController? filter = Filter();
+        _heat = item.Heat != null;
+        NightVisionController? night = Filter();
+        ThermalVisionController? thermal = HeatFilter();
+        GameEffect filter = _heat ? new(null, thermal) : new(night, null);
         KeepFilterHeld(item, filter);
         bool present = _body != null && _body.gameObject.activeInHierarchy;
-        _ready = present && filter != null && ImageReady;
-        bool switchedOn = _ready && item?.Togglable != null && item.Togglable.On;
+        _ready = present && filter.There && ImageReady && (!_heat || _thermalScreen != null);
+        bool switchedOn = _ready && item.Togglable is { On: true };
         _split = present && _ready ? FlipProgress(switchedOn) : 0f;
-        if (item?.Togglable is not { On: true })
+        if (item.Togglable is not { On: true })
             _alreadyOn = false;
         KeepInStep(player, item, filter, switchedOn);
-        bool filterOn = filter != null && filter.On;
+        bool filterOn = filter.On;
         // The picture comes on once the goggles are down and the game's own switching is through, as in the vanilla view.
-        bool powered = switchedOn && _split >= 0.999f && filterOn && (_alreadyOn || !filter!.InProcessSwitching);
-        if (_enteredAt >= 0f && filterOn && filter!.InProcessSwitching)
+        bool powered = switchedOn && _split >= 0.999f && filterOn && (_alreadyOn || !filter.InProcessSwitching);
+        if (_enteredAt >= 0f && filterOn && filter.InProcessSwitching)
             _switchingFrames++;
         float power = Power(powered);
         bool on = _ready && (powered || power > 0.01f && filterOn);
@@ -168,27 +177,34 @@ internal static partial class NightVisionEyepieces
         }
         _tubeLight = on ? power : 0f;
         Active = on;
-        KeepSharp(filter, FilterOff);
+        _thermalNow = on && _heat && _device.Thermal && _split >= 0.999f;
+        HoldHeat(thermal, HeatOff && !_thermalNow);
+        KeepSharp(night, FilterOff);
         KeepGlow(present ? _worn : null);
+        KeepHeatGlow(present ? _wornHeat : null);
         LightOwnFace(on);
+        UpdateThermalKeys(_thermalNow);
+        ReadSample();
         if (!present)
             return;
         UpdateMount(player);
-        Note(filter);
+        if (!_heat)
+            Note(night);
     }
 
     // The goggles on the player's model that are not the ones worn: another pair put on.
-    private static bool WornElsewhere(NightVisionComponent? item) => item != null && _worn != null && !Il2.Same(_worn._nightVision, item);
+    private static bool WornElsewhere(Goggles item) => item.There && (_worn != null && !Il2.Same(_worn._nightVision, item.Night) || _wornHeat != null && !Il2.Same(_wornHeat._thermalVision, item.Heat));
 
     private static readonly EquipmentSlot[] FaceSlots = { EquipmentSlot.Headwear, EquipmentSlot.FaceCover, EquipmentSlot.Eyewear };
 
-    private static Transform? FindDevice(Player player, NightVisionComponent? item, out Device kind, out NightVisionDevice? worn, out bool unknownModel)
+    private static Transform? FindDevice(Player player, Goggles item, out Device kind, out NightVisionDevice? worn, out ThermalVisionDevice? wornHeat, out bool unknownModel)
     {
         unknownModel = false;
         kind = _device;
         worn = null;
+        wornHeat = null;
         PlayerBody? body = player.PlayerBody;
-        if (body == null || item == null)
+        if (body == null || !item.There)
             return null;
         string unknown = "";
         Transform? other = null;
@@ -196,31 +212,38 @@ internal static partial class NightVisionEyepieces
         {
             if (!body.SlotViews.TryGetByKey(slot, out PlayerBody.SlotView? view) || view == null || view.Model == null)
                 continue;
-            foreach (NightVisionDevice device in view.Model.GetComponentsInChildren<NightVisionDevice>(true))
+            if (item.Heat != null)
             {
-                bool its = Il2.Same(device._nightVision, item);
-                foreach (Transform node in device.GetComponentsInChildren<Transform>(true))
+                foreach (ThermalVisionDevice device in view.Model.GetComponentsInChildren<ThermalVisionDevice>(true))
                 {
-                    string name = node.name;
-                    foreach (Device known in Devices)
+                    bool its = Il2.Same(device._thermalVision, item.Heat);
+                    if ((its || other == null) && KnownOn(device, out Device known) is { } node)
                     {
-                        if (known.Thermal || name != known.Node || !node.gameObject.activeInHierarchy)
-                            continue;
-                        if (known.CupNode.Length > 0 && HasCups(node, known) == known.CupOff)
-                            continue;
-                        if (!its && other != null)
-                            continue;
                         kind = known;
-                        worn = device;
+                        wornHeat = device;
                         if (its)
                             return node;
                         other = node;
                     }
+                    unknown = device.name;
+                }
+                continue;
+            }
+            foreach (NightVisionDevice device in view.Model.GetComponentsInChildren<NightVisionDevice>(true))
+            {
+                bool its = Il2.Same(device._nightVision, item.Night);
+                if ((its || other == null) && KnownOn(device, out Device known) is { } node)
+                {
+                    kind = known;
+                    worn = device;
+                    if (its)
+                        return node;
+                    other = node;
                 }
                 unknown = device.name;
             }
         }
-        // (A pair on the face whose model holds another item object than the one the player's night vision follows.)
+        // (A pair on the face whose model holds another item object than the one the player's goggles' observer follows.)
         if (other != null)
         {
             Il2.Once($"Eyepieces: {kind.Node} taken by its model; its item is another object than the one worn.");
@@ -229,6 +252,24 @@ internal static partial class NightVisionEyepieces
         unknownModel = unknown.Length > 0;
         if (unknownModel)
             Il2.Once($"Eyepieces: the goggles worn ({unknown}) are none this mod knows; the game's own filter is left to them.");
+        return null;
+    }
+
+    // The node of a device this mod knows, under the game's component over it.
+    private static Transform? KnownOn(Component device, out Device kind)
+    {
+        foreach (Transform node in device.GetComponentsInChildren<Transform>(true))
+        {
+            string name = node.name;
+            foreach (Device known in Devices)
+            {
+                if (name != known.Node || !node.gameObject.activeInHierarchy || known.CupNode.Length > 0 && HasCups(node, known) == known.CupOff)
+                    continue;
+                kind = known;
+                return node;
+            }
+        }
+        kind = Devices[0];
         return null;
     }
 
@@ -243,13 +284,14 @@ internal static partial class NightVisionEyepieces
         return null;
     }
 
-    private static void Attach(Transform body, Device kind, NightVisionDevice? device)
+    private static void Attach(Transform body, Device kind, NightVisionDevice? device, ThermalVisionDevice? heatDevice)
     {
         _device = kind;
         _body = body;
         _worn = device;
+        _wornHeat = heatDevice;
         _foundAt = Time.time;
-        _alreadyOn = device?._nightVision?.Togglable is { On: true };
+        _alreadyOn = device?._nightVision?.Togglable is { On: true } || heatDevice?._thermalVision?.Togglable is { On: true };
         _rotator = Above<CurveRotator>(body);
         int layer = body.gameObject.layer;
         _lenses = new GameObject("Justachae NVG eyepieces") { layer = layer };
@@ -273,7 +315,8 @@ internal static partial class NightVisionEyepieces
         }
         MeasureObjective(body);
         BindPlaces();
-        _wornGlow = MakeGlow(body, kind, device);
+        // (Not a sealed screen's: none of its light comes past the eyecups.)
+        _wornGlow = kind.Thermal ? null : MakeGlow(body, kind, device);
         Plugin.Log?.LogInfo($"Eyepieces: {kind.Node} found on the head, under {_slot!.name}; {(_rotator != null ? "it flips" : "it does not flip")}; {_parts.Count} parts.");
     }
 
@@ -287,6 +330,7 @@ internal static partial class NightVisionEyepieces
             DropGlow(_wornGlow);
         _wornGlow = null;
         ReleaseTritium();
+        ReleaseThermal();
         KeepAmbient(false);
         ClearBuffers();
         _direct = false;
@@ -304,6 +348,7 @@ internal static partial class NightVisionEyepieces
         ReleasePlaces();
         _body = null;
         _worn = null;
+        _wornHeat = null;
         _rotator = null;
         _rotatorReversed = false;
         _flipTarget = -1f;
@@ -359,22 +404,22 @@ internal static partial class NightVisionEyepieces
 
     private static bool HoldFilter => Time.time < _holdFilterUntil && !_ready;
 
-    private static void KeepFilterHeld(NightVisionComponent? item, NightVisionController? filter)
+    private static void KeepFilterHeld(Goggles item, GameEffect filter)
     {
         bool there = _body != null && _body.gameObject.activeInHierarchy && !WornElsewhere(item);
-        bool filterOn = filter != null && filter.On;
-        if (_deviceThere && !there || !there && item == null && Time.time < _holdFilterUntil && filterOn)
+        bool filterOn = filter.On;
+        if (_deviceThere && !there || !there && !item.There && Time.time < _holdFilterUntil && filterOn)
             _holdFilterUntil = Time.time + HoldFilterSeconds;
         _deviceThere = there;
-        IntPtr of = filter?.Pointer ?? IntPtr.Zero, worn = item?.Pointer ?? IntPtr.Zero;
+        IntPtr of = filter.Pointer, worn = item.Pointer;
         if (of != _filterOf)
             _ready = false;   // another scene: what was ready was for the last one
-        if (filterOn && item != null && !_ready && worn != _unknown && (!_filterWasOn || of != _filterOf || worn != _wornOf))
+        if (filterOn && item.There && !_ready && worn != _unknown && (!_filterWasOn || of != _filterOf || worn != _wornOf))
             _holdFilterUntil = Time.time + HoldFilterSeconds;
         _filterWasOn = filterOn;
         _filterOf = of;
         _wornOf = worn;
-        if (filterOn && item != null && worn != _unknown && !FilterOff)
+        if (filterOn && item.There && worn != _unknown && !FilterOff && !HeatOff)
             _filterShown++;
         else if (_filterShown > 0)
         {
@@ -392,12 +437,12 @@ internal static partial class NightVisionEyepieces
     private static float _apartSince = -1f;
     private static int _tries;
 
-    private static void KeepInStep(Player player, NightVisionComponent? item, NightVisionController? filter, bool switchedOn)
+    private static void KeepInStep(Player player, Goggles item, GameEffect filter, bool switchedOn)
     {
-        if (!_ready || item == null || filter == null || filter.On == switchedOn)
+        if (!_ready || !item.There || !filter.There || filter.On == switchedOn)
         {
-            if (_tries > 0 && filter != null)
-                Plugin.Log?.LogInfo($"Eyepieces: the game's night vision is {(filter.On ? "on" : "off")} as the goggles are, after {_tries} tries.");
+            if (_tries > 0 && filter.There)
+                Plugin.Log?.LogInfo($"Eyepieces: the game's {(_heat ? "thermal" : "night vision")} is {(filter.On ? "on" : "off")} as the goggles are, after {_tries} tries.");
             _apartSince = -1f;
             _tries = 0;
             return;
@@ -412,14 +457,25 @@ internal static partial class NightVisionEyepieces
         _apartSince = Time.time;
         _tries++;
         if (_tries == 1)
-            Plugin.Log?.LogInfo($"Eyepieces: the goggles are {(switchedOn ? "on" : "off")} and the game's night vision is not (enabled {filter.Enabled}); told again.");
+            Plugin.Log?.LogInfo($"Eyepieces: the goggles are {(switchedOn ? "on" : "off")} and the game's {(_heat ? "thermal" : "night vision")} is not (enabled {filter.Enabled}); told again.");
         if (_tries <= ToldFirst)
-            player.NightVisionObserver?.OnSet();
-        else
         {
-            if (switchedOn && item.Template != null)
-                filter.ApplyTemplate(item.Template.Cast<INightVisionComponentTemplate>());
-            filter.StartSwitch(switchedOn);
+            if (_heat)
+                player.ThermalVisionObserver?.OnSet();
+            else
+                player.NightVisionObserver?.OnSet();
+        }
+        else if (filter.Heat != null)
+        {
+            if (switchedOn && item.Heat?.Template != null)
+                filter.Heat.ApplyTemplate(item.Heat.Template);
+            filter.Heat.StartSwitch(switchedOn);
+        }
+        else if (filter.Night != null)
+        {
+            if (switchedOn && item.Night?.Template != null)
+                filter.Night.ApplyTemplate(item.Night.Template.Cast<INightVisionComponentTemplate>());
+            filter.Night.StartSwitch(switchedOn);
         }
     }
 
@@ -508,7 +564,7 @@ internal static partial class NightVisionEyepieces
         composite.SetVector(TubePowerId, power);
         composite.SetVector(TubeMottleId, mottle);
         composite.SetVector(PowerId, new Vector4(0f, 0f, Time.frameCount, 0f));
-        composite.SetVector(LampId, new Vector4(LensBrightness, EyepieceGlow ? GlowStrength : 0f, Distortion, FieldEdge * Mathf.Deg2Rad));
+        composite.SetVector(LampId, new Vector4(_device.Thermal ? 1f : LensBrightness, EyepieceGlow ? GlowStrength : 0f, _device.Thermal ? 0f : Distortion, FieldEdge * Mathf.Deg2Rad));
         _tubeSteady = warmest > 0f ? Strike + (1f - Strike) * warmest : brightest;
         return brightest;
     }
