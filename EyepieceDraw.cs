@@ -84,7 +84,7 @@ internal static partial class NightVisionEyepieces
 
     private static void BindPlaces()
     {
-        Transform root = _worn != null ? _worn.transform : _wornHeat != null ? _wornHeat.transform : _body!;
+        Transform root = _worn != null ? _worn.transform : _body!;
         for (Transform? t = root.parent; t != null && t.parent != null; t = t.parent)
         {
             if (t.name.StartsWith("mod_nvg", StringComparison.Ordinal))

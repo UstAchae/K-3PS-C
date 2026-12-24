@@ -148,12 +148,11 @@ internal static partial class NightVisionEyepieces
             item = found._nightVision?.Item;
             return node;
         }
-        foreach (ThermalVisionDevice found in model.GetComponentsInChildren<ThermalVisionDevice>(true))
+        // (The T-7 knows no item of its own; the mount it hangs from does.)
+        if (HeatOn(model, false, out kind) is { } screen)
         {
-            if (KnownShown(found, out kind) is not { } node)
-                continue;
-            item = found._thermalVision?.Item;
-            return node;
+            item = Above<NightVisionMount>(screen)?._mount;
+            return screen;
         }
         kind = Devices[0];
         item = null;

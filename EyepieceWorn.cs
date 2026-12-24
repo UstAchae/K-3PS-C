@@ -132,15 +132,17 @@ internal static partial class NightVisionEyepieces
         if (gone && Time.frameCount - _searchedFrame >= every)
         {
             _searchedFrame = Time.frameCount;
-            Transform? found = FindDevice(player, item, out Device kind, out NightVisionDevice? device, out ThermalVisionDevice? heatDevice, out bool unknown);
+            Transform? found = FindDevice(player, item, out Device kind, out NightVisionDevice? device, out bool unknown);
             if (!Il2.Same(found, _body))
             {
                 if (_body is not null)
                     Release();
                 _searchedFrame = Time.frameCount;
                 if (found != null)
-                    Attach(found, kind, device, heatDevice);
+                    Attach(found, kind, device, item);
             }
+            else if (found != null && item.Heat != null)
+                _wornHeat = item.Pointer;
             // (No model at all is not an unknown one: it comes a little after the goggles are put on.)
             _unknown = found == null && unknown && item.There ? item.Pointer : IntPtr.Zero;
             if (unknown)
@@ -181,7 +183,6 @@ internal static partial class NightVisionEyepieces
         HoldHeat(thermal, HeatOff && !_thermalNow);
         KeepSharp(night, FilterOff);
         KeepGlow(present ? _worn : null);
-        KeepHeatGlow(present ? _wornHeat : null);
         LightOwnFace(on);
         UpdateThermalKeys(_thermalNow);
         ReadSample();
@@ -193,16 +194,15 @@ internal static partial class NightVisionEyepieces
     }
 
     // The goggles on the player's model that are not the ones worn: another pair put on.
-    private static bool WornElsewhere(Goggles item) => item.There && (_worn != null && !Il2.Same(_worn._nightVision, item.Night) || _wornHeat != null && !Il2.Same(_wornHeat._thermalVision, item.Heat));
+    private static bool WornElsewhere(Goggles item) => item.There && (_worn != null && !Il2.Same(_worn._nightVision, item.Night) || _wornHeat != IntPtr.Zero && _wornHeat != item.Pointer);
 
     private static readonly EquipmentSlot[] FaceSlots = { EquipmentSlot.Headwear, EquipmentSlot.FaceCover, EquipmentSlot.Eyewear };
 
-    private static Transform? FindDevice(Player player, Goggles item, out Device kind, out NightVisionDevice? worn, out ThermalVisionDevice? wornHeat, out bool unknownModel)
+    private static Transform? FindDevice(Player player, Goggles item, out Device kind, out NightVisionDevice? worn, out bool unknownModel)
     {
         unknownModel = false;
         kind = _device;
         worn = null;
-        wornHeat = null;
         PlayerBody? body = player.PlayerBody;
         if (body == null || !item.There)
             return null;
@@ -214,19 +214,8 @@ internal static partial class NightVisionEyepieces
                 continue;
             if (item.Heat != null)
             {
-                foreach (ThermalVisionDevice device in view.Model.GetComponentsInChildren<ThermalVisionDevice>(true))
-                {
-                    bool its = Il2.Same(device._thermalVision, item.Heat);
-                    if ((its || other == null) && KnownOn(device, out Device known) is { } node)
-                    {
-                        kind = known;
-                        wornHeat = device;
-                        if (its)
-                            return node;
-                        other = node;
-                    }
-                    unknown = device.name;
-                }
+                if (HeatOn(view.Model, true, out kind) is { } screen)
+                    return screen;
                 continue;
             }
             foreach (NightVisionDevice device in view.Model.GetComponentsInChildren<NightVisionDevice>(true))
@@ -252,6 +241,25 @@ internal static partial class NightVisionEyepieces
         unknownModel = unknown.Length > 0;
         if (unknownModel)
             Il2.Once($"Eyepieces: the goggles worn ({unknown}) are none this mod knows; the game's own filter is left to them.");
+        return null;
+    }
+
+    // Thermal goggles in a slot's model, by their node's name alone: the T-7's prefab has no component of the game's for them
+    // (its mount turns it, by the item's own switch).
+    private static Transform? HeatOn(GameObject model, bool shownOnly, out Device kind)
+    {
+        foreach (Transform node in model.GetComponentsInChildren<Transform>(true))
+        {
+            string name = node.name;
+            foreach (Device known in Devices)
+            {
+                if (!known.Thermal || name != known.Node || shownOnly && !node.gameObject.activeInHierarchy)
+                    continue;
+                kind = known;
+                return node;
+            }
+        }
+        kind = Devices[0];
         return null;
     }
 
@@ -284,14 +292,14 @@ internal static partial class NightVisionEyepieces
         return null;
     }
 
-    private static void Attach(Transform body, Device kind, NightVisionDevice? device, ThermalVisionDevice? heatDevice)
+    private static void Attach(Transform body, Device kind, NightVisionDevice? device, Goggles item)
     {
         _device = kind;
         _body = body;
         _worn = device;
-        _wornHeat = heatDevice;
+        _wornHeat = item.Heat != null ? item.Pointer : IntPtr.Zero;
         _foundAt = Time.time;
-        _alreadyOn = device?._nightVision?.Togglable is { On: true } || heatDevice?._thermalVision?.Togglable is { On: true };
+        _alreadyOn = item.Heat != null ? item.Togglable is { On: true } : device?._nightVision?.Togglable is { On: true };
         _rotator = Above<CurveRotator>(body);
         int layer = body.gameObject.layer;
         _lenses = new GameObject("Justachae NVG eyepieces") { layer = layer };
@@ -348,7 +356,7 @@ internal static partial class NightVisionEyepieces
         ReleasePlaces();
         _body = null;
         _worn = null;
-        _wornHeat = null;
+        _wornHeat = IntPtr.Zero;
         _rotator = null;
         _rotatorReversed = false;
         _flipTarget = -1f;

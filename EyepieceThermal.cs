@@ -3,7 +3,6 @@ using BepInEx.Unity.IL2CPP.Configuration;
 using EFT;
 using EFT.CameraControl;
 using EFT.InventoryLogic;
-using EFT.Visual;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using RenderStackStructure.Core;
 using RenderStackStructure.ThermalVisionStructure;
@@ -72,7 +71,7 @@ internal static partial class NightVisionEyepieces
     private static bool _heat;                            // the goggles worn are thermal ones
     private static bool _thermalNow;                      // their picture is in the eyepieces: the whole frame is theirs
     private static bool _heatAbove;                       // the hideout seen from above, thermal goggles down on the player
-    private static ThermalVisionDevice? _wornHeat;
+    private static IntPtr _wornHeat;                      // the item of the thermal goggles found on the head
 
     // The game's thermal over the whole frame, and its goggles' mask, left out: with goggles this mod draws.
     private static bool HeatOff => _heatAbove || _heat && (Active || BinocularOn || _ready || HoldFilter);
@@ -176,25 +175,6 @@ internal static partial class NightVisionEyepieces
             _unsharpTaken._RadiusBlur_k__BackingField = _hadUnsharp;
         _stateTaken = null;
         _unsharpTaken = null;
-    }
-
-    // The goggles' own light in the game's model off, or back as the game would have it.
-    private static ThermalVisionDevice? _heatDarkened;
-
-    private static void KeepHeatGlow(ThermalVisionDevice? device)
-    {
-        if (_heatDarkened is not null && !Il2.Same(_heatDarkened, device) && _heatDarkened != null)
-        {
-            Light? given = _heatDarkened._light;
-            if (given != null)
-                given.enabled = _heatDarkened._thermalVision?.Togglable is { On: true };
-        }
-        _heatDarkened = device;
-        if (device == null)
-            return;
-        Light? light = device._light;
-        if (light != null && light.enabled)
-            light.enabled = false;
     }
 
     // ---- The camera turned to the goggles' screen and narrowed to it, for its frame alone. ----
@@ -568,7 +548,6 @@ internal static partial class NightVisionEyepieces
             WidenAgain(_narrowOf);
         GiveHeatBack();
         HoldHeat(HeatFilter(), false);
-        KeepHeatGlow(null);
         Drop(ref _heatFrame);
         Drop(ref _sample);
         _sampledFrame = -1;
