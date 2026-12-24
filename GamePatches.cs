@@ -24,7 +24,7 @@ internal static class GamePatches
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, SlotGoing, ItemDiff, ItemMade, IconHash, IconPivot, IconBounds, ItemWindow, ToPool, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
         SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady,
-        ImageEffects, NightFilter, NightMask, NightBlur, HeatRender, HeatTone, AirLights, AimDot, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, Count }
+        ImageEffects, NightFilter, NightMask, NightBlur, HeatRender, HeatTone, AirLights, AimDot, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, AmmoDetails, CheckChamber, AmmoPanel, Visor, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -131,6 +131,12 @@ internal static class GamePatches
         Patch(harmony, Id.RecoilStepOld, typeof(OldRecoilShotEffect), "FixedUpdate", null, false, prefix: Hook(typeof(AimArms), nameof(AimArms.OldRecoilStepPrefix)));
         // The lasers on the player.
         Patch(harmony, Id.Laser, typeof(LaserBeam), "LateUpdate", Type.EmptyTypes, false, prefix: Hook(typeof(LaserReplay), nameof(LaserReplay.LateUpdatePrefix)));
+        // A magazine's or the chamber's check, and what else the game keeps for the first-person view.
+        Patch(harmony, Id.AmmoDetails, typeof(GamePlayerOwner), "PlayerOnOnShowAmmoDetails", null, false, prefix: Hook(typeof(MagazineCount), nameof(MagazineCount.DetailsPrefix)), finalizer: Hook(typeof(MagazineCount), nameof(MagazineCount.DetailsFinalizer)));
+        Patch(harmony, Id.CheckChamber, typeof(Player.FirearmController.Idling), "CheckChamber", Type.EmptyTypes, false, postfix: Hook(typeof(MagazineCount), nameof(MagazineCount.ChamberPostfix)));
+        Patch(harmony, Id.AmmoPanel, typeof(EFT.UI.AmmoCountPanel), "Show", new[] { typeof(string), typeof(string) }, false, prefix: Hook(typeof(MagazineCount), nameof(MagazineCount.PanelPrefix)));
+        Patch(harmony, Id.Visor, typeof(RenderStackStructure.ImageEffects.VisorEffectStructure.VisorEffect), "Render", null, false, prefix: Hook(typeof(VisorFilter), nameof(VisorFilter.RenderPrefix)));
+        FirstPersonView.Install(harmony);
         Plugin.Log?.LogInfo($"{Patched.Count(p => p != null)} of {Patched.Length} game methods patched.");
     }
 

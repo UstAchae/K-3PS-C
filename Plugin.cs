@@ -16,7 +16,7 @@ public sealed class Plugin : BasePlugin
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
     public const string PluginVersion = "3.0.0";
-    public const string Stage = "3.0.0-dev.32";   // (a BepInEx version has no room for it: said in the log)
+    public const string Stage = "3.0.0-dev.33";   // (a BepInEx version has no room for it: said in the log)
 
     internal new static ManualLogSource? Log;
     internal static Plugin? Instance;
@@ -132,6 +132,7 @@ public sealed class Plugin : BasePlugin
         Follow(SettingsLayout.Bind(Config, "人物", "显示头部装备", true, "画出头盔和帽子。关掉后头部装备不画，但头盔上挂的夜视仪、热成像和它们的支架照常画出（用来对付全封闭头盔挡住视线）。"), v => BodyVisibility.ShowHeadwear = v);
         Follow(SettingsLayout.Bind(Config, "人物", "显示面部装备", false, "画出面罩和头套。关掉后整个面部装备都不画。"), v => BodyVisibility.ShowFaceCover = v);
         Follow(SettingsLayout.Bind(Config, "人物", "显示眼部装备", false, "画出眼镜和护目镜。关掉后整个眼部装备都不画。"), v => BodyVisibility.ShowEyewear = v);
+        Follow(SettingsLayout.Bind(Config, "人物", "显示面罩滤镜", false, "画出面罩玻璃上的滤镜。关掉后玻璃还在，滤镜画面没有。"), v => VisorFilter.Show = v);
         Follow(Number("人物", "头部仰俯", 17f, -45f, 45f, "只转头部模型，镜头保持原位。正值把脸往上抬，单位为度。"), v => AimArms.HeadModelPitch = v);
         Follow(Number("人物", "走路摇头", 0.2f, 0f, 1f, "走路和跑步时，把头的左右转动收到平均朝向上。镜头仍按原来的固定位置挂在头上，和头一起转。0 是不摇头，1 是游戏原样。站着不动和中键扭头不受影响。"), v => AimArms.WalkHeadSway = v);
         Follow(Number("人物", "中键扭头角度", 80f, 30f, 150f, "按住鼠标中键自由看时，头最多往左或往右转多少度。"), v => AimArms.FreeLookYaw = v);

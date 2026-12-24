@@ -312,6 +312,10 @@ internal static partial class NightVisionEyepieces
         return view;
     }
 
+    // World to clip space of the whole view, whatever of it the camera draws.
+    internal static Matrix4x4 WholeView(Camera camera) =>
+        SeenProjection(camera) * Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(camera.transform.position, SeenTurn(camera), Vector3.one).inverse;
+
     // ---- The picture: the heat, and the display it is shown on. ----
 
     // White hot: the mean at the grey of the game's own T-7; black hot: half grey, so that what is hot has dark to go to.

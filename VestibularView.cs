@@ -111,7 +111,8 @@ internal static class VestibularView
             && Il2.Same(movement.RotationAction, MovementContext.DefaultRotationFunction)
             && player.BtrState == EPlayerBtrState.Outside;
         _weight = Mathf.MoveTowards(_weight, free ? 1f : 0f, Time.deltaTime / FadeSeconds);
-        float amount = Strength * _weight * _weight * (3f - 2f * _weight);
+        // (A knife's swing: the eyes stay fully on the point. Last frame's swing weight.)
+        float amount = Mathf.Lerp(Strength, 1f, KnifeSwing.GazeHold) * _weight * _weight * (3f - 2f * _weight);
         if (amount <= 0.0001f)
         {
             _hasFocus = false;

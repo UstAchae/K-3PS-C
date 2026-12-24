@@ -1,52 +1,37 @@
-using System.Reflection;
-using HarmonyLib;
+using RenderStackStructure.Core;
+using ShieldFilter = RenderStackStructure.ImageEffects.VisorEffectStructure.VisorEffect;
 using UnityEngine;
 
 namespace EFTNewCamera;
 
+// The face shield's filter over the whole picture (its tint, scratches and blurred rim), left out unless wanted (F12): the
+// shield itself is a model before the eye. On SPT 5.0.0 the game's RenderStack draws it.
 internal static class VisorFilter
 {
     internal static bool Show = true;
-
-    private static readonly FieldInfo? VisorPointField = AccessTools.Field(typeof(VisorEffect), "_visorPoint");
     private static GameObject? _hiddenPoint;
-    private static bool _installed;
 
-    internal static void Install()
+    internal static bool RenderPrefix(ShieldFilter __instance, ref RenderResult __result)
     {
-        if (_installed)
-            return;
-
-        Harmony harmony = new Harmony(NewCameraPlugin.PluginGuid + ".visor");
-        MethodInfo? render = AccessTools.Method(typeof(VisorEffect), "OnRenderImageImpl");
-        MethodInfo? prefix = typeof(VisorFilter).GetMethod(nameof(OnRenderImageImplPrefix), BindingFlags.NonPublic | BindingFlags.Static);
-        if (render != null && prefix != null)
-            harmony.Patch(render, prefix: new HarmonyMethod(prefix));
-
-        _installed = true;
-    }
-
-    private static bool OnRenderImageImplPrefix(VisorEffect __instance, RenderTexture source, RenderTexture destination)
-    {
-        if (!NewCameraSwitch.Enabled || Show)
+        GamePatches.Ran[(int)GamePatches.Id.Visor] = true;
+        if (!NewCameraSwitch.Enabled || Show || !Il2.Same(__instance._camera, NewCameraSwitch.GameCamera))
         {
-            if (_hiddenPoint != null)
+            if (_hiddenPoint is not null)
             {
-                if (_hiddenPoint)
+                if (_hiddenPoint != null)
                     _hiddenPoint.SetActive(true);
                 _hiddenPoint = null;
             }
-
             return true;
         }
-
-        if (VisorPointField?.GetValue(__instance) is GameObject point && point.activeSelf)
+        if (__instance._visorPoint is { } point && point != null && point.activeSelf)
         {
             point.SetActive(false);
             _hiddenPoint = point;
         }
-
-        RendererExtensions.BlitOrCopy(source, destination);
+        if (__instance.Visible && __instance.Intensity > 0f)
+            Il2.Once("Face shield: its filter is left out of the picture (F12 has a switch for it).");
+        __result = RenderResult.Skip;
         return false;
     }
 }

@@ -206,6 +206,9 @@ internal static class NewCameraSwitch
             HideoutGear.Release(player);
         HideoutCinemachine.Release();
         ChestStance.Release();
+        KnifeSwing.Reset();
+        MagazineCount.StopFollowing();
+        FirstPersonView.Forget();
         _skeletonOf = null;
         PoseHead = null;
         if (player == null || Enabled)
@@ -354,6 +357,15 @@ internal static class NewCameraSwitch
         // (aimed), then the camera recoil.
         _poseRotation = AimArms.FollowGun(player, _poseRotation);
         _poseRotation = AimArms.CameraRecoil(player, _poseRotation);
+        // The knife from the view as it is drawn.
+        try
+        {
+            KnifeSwing.Apply(player, _posePosition, _poseRotation);
+        }
+        catch (Exception e)
+        {
+            Il2.Once($"The knife's swing failed (said once): {e}");
+        }
         PoseHead = head;
         head.rotation = _headTurn * headRotation;
         AimArms.LiftHead(head);
@@ -361,6 +373,14 @@ internal static class NewCameraSwitch
         CameraPose.RaisePlaced(player);
         camera.transform.SetPositionAndRotation(_posePosition, _poseRotation);
         EarlyPlace.Drawn(_posePosition, _poseRotation);
+        try
+        {
+            MagazineCount.Place(camera);
+        }
+        catch (Exception e)
+        {
+            Il2.Once($"The magazine's count failed (said once): {e}");
+        }
         // (The bare eye aiming beside a goggle: the sight's picture as that eye sees it.)
         OpticPicture.Placed(_posePosition + TwoEyes.BareShift(_poseRotation));
 
