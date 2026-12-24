@@ -95,6 +95,8 @@ internal static class NewCameraSwitch
 
     internal static void LateUpdate()
     {
+        Hitches.Frame(_applied);
+        using Hitches.Timed timed = Hitches.Time(Hitches.Part.Late);
         Player? player = MainPlayer;
         bool mine = player != null && player.IsYourPlayer;
         EPointOfView view = mine ? player!.PointOfView : EPointOfView.FreeCamera;
@@ -227,6 +229,7 @@ internal static class NewCameraSwitch
 
     private static void PreCull(Camera camera, bool stack)
     {
+        using Hitches.Timed timed = Hitches.Time(Hitches.Part.PreCull);
         try
         {
             OnCameraPreCull(camera, stack);

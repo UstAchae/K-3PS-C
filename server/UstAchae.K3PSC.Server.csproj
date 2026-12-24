@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The server's part of the SPT 5.0.0 line: built apart from the client (K3PSC.Spt5.csproj). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>UstAchae.K3PSC.Server</AssemblyName>
+    <RootNamespace>UstAchae.K3PSC</RootNamespace>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <BaseIntermediateOutputPath>..\_build\server-obj\</BaseIntermediateOutputPath>
+    <OutputPath>..\_build\server\</OutputPath>
+    <DebugType>none</DebugType>
+    <Runtime Condition="'$(Runtime)'==''">D:\games\SPT-5.0.0\SPT_Runtime</Runtime>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="SemanticVersioning;SPTarkov.Common;SPTarkov.DI;SPTarkov.Server.Core" Private="false" />
+  </ItemGroup>
+  <PropertyGroup>
+    <AssemblySearchPaths>$(Runtime);$(AssemblySearchPaths)</AssemblySearchPaths>
+  </PropertyGroup>
+</Project>

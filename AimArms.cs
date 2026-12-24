@@ -131,6 +131,7 @@ internal static partial class AimArms
         _recoilStepTime = nFixedFrames > 0 ? deltaTime / nFixedFrames : 0f;
         deltaTime = Time.deltaTime;
         nFixedFrames = 1;
+        using Hitches.Timed timed = Hitches.Time(Hitches.Part.Sway);
         CalibratedSight.EveryFrame(__instance);
     }
 

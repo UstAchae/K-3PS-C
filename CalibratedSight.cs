@@ -20,7 +20,7 @@ internal static class CalibratedSight
 {
     private const float TapMetres = 5f;
     private const float HeldMetresPerSecond = 40f;
-    private const float HeldAfterSeconds = 0.15f;
+    private const float PanelSeconds = 0.1f;
 
     // By the sight's address; the sight itself kept with it, so that the address stays its own.
     private static readonly Dictionary<System.IntPtr, (SightComponent Sight, float Range)> Ranges = new();
@@ -28,8 +28,9 @@ internal static class CalibratedSight
     private static SightComponent? _appliedSight;
     private static int _shownMetres = -1;
     private static int _heldSign;
-    private static float _heldFrom;
-    private static float _tapped;
+    private static float _left;   // metres still to go of what the keys asked for
+    private static float _panelAt;
+    private static bool _panelDue;
 
     internal static void EveryFrame(ProceduralWeaponAnimation animation)
     {
@@ -72,38 +73,82 @@ internal static class CalibratedSight
         float wanted = Mathf.Clamp(range + Moved(animation), distances[0], distances[distances.Length - 1]);
         // Set by the game since (it does as the aim begins): the range here goes on.
         if (Mathf.Approximately(wanted, range) && Il2.Same(mod, _appliedSight) && animation._localCalibratePoint == _appliedPoint)
+        {
+            ShowRange(Mathf.RoundToInt(range), false);
+            Settled();
             return;
+        }
         bool setByGame = !Il2.Same(mod, _appliedSight) || animation._localCalibratePoint != _appliedPoint;
+        if (!Mathf.Approximately(wanted, range))
+            Ran(range, wanted);
         Ranges[mod.Pointer] = (mod, wanted);
         Apply(animation, mod, cache, distances, points, wanted);
         int metres = Mathf.RoundToInt(wanted);
         if (metres != _shownMetres || setByGame)
+            _panelDue = true;
+        ShowRange(metres, setByGame);
+    }
+
+    // The range said on the screen: the panel plays itself in anew each time, so not at every metre while the range runs.
+    private static void ShowRange(int metres, bool atOnce)
+    {
+        if (_panelDue && (atOnce || Time.unscaledTime >= _panelAt))
         {
+            _panelDue = false;
+            _panelAt = Time.unscaledTime + PanelSeconds;
             _shownMetres = metres;
             GamePlayerOwner.MyPlayer?.ShowAmmoCountZeroingPanel(metres.ToString());
         }
     }
 
-    // How far the keys have moved the range this frame, while aiming.
+    // How far the keys have moved the range this frame, while aiming: at one speed from the press on. A press is five metres,
+    // held it goes on past them. (Up to 3.0.0-dev.20, as in 2.x, the five metres came in one frame and the range then stood
+    // still for a moment before it ran on: "榴弹炮瞄具调整的过程有卡顿", the user's, 2026-12-24.)
     private static float Moved(ProceduralWeaponAnimation animation)
     {
-        float tapped = _tapped;
-        _tapped = 0f;
         if (!animation.IsAiming)
         {
             _heldSign = 0;
+            _left = 0f;
             return 0f;
         }
         int sign = (Input.GetKey(KeyCode.PageUp) ? 1 : 0) - (Input.GetKey(KeyCode.PageDown) ? 1 : 0);
         if (sign != _heldSign)
         {
             _heldSign = sign;
-            _heldFrom = Time.unscaledTime + HeldAfterSeconds;
-            return tapped + sign * TapMetres;
+            if (sign != 0)
+                _left = _left * sign > 0f ? _left + sign * TapMetres : sign * TapMetres;
         }
-        if (sign != 0 && Time.unscaledTime >= _heldFrom)
-            return tapped + sign * HeldMetresPerSecond * Time.unscaledDeltaTime;
-        return tapped;
+        float step = HeldMetresPerSecond * Time.unscaledDeltaTime;
+        float moved = sign != 0 ? sign * step : Mathf.Clamp(_left, -step, step);
+        _left = sign != 0 ? sign * Mathf.Max(0f, sign * _left - step) : _left - moved;
+        return moved;
+    }
+
+    // Said in the log for the first few adjustments: how evenly the range ran.
+    private static int _runs, _runFrames;
+    private static float _runFrom, _runTo, _runSlowest;
+
+    private static void Ran(float from, float to)
+    {
+        if (_runs >= 8)
+            return;
+        if (_runFrames++ == 0)
+        {
+            _runFrom = from;
+            _runSlowest = 0f;
+        }
+        _runTo = to;
+        _runSlowest = Mathf.Max(_runSlowest, Time.unscaledDeltaTime);
+    }
+
+    private static void Settled()
+    {
+        if (_runFrames == 0)
+            return;
+        _runs++;
+        Plugin.Log?.LogInfo($"Range of the sight: {_runFrom:0.0} to {_runTo:0.0} m in {_runFrames} frames, the slowest {_runSlowest * 1000f:0.0} ms.");
+        _runFrames = 0;
     }
 
     private static void Apply(ProceduralWeaponAnimation animation, SightComponent mod, ScopePrefabCache cache, Il2CppStructArray<int> distances, Il2CppStructArray<Vector3> points, float range)
@@ -158,7 +203,7 @@ internal static class CalibratedSight
         if (animation == null || !animation._adjustCollimatorsToTrajectory || !animation.IsAiming || !RangedSight(animation, out _, out _, out _, out _))
             return true;
         if (!Input.GetKey(KeyCode.PageUp) && !Input.GetKey(KeyCode.PageDown))
-            _tapped += command == ECommand.OpticCalibrationSwitchUp ? TapMetres : -TapMetres;
+            _left += command == ECommand.OpticCalibrationSwitchUp ? TapMetres : -TapMetres;
         __result = InputNode.ETranslateResult.Block;
         return false;
     }

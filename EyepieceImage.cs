@@ -110,6 +110,7 @@ internal static partial class NightVisionEyepieces
         GamePatches.Ran[(int)GamePatches.Id.ImageEffects] = true;
         if (_body is null && !_filled && !_shadersPlain && !FilterOff || __instance.Pointer == _otherEffects)
             return;
+        using Hitches.Timed timed = Hitches.Time(Hitches.Part.Effects);
         FeatureContext context = __instance._featureContext;
         Camera camera = context.Camera;
         if (!Il2.Same(camera, NewCameraSwitch.GameCamera))
