@@ -19,10 +19,9 @@ internal static partial class NightVisionEyepieces
 {
     private static readonly int SightWithId = Shader.PropertyToID("_JustachaeSightWith"), SightBeamsId = Shader.PropertyToID("_JustachaeSightBeams");
 
-    private static CommandBuffer? _sightBeams, _sightLay;
+    private static CommandBuffer? _sightLay;
     private static Camera? _sightOn;
     private static bool _sightFilled;
-    private static RenderTexture? _sightBeamsPicture;
     private static Material? _sightTube;
     private static readonly List<VialSeen> _sightVials = new();
     private static readonly Il2CppStructArray<Vector4> _sightShape = new(MaxVials), _sightTint = new(MaxVials);
@@ -73,33 +72,33 @@ internal static partial class NightVisionEyepieces
         _sightFilled = true;
         Matrix4x4 view = sight.worldToCameraMatrix, steady = sight.nonJitteredProjectionMatrix, jittered = sight.projectionMatrix;
         RenderTargetIdentifier target = new(BuiltinRenderTextureType.CameraTarget);
-        if (beams)
-        {
-            if (_sightBeamsPicture == null || _sightBeamsPicture.width != width || _sightBeamsPicture.height != height)
-            {
-                Drop(ref _sightBeamsPicture);
-                _sightBeamsPicture = new RenderTexture(width, height, 0, RenderTextureFormat.ARGBHalf) { name = "Justachae infrared lasers in the sight", filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave };
-                _sightBeamsPicture.Create();
-            }
-            _sightBeams!.SetRenderTarget(new RenderTargetIdentifier(_sightBeamsPicture), target);
-            _sightBeams.ClearRenderTarget(false, true, Color.clear);
-            DrawLasers(_sightBeams, sight, view, steady, width, height, InSight, height / 1024f);
-            HideSightPoints();
-            _sightBeams.SetViewProjectionMatrices(view, jittered);
-            _sightBeams.SetRenderTarget(target);
-        }
         if (lights)
             FillIrLights(sight, width, height);
         CommandBuffer lay = _sightLay!;
-        RenderTargetIdentifier with = new(SightWithId);
+        RenderTargetIdentifier with = new(SightWithId), picture = new(SightBeamsId);
+        if (beams)
+        {
+            float near = sight.nearClipPlane, far = sight.farClipPlane;
+            lay.GetTemporaryRT(SightBeamsId, width, height, 0, FilterMode.Bilinear, RenderTextureFormat.ARGBHalf);
+            lay.SetRenderTarget(picture);
+            lay.ClearRenderTarget(false, true, Color.clear);
+            lay.SetGlobalVector(SightMetresId, new Vector4((far / near - 1f) / far, 1f / far, 0f, 0f));
+            lay.SetGlobalVector(SightFrameId, new Vector4(1f / width, 1f / height, -0.5f * (jittered.m02 - steady.m02), -0.5f * (jittered.m12 - steady.m12)));
+            lay.SetViewProjectionMatrices(view, steady);
+            DrawLasers(lay, sight, steady, width, height, SightWhite);
+            lay.SetViewProjectionMatrices(view, jittered);
+            HideSightPoints();
+        }
         lay.GetTemporaryRT(SightWithId, width, height, 0, FilterMode.Bilinear, RenderTextureFormat.ARGBHalf);
-        lay.SetGlobalTexture(BeamsId, beams ? new RenderTargetIdentifier(_sightBeamsPicture) : new RenderTargetIdentifier(Texture2D.blackTexture));
+        lay.SetGlobalTexture(BeamsId, beams ? picture : new RenderTargetIdentifier(Texture2D.blackTexture));
         lay.SetGlobalTexture(IrLitId, lights ? IrLayerNow : new RenderTargetIdentifier(Texture2D.blackTexture));
         lay.Blit(target, with, _tube, BeamsAddPass);
         if (vials)
             LaySightVials(lay, with, sight, width, height, steady, jittered);
         lay.Blit(with, target);
         lay.ReleaseTemporaryRT(SightWithId);
+        if (beams)
+            lay.ReleaseTemporaryRT(SightBeamsId);
         Il2.Once($"Eyepieces: laid into the magnified sight's picture ({width}x{height}): {(beams ? "lasers" : "no lasers")}, {(lights ? "infrared lights" : "no infrared lights")}, {_sightVials.Count} tritium vial(s).");
     }
 
@@ -142,12 +141,10 @@ internal static partial class NightVisionEyepieces
 
     private static void AttachSight(Camera sight)
     {
-        _sightBeams ??= new CommandBuffer { name = "Justachae infrared lasers in the sight" };
         _sightLay ??= new CommandBuffer { name = "Justachae goggles' light in the sight" };
         if (_sightOn != null && Il2.Same(_sightOn, sight))
             return;
         DetachSight();
-        sight.AddCommandBuffer(CameraEvent.AfterForwardAlpha, _sightBeams);
         sight.AddCommandBuffer(CameraEvent.AfterEverything, _sightLay);
         _sightOn = sight;
     }
@@ -156,7 +153,6 @@ internal static partial class NightVisionEyepieces
     {
         if (_sightOn != null)
         {
-            _sightOn.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha, _sightBeams);
             _sightOn.RemoveCommandBuffer(CameraEvent.AfterEverything, _sightLay);
         }
         _sightOn = null;
@@ -167,7 +163,6 @@ internal static partial class NightVisionEyepieces
         if (!_sightFilled)
             return;
         _sightFilled = false;
-        _sightBeams!.Clear();
         _sightLay!.Clear();
     }
 
@@ -177,7 +172,6 @@ internal static partial class NightVisionEyepieces
         DetachSight();
         ClearSightPicture();
         _sightVials.Clear();
-        Drop(ref _sightBeamsPicture);
         if (_sightTube != null)
             UnityEngine.Object.Destroy(_sightTube);
         _sightTube = null;

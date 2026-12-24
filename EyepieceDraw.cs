@@ -392,7 +392,6 @@ internal static partial class NightVisionEyepieces
     {
         _first?.Clear();
         _motion?.Clear();
-        ClearBeams();
         ClearLaid();
     }
 
