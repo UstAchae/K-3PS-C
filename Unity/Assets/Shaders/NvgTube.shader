@@ -470,5 +470,34 @@ Shader "Justachae/NVG/Tube" {
    }
    ENDCG
   }
+  // 11: a magnified sight's lens, its mesh drawn over the frame the tube is given: what is there at _SightLight of its light
+  // (EyepieceScope.cs). Not where something nearer stands before it (the eyepiece's rim, as the gun sways): its own distance
+  // against the frame's depth, which is drawn jittered and may be smaller than the frame.
+  Pass {
+   Cull Off ZWrite Off ZTest Always Blend Zero SrcColor
+   CGPROGRAM
+   #pragma vertex vert
+   #pragma fragment frag
+   #pragma target 3.5
+   #include "UnityCG.cginc"
+   UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
+   float _SightLight;
+   float4 _SightFrame;   // xy one over the frame's size, zw where in the depth the frame's point is, from it
+   float4 _SightMetres;  // a raw depth to metres: 1 / (x * raw + y)
+   struct v2f { float4 pos : SV_POSITION; float ahead : TEXCOORD0; };
+   v2f vert (float4 vertex : POSITION) {
+    v2f o;
+    o.pos = UnityObjectToClipPos(vertex);
+    o.ahead = -UnityObjectToViewPos(vertex).z;
+    return o;
+   }
+   float4 frag (v2f i) : SV_Target {
+    float raw = SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(i.pos.xy * _SightFrame.xy + _SightFrame.zw, 0, 0));
+    if (1 / (_SightMetres.x * raw + _SightMetres.y) < i.ahead - 0.004)
+     discard;
+    return float4(_SightLight.xxx, 1);
+   }
+   ENDCG
+  }
  }
 }

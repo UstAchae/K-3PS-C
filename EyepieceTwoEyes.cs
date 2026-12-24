@@ -48,7 +48,9 @@ internal static partial class TwoEyes
     {
         bool now = Now;
         _shareBare = now ? BareSide : 0f;
-        _aim = now ? CameraPosition.ViewAimed : 0f;
+        // (Out and back by how far the gun has come over to the bare eye's shoulder as well: up to 3.0.0-dev.17, as in 2.x, the
+        // second gun stood there at half and both had jumped apart from one frame to the next, halfway through the change.)
+        _aim = now ? CameraPosition.ViewAimed * Mathf.SmoothStep(0f, 1f, 2f * _shareBare - 1f) : 0f;
         if (now && BareAimsAny && LeadKey.IsDown())
         {
             BareLeads = !BareLeads;

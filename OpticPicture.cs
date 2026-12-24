@@ -59,6 +59,9 @@ internal static class OpticPicture
         }
     }
 
+    // The field of its camera (degrees); 0 with none at work.
+    internal static float FieldNow => _camera != null && _camera.isActiveAndEnabled ? _camera.fieldOfView : 0f;
+
     private static bool Ours(ProceduralWeaponAnimation? animation) =>
         NewCameraSwitch.Enabled && Il2.Same(NewCameraSwitch.MainPlayer?.ProceduralWeaponAnimation, animation);
 

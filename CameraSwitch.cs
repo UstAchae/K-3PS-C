@@ -128,14 +128,9 @@ internal static class NewCameraSwitch
         CameraNear.Apply();
         ChestStance.Update(player!);
         OpticPicture.Update(player!);
-        CameraPosition.UpdateAimEye(player!);
-        TwoEyes.Update();
-        AimArms.Apply(player!);
-        BodySkins.EnsureBody(player!);
-        HideoutCinemachine.Update(player!);
-        HideoutGear.Update(player!);
-        BodyVisibility.Apply(player!);
-        HideoutNight.Update(player!);
+        // The goggles first: whether they are before one eye this frame decides where the camera goes and what is drawn, and
+        // the two must agree. (Up to 3.0.0-dev.17 they came last: as the goggles were flipped while aiming, for one frame at
+        // each end they were drawn for one state with the camera still where the other had it.)
         try
         {
             NightVisionEyepieces.Update(player!);
@@ -144,6 +139,14 @@ internal static class NewCameraSwitch
         {
             Il2.Once($"The eyepieces' update failed (said once): {e}");
         }
+        CameraPosition.UpdateAimEye(player!);
+        TwoEyes.Update();
+        AimArms.Apply(player!);
+        BodySkins.EnsureBody(player!);
+        HideoutCinemachine.Update(player!);
+        HideoutGear.Update(player!);
+        BodyVisibility.Apply(player!);
+        HideoutNight.Update(player!);
         _applied = true;
         _appliedTo = player;
         if (!_reported && Time.time - _appliedAt > ReportSeconds)
