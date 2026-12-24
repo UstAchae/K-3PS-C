@@ -15,8 +15,10 @@ namespace EFTNewCamera;
 // own goggles as bright as each tube is (warming up, dying away); on the player's models shown elsewhere (the overview, the
 // inventory, the loading screen) and on anyone else's, while they are switched on. The game's own light there, a green point
 // at the eye 5 cm all round, is off meanwhile.
-// (From NightVisionFaceLight.cs and NightVisionPreviewMounts.cs for the SPT 5.0.0 line. Plain lights, not the game's volumetric
-// ones: the light goes through a finger's breadth of air, which sends nothing to be seen to the side.)
+// And, at the user's wish, in the air on its way there (NvgAirLight.shader): far stronger than air would show it, by a setting of
+// its own, 0 for none. Not by the game's volumetric lights, which only its main and scope cameras draw: the models shown apart
+// would have none.
+// (From NightVisionFaceLight.cs and NightVisionPreviewMounts.cs for the SPT 5.0.0 line.)
 internal static partial class NightVisionEyepieces
 {
     private const float FaceLightRange = 0.15f;        // m, beyond the lens
@@ -24,6 +26,20 @@ internal static partial class NightVisionEyepieces
     private const float FaceLightIntensity = 10f;
     private const float OthersFaceLightReach = 25f;     // m: beyond it a face is some pixels wide, its light left out
     private const int CookieSize = 128;
+    internal static float AirLight = 1f;
+    private const float AirGlow = 0.2f;                 // the frame's light, a way across the whole beam
+    private const float AirReach = 0.045f;              // m, from the lens: past the eye, where the face has cut it off
+    private const float AirFrom = 0.2f, AirWhole = 0.35f;   // m: the camera by the eyepiece looks through the beam, not at it
+    private const int AirSlices = 32;
+    private static Material? _air;
+    private static Mesh? _airSlices;
+    private static readonly int AirId = Shader.PropertyToID("_Air"), AirLightId = Shader.PropertyToID("_AirLight"), SlicesId = Shader.PropertyToID("_Slices");
+
+    private sealed class AirBeam
+    {
+        internal MeshRenderer Renderer = null!;
+        internal Material Material = null!;
+    }
 
     private sealed class FaceGlow
     {
@@ -33,6 +49,8 @@ internal static partial class NightVisionEyepieces
         internal bool Others;                   // another player's in the raid: lit near the camera only
         internal bool Lit;
         internal readonly List<(Light Light, float Behind, int Tube)> Lights = new();
+        internal readonly List<float> Radii = new();
+        internal AirBeam[]? Air;                // one a light, made when first lit
     }
 
     private static readonly Dictionary<int, Texture2D> FaceCookies = new();   // by lens radius (0.01 mm)
@@ -69,6 +87,7 @@ internal static partial class NightVisionEyepieces
             light.renderMode = LightRenderMode.ForcePixel;
             light.enabled = false;
             glow.Lights.Add((light, behind, i));
+            glow.Radii.Add(radius);
         }
         return glow;
     }
@@ -81,24 +100,88 @@ internal static partial class NightVisionEyepieces
                 UnityEngine.Object.Destroy(light.gameObject);
         }
         glow.Lights.Clear();
+        if (glow.Air != null)
+        {
+            foreach (AirBeam beam in glow.Air)
+            {
+                if (beam.Material != null)
+                    UnityEngine.Object.Destroy(beam.Material);
+            }
+            glow.Air = null;
+        }
         // The game's own light back as the game has it. (The worn goggles': KeepGlow.)
         if (glow.Model is not null && glow.Switch != null && glow.Switch._light is { } own && own != null)
             own.enabled = glow.Switch._nightVision?.Togglable is { On: true };
     }
 
-    private static void Shine(FaceGlow glow, bool lit, float[]? powers)
+    // A beam's slices on each of its lights, going with it.
+    private static AirBeam[] MakeAir(FaceGlow glow)
+    {
+        if (_airSlices == null)
+        {
+            Vector3[] corners = new Vector3[AirSlices * 4];
+            int[] triangles = new int[AirSlices * 6];
+            for (int i = 0; i < AirSlices; i++)
+            {
+                corners[i * 4] = new Vector3(-1f, -1f, i);
+                corners[i * 4 + 1] = new Vector3(1f, -1f, i);
+                corners[i * 4 + 2] = new Vector3(1f, 1f, i);
+                corners[i * 4 + 3] = new Vector3(-1f, 1f, i);
+                int v = i * 4, t = i * 6;
+                triangles[t] = triangles[t + 3] = v;
+                triangles[t + 1] = v + 1;
+                triangles[t + 2] = triangles[t + 4] = v + 2;
+                triangles[t + 5] = v + 3;
+            }
+            _airSlices = new Mesh { name = "Justachae NVG air light", hideFlags = HideFlags.DontSave };
+            _airSlices.vertices = new Il2CppStructArray<Vector3>(corners);
+            _airSlices.triangles = new Il2CppStructArray<int>(triangles);
+            // (The shader places them; the bounds are the beam's, about the lens, in the light's frame.)
+            _airSlices.bounds = new Bounds(new Vector3(0f, 0f, 0.05f), Vector3.one * 0.2f);
+        }
+        AirBeam[] made = new AirBeam[glow.Lights.Count];
+        for (int i = 0; i < made.Length; i++)
+        {
+            (Light light, float behind, int _) = glow.Lights[i];
+            Material material = new(_air!) { hideFlags = HideFlags.DontSave };
+            material.SetVector(AirId, new Vector4(behind, glow.Radii[i], Mathf.Tan(FaceField * 0.5f * Mathf.Deg2Rad), AirReach));
+            material.SetFloat(SlicesId, AirSlices);
+            GameObject holder = light.gameObject;
+            holder.AddComponent<MeshFilter>().sharedMesh = _airSlices;
+            MeshRenderer renderer = holder.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            renderer.enabled = false;
+            made[i] = new AirBeam { Renderer = renderer, Material = material };
+        }
+        Il2.Once($"Eyepieces: their light is drawn in the air too, {AirSlices} slices a lens.");
+        return made;
+    }
+
+    private static void Shine(FaceGlow glow, bool lit, float[]? powers, float air)
     {
         if (!lit && !glow.Lit)
             return;
         glow.Lit = lit;
         Color color = lit ? Phosphor(glow.Switch?._nightVision) : Color.black;
         float scale = lit ? glow.Body.lossyScale.x : 1f;
-        foreach ((Light light, float behind, int tube) in glow.Lights)
+        if (air > 0.001f && lit && glow.Air == null && _air != null && glow.Lights.TrueForAll(l => l.Light != null))
+            glow.Air = MakeAir(glow);
+        for (int i = 0; i < glow.Lights.Count; i++)
         {
+            (Light light, float behind, int tube) = glow.Lights[i];
             if (light == null)
                 continue;
             float power = !lit ? 0f : powers == null ? 1f : powers[tube];
             light.enabled = power > 0.01f;
+            if (glow.Air != null && glow.Air[i].Renderer != null)
+            {
+                bool seen = power * air > 0.001f;
+                glow.Air[i].Renderer.enabled = seen;
+                if (seen)
+                    glow.Air[i].Material.SetVector(AirLightId, color * (AirGlow * power * air));
+            }
             if (power <= 0.01f)
                 continue;
             light.color = color;
@@ -127,7 +210,10 @@ internal static partial class NightVisionEyepieces
     {
         if (_wornGlow == null || _body == null)
             return;
-        Shine(_wornGlow, lit, _power);
+        float air = 0f;
+        if (lit && AirLight > 0f && _wornGlow.Lights.Count > 0 && _wornGlow.Lights[0].Light is { } first && first != null && NewCameraSwitch.GameCamera is { } eye && eye != null)
+            air = AirLight * Mathf.InverseLerp(AirFrom, AirWhole, (first.transform.position - eye.transform.position).magnitude);
+        Shine(_wornGlow, lit, _power, air);
         if (lit)
             Il2.Once($"Eyepieces: their light is on the wearer's face, from {_wornGlow.Lights.Count} lens(es).");
     }
@@ -154,7 +240,10 @@ internal static partial class NightVisionEyepieces
 
     private static void UpdateShownGlows()
     {
-        Camera? eye = _shownGlows.Count > 0 ? NewCameraSwitch.GameCamera : null;
+        if (_shownGlows.Count == 0)
+            return;
+        LoadShaders();
+        Camera? eye = NewCameraSwitch.GameCamera;
         Vector3 from = eye != null ? eye.transform.position : Vector3.zero;
         for (int i = _shownGlows.Count - 1; i >= 0; i--)
         {
@@ -171,7 +260,7 @@ internal static partial class NightVisionEyepieces
             Light? own = glow.Switch._light;
             if (own != null && own.enabled)
                 own.enabled = false;
-            Shine(glow, lit, null);
+            Shine(glow, lit, null, AirLight);
             if (lit)
                 Il2.Once($"Eyepieces: their light is on the face of {(glow.Others ? "another player" : "a model of the player shown apart")}.");
         }

@@ -113,6 +113,8 @@ internal static partial class Lang
         ["T-7 翻下并打开时，按一下画面放大到 2 倍（数码放大：只把中间拉大，不会更清楚）。右上角显示当前倍率。"] = "With the T-7 down and on, zooms the picture to 2x (digital zoom: the middle is enlarged, not made clearer). The current zoom shows at the top right.",
         ["T-7 缩小"] = "T-7 zoom out",
         ["按一下回到 1 倍。"] = "Back to 1x.",
+        ["目镜照脸的体积光"] = "Eyepiece light in the air",
+        ["目镜的光从镜片照到脸上的路上，空气里看得见的光有多亮。现实里几乎看不见，这一项是为了好看。0 是关掉，只剩照在脸上的光。"] = "How brightly the eyepieces' light shows in the air on its way from the lens to the face. In reality it can hardly be seen; this is for looks. 0 turns it off, leaving the light on the face alone.",
         ["氚光亮度"] = "Tritium brightness",
         ["透过夜视仪看氚光机瞄（以及游戏里做了氚光的其他瞄具）：每个氚光点被物镜散成一个亮度均匀、边缘清楚的圆盘，离眼睛越近圆盘越大、越暗。这一项调这些圆盘有多亮，0 是不画。"] = "Tritium iron sights (and other sights with tritium in the game) through night vision: the objective spreads each tritium dot into an evenly lit disc with a sharp edge, larger and dimmer the closer it is to the eye. This sets how bright the discs are; 0 does not draw them.",
         ["双眼平移比例"] = "Eyepiece merge",

@@ -72,6 +72,7 @@ internal static partial class NightVisionEyepieces
             _glow = Of("Justachae/NVG/Glow");
             _tube = Of("Justachae/NVG/Tube");
             _meshRead = Of("Justachae/NVG/MeshRead");
+            _air = Of("Justachae/NVG/AirLight");
             _directMaterial = Of("Justachae/NVG/Direct");
             _lensMapMaterial = Of("Justachae/NVG/LensMask");
             _defocus = Of("Justachae/NVG/Defocus");
