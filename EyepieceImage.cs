@@ -27,6 +27,10 @@ internal static partial class NightVisionEyepieces
 
     private static bool ImageReady => _binocular != null && !_broken && GamePatches.Ran[(int)GamePatches.Id.ImageEffects];
 
+    // The fisheye's lens: null until the shaders are read.
+    private static Material? _fisheye;
+    internal static Material? FisheyeMaterial => LoadShaders() ? _fisheye : null;
+
     // For ScreenMark: null until the shaders are read.
     internal static Material? TubeMaterial => LoadShaders() ? _tube : null;
 
@@ -77,6 +81,7 @@ internal static partial class NightVisionEyepieces
             _lensMapMaterial = Of("Justachae/NVG/LensMask");
             _defocus = Of("Justachae/NVG/Defocus");
             _thermalScreen = Of("Justachae/NVG/ThermalScreen");
+            _fisheye = Of("Justachae/Fisheye");
             binocular = Of("Justachae/NVG/Binocular");
         }
         if (binocular == null || _glow == null || _tube == null || _directMaterial == null || _lensMapMaterial == null)
@@ -117,7 +122,7 @@ internal static partial class NightVisionEyepieces
     internal static void ImageEffectsPostfix(GameEffects __instance)
     {
         GamePatches.Ran[(int)GamePatches.Id.ImageEffects] = true;
-        if (_body is null && !_filled && !_shadersPlain && !FilterOff || __instance.Pointer == _otherEffects)
+        if (_body is null && !_filled && !_shadersPlain && !FilterOff && !Fisheye.On || __instance.Pointer == _otherEffects)
             return;
         using Hitches.Timed timed = Hitches.Time(Hitches.Part.Effects);
         FeatureContext context = __instance._featureContext;
@@ -151,6 +156,7 @@ internal static partial class NightVisionEyepieces
                 Il2.Once($"Eyepieces: letting go failed too: {again}");
             }
         }
+        Fisheye.Draw(context, camera, __instance._injectionPoint, __instance.HasEnabledEffects);
     }
 
     private static bool _filled, _orderNoted;

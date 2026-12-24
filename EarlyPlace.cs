@@ -25,6 +25,7 @@ internal static class EarlyPlace
     internal static void Prefix()
     {
         GamePatches.Ran[(int)GamePatches.Id.EarlyPlace] = true;
+        Fisheye.Widen();
         if (_headFrame == Time.frameCount || !NewCameraSwitch.Applied || NewCameraSwitch.GameCamera is not { } camera || camera == null
             || NewCameraSwitch.MainPlayer?.PlayerBones?.Head?.Original is not { } head || head == null)
             return;

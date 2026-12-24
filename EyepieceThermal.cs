@@ -236,7 +236,7 @@ internal static partial class NightVisionEyepieces
     private static void Narrow(Camera camera)
     {
         WidenAgain(camera);
-        if (!_thermalNow || !_direct || !Active || _device.FieldRect.x <= 0f)
+        if (!_thermalNow || !_direct || !Active || _device.FieldRect.x <= 0f || Fisheye.On)
             return;
         Quaternion seen = camera.transform.rotation;
         Vector3 ahead = Quaternion.Inverse(seen) * -(Forward(CentreLensA) + Forward(CentreLensB));

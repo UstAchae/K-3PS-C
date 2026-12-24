@@ -61,6 +61,14 @@ internal static class NewCameraSwitch
     // Placed by this mod this frame and carried off by something else since: a free camera.
     internal static bool CarriedOff(Camera camera) => _poseFrame == Time.frameCount && (camera.transform.position - _posePosition).sqrMagnitude > 1e-4f;
 
+    // Where the camera was for the frame just drawn.
+    internal static bool LastPose(out Vector3 position, out Quaternion rotation)
+    {
+        position = _posePosition;
+        rotation = _poseRotation;
+        return _applied && _poseFrame == Time.frameCount - 1;
+    }
+
     // Where this mod has the camera for this player (last placed: this frame, or the one before if not yet this one).
     internal static bool CameraOf(Player player, out Vector3 position, out Quaternion rotation)
     {
@@ -245,13 +253,17 @@ internal static class NewCameraSwitch
             GunBounds.HeadDrawn(camera);
         }
         if (camera != null)
+        {
             NightVisionEyepieces.OnCameraPostRender(camera, Il2.Same(camera, GameCamera));
+            Fisheye.PostRender(camera);
+        }
     }
 
     private static void PreCull(Camera camera, bool stack)
     {
         Hitches.Culling();
         using Hitches.Timed timed = Hitches.Time(Hitches.Part.PreCull);
+        Fisheye.Reassert();
         try
         {
             OnCameraPreCull(camera, stack);

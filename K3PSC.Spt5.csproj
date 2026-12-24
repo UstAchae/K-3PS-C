@@ -21,7 +21,7 @@
     <Game Condition="'$(Game)' == ''">D:\games\SPT-5.0.0</Game>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Plugin.cs;CameraSwitch.cs;Il2.cs;Hitches.cs;EarlyPlace.cs;GamePatches.cs;AimHead.cs;PoseMath.cs" />
+    <Compile Include="Plugin.cs;CameraSwitch.cs;Il2.cs;Hitches.cs;EarlyPlace.cs;FisheyeView.cs;GrassView.cs;GamePatches.cs;AimHead.cs;PoseMath.cs" />
     <Compile Include="CameraPosition.cs;CameraDirection.cs;CameraNear.cs;EyeTurn.cs;BodyHooks.cs;VestibularView.cs" />
     <Compile Include="BodyVisibility.cs;BodySkins.cs;InteractionRay.cs" />
     <Compile Include="AimArms.cs;AimReport.cs;StanceReport.cs;AimStamina.cs;AimSway.cs;AimFieldOfView.cs;LimbIk.cs;HandsOffset.cs;ChestStance.cs;KnifeSwing.cs;FirstPersonView.cs;MagazineCount.cs;VisorFilter.cs" />

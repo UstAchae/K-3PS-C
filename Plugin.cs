@@ -16,7 +16,7 @@ public sealed class Plugin : BasePlugin
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
     public const string PluginVersion = "3.0.0";
-    public const string Stage = "3.0.0-dev.40";   // (a BepInEx version has no room for it: said in the log)
+    public const string Stage = "3.0.0-dev.41";   // (a BepInEx version has no room for it: said in the log)
 
     internal new static ManualLogSource? Log;
     internal static Plugin? Instance;
@@ -41,6 +41,31 @@ public sealed class Plugin : BasePlugin
 
     private ConfigEntry<float> Number(string section, string key, float value, float least, float most, string description) =>
         SettingsLayout.Bind(Config, section, key, value, new ConfigDescription(description, new AcceptableValueRange<float>(least, most)));
+
+    private const string FisheyeLight = "省性能", FisheyeSharp = "高清";
+    private static GUIStyle? _warning;
+
+    // The fisheye's clarity in F12: "high" in red, with what it costs said in place, not left to the tooltip.
+    private static void DrawFisheyeClarity(ConfigEntryBase entry)
+    {
+        bool sharp = (string)entry.BoxedValue == FisheyeSharp;
+        Color color = GUI.color;
+        GUILayout.BeginVertical();
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Toggle(!sharp, Lang.T(FisheyeLight), GUI.skin.button, GUILayout.ExpandWidth(true)) && sharp)
+            entry.BoxedValue = FisheyeLight;
+        GUI.color = new Color(1f, 0.35f, 0.3f);
+        if (GUILayout.Toggle(sharp, Lang.T(FisheyeSharp) + Lang.T("（极吃性能）"), GUI.skin.button, GUILayout.ExpandWidth(true)) && !sharp)
+            entry.BoxedValue = FisheyeSharp;
+        GUILayout.EndHorizontal();
+        _warning ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, wordWrap = true };
+        GUI.color = sharp ? new Color(1f, 0.35f, 0.3f) : new Color(1f, 0.8f, 0.3f);
+        GUILayout.Label(Lang.T(sharp
+            ? "【注意】高清正在开启：按更高的分辨率渲染，帧数会下降，显存占用会增加。卡顿就换回省性能，或调低下面的清晰度补偿。"
+            : "高清画面中心更清楚，但极吃性能和显存，配置不够不要开。"), _warning);
+        GUI.color = color;
+        GUILayout.EndVertical();
+    }
 
     private void Bind()
     {
@@ -124,6 +149,14 @@ public sealed class Plugin : BasePlugin
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "双眼平移比例", 0.8f,
             new ConfigDescription("两个目镜往中间合多少：1 是各自正好对准画面中间，0 是不合。画面里的景物始终完整，这里只改变目镜的样子。",
             new AcceptableValueRange<float>(0f, 1.2f), new ConfigurationManagerAttributes { Order = 1 })), v => NightVisionEyepieces.EyeShift = v);
+
+        Follow(SettingsLayout.Bind(Config, "鱼眼", "启用", false, "画面像透过执法记录仪、运动相机那样的广角镜头看：视野更宽，直线往外弯，四角有镜头的暗角。作用在整个游戏画面上，瞄准时的瞄具、头戴夜视仪和热成像的目镜也一起变形。画面中心是放大过的，由下面的“清晰度方式”决定怎么补。"), v => Fisheye.Enabled = v);
+        Follow(Number("鱼眼", "视野", 120f, 100f, 140f, "鱼眼开着时，屏幕左边缘到右边缘之间的角度（度）。游戏设置里的视野是上下方向的，75 在 16:9 屏幕上大约相当于这里的 107。"), v => Fisheye.Field = v);
+        Follow(Number("鱼眼", "弯曲", 0.4f, 0f, 1f, "0：不弯，是同样视野的普通广角画面，中心不放大，边缘的东西被拉得很大。1：完全的鱼眼，画面中间往外鼓，边缘压得扁。默认 0.4 接近执法记录仪、运动相机的感觉。"), v => Fisheye.Curve = v);
+        Follow(Number("鱼眼", "暗角", 0.6f, 0f, 1f, "镜头四角变暗：越往边缘越暗，开大后四角露出镜筒的黑色圆边。0 是没有暗角。"), v => Fisheye.Vignette = v);
+        Follow(SettingsLayout.Bind(Config, "鱼眼", "清晰度方式", FisheyeLight, new ConfigDescription("鱼眼把画面中心放大了，中心会变软。省性能：不提高渲染分辨率，中心用更锐利的插值放大，边缘多点取平均，几乎没有额外开销，这是一般游戏的做法。高清：按更高的分辨率渲染，真正把中心的细节补回来（程度由“清晰度补偿”决定）。高清很吃性能和显存，而且要开着 DLSS 或 FSR 才起作用：最多补到它们省下的那么多（画质档每边约 1.5 倍），DLAA 下补不了。",
+            new AcceptableValueList<string>(FisheyeLight, FisheyeSharp), new ConfigurationManagerAttributes { CustomDrawer = DrawFisheyeClarity })), v => Fisheye.HighResolution = v == FisheyeSharp);
+        Follow(Number("鱼眼", "清晰度补偿", 1f, 0f, 2f, "只在清晰度方式为“高清”时起作用。0：不补，没有额外开销。1：把鱼眼对中心的放大补回来。大于 1：比放大的更多，能减轻草地、远处细线的闪烁。代价按平方增长：默认视野和弯曲下，1 约 1.8 倍像素。最多到 DLSS 或 FSR 省下的那么多，再往上调没有变化。"), v => Fisheye.Detail = v);
 
         Follow(SettingsLayout.Bind(Config, "人物", "显示头部", false, "画出自己的头。关掉时头只投阴影，画面里看不见。"), v => BodyVisibility.ShowHead = v);
         Follow(SettingsLayout.Bind(Config, "人物", "显示头部装备", true, "画出头盔和帽子。关掉后头部装备不画，但头盔上挂的夜视仪、热成像和它们的支架照常画出（用来对付全封闭头盔挡住视线）。"), v => BodyVisibility.ShowHeadwear = v);
@@ -304,7 +337,11 @@ public sealed class Host : MonoBehaviour
         Camera.onPostRender = Il2CppSystem.Delegate.Combine(Camera.onPostRender, _postRender).Cast<Camera.CameraCallback>();
     }
 
-    public void Update() => Hitches.Updating();
+    public void Update()
+    {
+        Hitches.Updating();
+        Fisheye.GiveBack();
+    }
 
     public void LateUpdate()
     {
