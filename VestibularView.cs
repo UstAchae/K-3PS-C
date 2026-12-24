@@ -189,6 +189,13 @@ internal static class VestibularView
                 return true;
             if (hands != null && (hands.TryCast<Player.MedsController>() != null || hands.TryCast<Player.QuickUseItemController>() != null))
                 return true;
+            // Firing blind, over cover or round it, the head is turned well away for as long as the gun is held out: no look
+            // at the hands (each shot counts as an action, and the view swung some 15 degrees to the right with it).
+            if (player.ProceduralWeaponAnimation?.BlindfireBlender is { } blind && (blind.Target != 0f || blind.Value != 0f))
+            {
+                Il2.Once("Balance: firing blind, the view keeps to the look while shooting.");
+                return false;
+            }
             // Sprinting is left out: actions stop a sprint, and the sprint pose may not count as the hands' idle.
             if (player.MovementContext?.CurrentState?.Name != EPlayerState.Sprint
                 && hands?.TryCast<Player.FirearmController>() is Player.FirearmController firearm && firearm.FirearmsAnimator != null

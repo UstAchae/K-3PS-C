@@ -11,18 +11,17 @@ namespace EFTNewCamera;
 // hands and arms follow it. (Up to 2.0.x only the blade's place was, the arm turned about the shoulder: the body's lean
 // and twist in moving stayed in the blade's angle; the user's, 2026-12-24.)
 //
-// While it swings the game has the weapon in the body's own right palm (the swing clips' Hand_Right), and in first person
-// it first puts the body's upper arms where the hands' own skeleton has them (PlayerBones.SetShoulders), which turns with
-// the look alone. In third person it leaves that out: the arm hangs from the body, and leaning into a run forward the
-// blade came low, backing away high (3.0.0-dev.33). The same is done here to the pose the game left, before it is laid
-// from the eye.
+// The game has two swings: the hands' own, which its first person shows, and the body's, for others to see. The body's is
+// on the animator's Weapon layer, off in first person; in third person it takes the weapon over altogether (Weapon_3rd,
+// Hand_Right), and the knife then goes with the body: low as it leans into a run, high as it backs away (3.0.0-dev.34:
+// 20 degrees below the middle going forward, 8 going back). So the hands' own pose is taken here, from before the body's
+// is put on it (PlayerBones.Offset and DeltaRotation), and it depends on the look alone.
 internal static class KnifeSwing
 {
     private const float InSeconds = 0.12f;
     private const float OutSeconds = 0.2f;
     private const int AccountsMost = 40;
 
-    private static readonly int ShoulderCurve = Animator.StringToHash("Shoulder_Right");
     private static float _weight;
     private static Player.AbstractHandsController? _hands;
     private static Player.BaseKnifeController? _knife;
@@ -48,7 +47,7 @@ internal static class KnifeSwing
     // Each swing's account in the log: what the body's lean would have left in the blade's angle, what is left of it with
     // the swing fully in, and how far the blade was drawn in for the arm.
     private static bool _inSwing;
-    private static float _bodyTurn, _left, _cut, _moved, _speed, _miss, _ahead, _aheadOut, _shoulder, _reachOut, _high, _highBefore;
+    private static float _bodyTurn, _left, _cut, _moved, _speed, _miss, _ahead, _aheadOut, _apart, _reachOut, _across, _high, _highBefore;
     private static int _accounts;
 
     private static bool Swinging(Player player)
@@ -82,13 +81,13 @@ internal static class KnifeSwing
         if (swinging && !_inSwing)
         {
             _inSwing = true;
-            _bodyTurn = _left = _cut = _moved = _speed = _miss = _aheadOut = _shoulder = _reachOut = _high = _highBefore = 0f;
+            _bodyTurn = _left = _cut = _moved = _speed = _miss = _aheadOut = _apart = _reachOut = _high = _highBefore = 0f;
         }
         else if (!swinging && _inSwing)
         {
             _inSwing = false;
             if (_accounts++ < AccountsMost)
-                Plugin.Log?.LogInfo($"Knife swing: furthest out the blade is seen {_high:F1} deg high (without the shoulder put as in first person {_highBefore:F1}), going ahead at {_aheadOut:F1} m/s, shoulder share {_shoulder:F2}; the body turned from the view by up to {_bodyTurn:F1} deg; the blade's turn off the game's first person by {_left:F2} deg once in; moved up to {_moved:F2} m, drawn in along the sight by up to {_cut:F2} m (arm too short); the hand off the handle by {_miss * 100f:F1} cm at most; speed {_speed:F1} m/s, state {player.MovementContext?.CurrentState?.Name}.");
+                Plugin.Log?.LogInfo($"Knife swing: furthest out the blade is seen {_high:F1} deg high (by the body's swing {_highBefore:F1}; the two up to {_apart * 100f:F0} cm apart), {_across:F1} deg to the right, {_reachOut * 100f:F0} cm ahead, going ahead at {_aheadOut:F1} m/s; the body turned from the view by up to {_bodyTurn:F1} deg; the blade's turn off the game's first person by {_left:F2} deg once in; moved up to {_moved:F2} m, drawn in along the sight by up to {_cut:F2} m (arm too short); the hand off the handle by {_miss * 100f:F1} cm at most; speed {_speed:F1} m/s, state {player.MovementContext?.CurrentState?.Name}.");
         }
         if (_knife == null || _weight <= 0f)
             return;
@@ -109,26 +108,19 @@ internal static class KnifeSwing
 
         // From the game's camera (in the frame it stands in), and the same from the eye.
         Vector3 bladePoint = blade.transform.TransformPoint(box.center);
+        // Where the first person has the weapon: as the hands' own skeleton and the hand springs leave it.
         Vector3 bladeThere = bladePoint;
-        Quaternion shoulderTurn = Quaternion.identity;
-        float share = 0f;
-        if (bones.Shoulders is { Length: > 1 } shoulders && bones.Shoulders_Anim is { Length: > 1 } steady && shoulders[1] is { } arm && steady[1] is { } armThere && arm != null && armThere != null)
+        Quaternion own = Quaternion.identity;
+        if (weapon.parent is { } holder && holder != null)
         {
-            // As much as first person moves the arm, and as much as the weapon is in that arm's palm.
-            share = 1f - Mathf.Clamp01(player.GetCurveValue(ShoulderCurve));
-            float palmShare = 1f - Mathf.Clamp01(player._firstPersonRightHand);
-            Vector3 armPosition = arm.position;
-            Quaternion armRotation = arm.rotation;
-            Quaternion whole1 = Quaternion.Slerp(armRotation, armThere.rotation, share) * Quaternion.Inverse(armRotation);
-            Vector3 moved = Vector3.Lerp(armPosition, armThere.position, share) + whole1 * (bladePoint - armPosition);
-            bladeThere = Vector3.Lerp(bladePoint, moved, palmShare);
-            shoulderTurn = Quaternion.Slerp(Quaternion.identity, whole1, palmShare);
-            share *= palmShare;
+            Quaternion there = holder.rotation * bones.DeltaRotation;
+            own = there * Quaternion.Inverse(weapon.rotation);
+            bladeThere = holder.TransformPoint(bones.Offset) + own * (bladePoint - weapon.position);
         }
         Vector3 offset = spring.CameraOffset + animation._cameraByFOVOffset;
         Vector3 seen = frame.InverseTransformPoint(bladeThere) - offset;
         Vector3 target = eye + view * seen;
-        Quaternion whole = view * Quaternion.Inverse(frame.rotation) * shoulderTurn;
+        Quaternion whole = view * Quaternion.Inverse(frame.rotation) * own;
 
         // Where the arm does not reach that far (the eye is higher and further from the shoulder than the game's camera),
         // the knife comes in along the line of sight: on screen it stays where it is, turned as it is, only nearer.
@@ -175,7 +167,7 @@ internal static class KnifeSwing
             leftPosition = Vector3.Lerp(leftHand!.position, Carried(leftHand.position), left);
             leftRotation = Quaternion.Slerp(leftHand.rotation, _turn * leftHand.rotation, left);
         }
-        Quaternion asFirstPerson = view * (Quaternion.Inverse(frame.rotation) * shoulderTurn * blade.transform.rotation);
+        Quaternion asFirstPerson = view * (Quaternion.Inverse(frame.rotation) * own * blade.transform.rotation);
         weapon.SetPositionAndRotation(Carried(weapon.position), _turn * weapon.rotation);
         if (_inSwing)
         {
@@ -184,13 +176,14 @@ internal static class KnifeSwing
             _moved = Mathf.Max(_moved, Vector3.Distance(_to, bladePoint));
             _speed = Mathf.Max(_speed, player.Velocity.magnitude);
             _ahead = Vector3.Dot(player.Velocity, Vector3.ProjectOnPlane(view * Vector3.forward, Vector3.up).normalized);
-            _shoulder = Mathf.Max(_shoulder, share);
-            // Where the blade is furthest out, how high it is seen: as laid now, and as it was without the shoulder's part.
+            _apart = Mathf.Max(_apart, Vector3.Distance(bladeThere, bladePoint));
+            // Where the blade is furthest out, how high it is seen: as laid now, and as the body's swing would have it.
             if (_weight >= 1f && seen.z > _reachOut)
             {
                 Vector3 before = frame.InverseTransformPoint(bladePoint) - offset;
                 _reachOut = seen.z;
                 _high = Mathf.Atan2(seen.y, seen.z) * Mathf.Rad2Deg;
+                _across = Mathf.Atan2(seen.x, seen.z) * Mathf.Rad2Deg;
                 _highBefore = Mathf.Atan2(before.y, before.z) * Mathf.Rad2Deg;
                 _aheadOut = _ahead;
             }
