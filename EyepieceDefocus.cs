@@ -20,7 +20,7 @@ internal static partial class NightVisionEyepieces
     private const float DefocusAperture = 0.0225f;      // the objective's, 27 mm at f/1.2
     private const float DefocusMostDegrees = 3f;
     private const int DefocusScale = 8, DefocusLevels = 4;
-    private const float ScopeKeptMargin = 0.006f;       // of the frame's height, about a magnified sight's lens
+    private const int LensSeenPass = 14;                // (NvgTube.shader)
     private const float RegionReach = 28f, RegionWideReach = 80f;   // quarter-size pixels about the glass still worked on
     private const float DefocusBlurPerRadius = 0.35f, DefocusPixelsPerRadianSet = 386f, DefocusShareSigma = 5f, DefocusTake = 0.35f;
     private const int DefocusEncBand = 4;
@@ -31,14 +31,14 @@ internal static partial class NightVisionEyepieces
     private static Material? _defocus;
 
     private static readonly int StepId = Near("_Step"), RadiusId = Near("_Radius"), MinMaxModeId = Near("_Mode"), SigmaId = Near("_Sigma"), WhichId = Near("_Which"), ThreshId = Near("_Thresh"),
-        BandHatId = Near("_BandHat"), EncInId = Near("_EncIn"), ScopeLensId = Near("_ScopeLens"), ScopeSoftId = Near("_ScopeSoft"), LThickWId = Near("_LThickW"), MaskWId = Near("_MaskW"), QColorId = Near("_QColor"),
+        BandHatId = Near("_BandHat"), EncInId = Near("_EncIn"), ScopeLensId = Near("_ScopeLens"), LThickWId = Near("_LThickW"), MaskWId = Near("_MaskW"), QColorId = Near("_QColor"),
         QRadId = Near("_QRad"), ClosedId = Near("_Closed"), LThickBId = Near("_LThickB"), MaskBId = Near("_MaskB"), SeamId = Near("_Seam"), RegionId = Near("_Region"), RegionLensId = Near("_RegionLens"),
         RegionWideId = Near("_RegionWide"), NearestZId = Near("_NearestZ"), HistoryId = Near("_History"), SourceTexelId = Shader.PropertyToID("_JusNearTexel");
     private static readonly int[] FarIds = { Near("_Far0"), Near("_Far1"), Near("_Far2"), Near("_Far3") };
     private static readonly int DefocusLensId = Shader.PropertyToID("_DefocusLens"), TanHalfId = Shader.PropertyToID("_TanHalf"), DepthTexelId = Shader.PropertyToID("_DepthTexel"), DepthSizeId = Shader.PropertyToID("_DepthSize"),
         DepthJitterId = Shader.PropertyToID("_DepthJitter"), TapSpreadId = Shader.PropertyToID("_TapSpread"), DepthTapsId = Shader.PropertyToID("_DepthTaps"), UseRegionId = Shader.PropertyToID("_UseRegion"),
         RegionTexelId = Shader.PropertyToID("_RegionTexel"), GlassAId = Shader.PropertyToID("_GlassA"), GlassBId = Shader.PropertyToID("_GlassB"), AspectId = Shader.PropertyToID("_Aspect"),
-        ScopeMarginId = Shader.PropertyToID("_ScopeMargin"), ScopeOnId = Shader.PropertyToID("_ScopeOn"), UseConeId = Shader.PropertyToID("_UseCone"), ConeAxisId = Shader.PropertyToID("_ConeAxis"),
+        SightDepthId = Shader.PropertyToID("_SightDepth"), ScopeOnId = Shader.PropertyToID("_ScopeOn"), UseConeId = Shader.PropertyToID("_UseCone"), ConeAxisId = Shader.PropertyToID("_ConeAxis"),
         ConeCosId = Shader.PropertyToID("_ConeCos"), TakeId = Shader.PropertyToID("_Take"), TolId = Shader.PropertyToID("_Tol"), ThinNearId = Shader.PropertyToID("_ThinNear"),
         BlurredId = Shader.PropertyToID("_JustachaeNearFrame"), EasedId = Shader.PropertyToID("_JustachaeNearEased"), ScopeTempId = Shader.PropertyToID("_JustachaeNearScope"), NearestTempId = Shader.PropertyToID("_JustachaeNearNearest");
 
@@ -181,12 +181,14 @@ internal static partial class NightVisionEyepieces
         bool scope = ScopeMask(buffer, camera, steady, size);
         LayNear(frame, size, camera, steady, depthWidth, depthHeight, scope, out cover);
         blurred = new RenderTargetIdentifier(BlurredId);
-        if (scope)
-            buffer.ReleaseTemporaryRT(ScopeTempId);
+        _scopeKept = scope;
         return true;
     }
 
-    // A magnified sight's lens in the frame the goggles look at: its picture is at infinity.
+    private static bool _scopeKept;     // the lens's mask is held until the tube's grain is eased (NearDone)
+
+    // A magnified sight's lens in the frame the goggles look at, as much of it as the sight's rim leaves open: its picture is
+    // at infinity, the rim is near.
     private static bool ScopeMask(CommandBuffer buffer, Camera camera, Matrix4x4 steady, RenderTextureDescriptor size)
     {
         Renderer? lens = _gunsDrawn ? null : OpticPicture.LensNow;
@@ -198,13 +200,20 @@ internal static partial class NightVisionEyepieces
             return false;
         }
         RenderTargetIdentifier mask = new RenderTargetIdentifier(ScopeTempId);
-        buffer.GetTemporaryRT(ScopeTempId, Mathf.Max(size.width / 2, 1), Mathf.Max(size.height / 2, 1), 0, FilterMode.Bilinear, RenderTextureFormat.R8);
+        int width = Mathf.Max(size.width / 2, 1), height = Mathf.Max(size.height / 2, 1);
+        Matrix4x4 jittered = camera.projectionMatrix;
+        float near = camera.nearClipPlane, far = camera.farClipPlane;
+        buffer.GetTemporaryRT(ScopeTempId, width, height, 0, FilterMode.Bilinear, RenderTextureFormat.R8);
+        buffer.SetGlobalVector(SightFrameId, new Vector4(1f / width, 1f / height, -0.5f * (jittered.m02 - steady.m02), -0.5f * (jittered.m12 - steady.m12)));
+        buffer.SetGlobalVector(SightMetresId, new Vector4((far / near - 1f) / far, 1f / far, 0f, 0f));
+        buffer.SetGlobalVector(SightDepthId, new Vector4(camera.pixelWidth, camera.pixelHeight, 1f / camera.pixelWidth, 1f / camera.pixelHeight));
         buffer.SetRenderTarget(mask);
         buffer.ClearRenderTarget(false, true, Color.clear);
         buffer.SetViewProjectionMatrices(camera.worldToCameraMatrix, steady);
-        buffer.DrawRenderer(lens, _tube, 0, LensSolidPass);
-        buffer.SetViewProjectionMatrices(camera.worldToCameraMatrix, camera.projectionMatrix);
+        buffer.DrawRenderer(lens, _tube, 0, LensSeenPass);
+        buffer.SetViewProjectionMatrices(camera.worldToCameraMatrix, jittered);
         buffer.SetGlobalTexture(ScopeLensId, mask);
+        Il2.Once("Near blur: a magnified sight's rim is blurred up to the opening of its lens.");
         return true;
     }
 
@@ -231,7 +240,6 @@ internal static partial class NightVisionEyepieces
         defocus.SetFloat(TapSpreadId, tapSpread);
         defocus.SetFloat(DepthTapsId, Mathf.Min(Mathf.Ceil(8f * tapSpread * depthWidth / size.width) + 1f, 15f));
         defocus.SetFloat(AspectId, (float)size.width / size.height);
-        defocus.SetFloat(ScopeMarginId, ScopeKeptMargin);
         SetCones(camera, defocus);
         float scale = pixelsPerRadian / DefocusPixelsPerRadianSet;
 
@@ -247,16 +255,6 @@ internal static partial class NightVisionEyepieces
         buffer.SetGlobalTexture(RegionLensId, regionLens.Target);
         buffer.SetGlobalTexture(RegionId, region.Target);
         buffer.SetGlobalTexture(RegionWideId, regionWide.Target);
-
-        Pic scopeSoft = default;
-        if (scope)
-        {
-            Pic small = Take(width, height);
-            buffer.Blit(new RenderTargetIdentifier(ScopeTempId), small.Target);
-            scopeSoft = Gauss(small, ScopeKeptMargin * height * 0.5f);
-            Give(small);
-        }
-        buffer.SetGlobalTexture(ScopeSoftId, scope ? scopeSoft.Target : _black);
 
         // The frame, and how near each part of it is.
         Pic qColor = Take(width, height), qRad = Take(width, height);
@@ -336,7 +334,6 @@ internal static partial class NightVisionEyepieces
         Give(far1);
         Give(far2);
         Give(far3);
-        Give(scopeSoft);
         Give(regionLens);
         Give(region);
         Give(regionWide);
@@ -388,6 +385,9 @@ internal static partial class NightVisionEyepieces
         if (cover.Width == 0)
             return;
         Give(cover);
+        if (_scopeKept)
+            buffer.ReleaseTemporaryRT(ScopeTempId);
+        _scopeKept = false;
         buffer.ReleaseTemporaryRT(BlurredId);
     }
 

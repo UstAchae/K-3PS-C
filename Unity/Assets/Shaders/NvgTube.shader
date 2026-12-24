@@ -537,5 +537,43 @@ Shader "Justachae/NVG/Tube" {
    float4 frag (v2f i) : SV_Target { return tex2D(_ScreenMark, i.uv); }
    ENDCG
   }
+  // 14: a magnified sight's lens as it is seen, for the near blur (EyepieceDefocus.cs): how much of each point is the lens and
+  // not the sight's own rim before it. Its mesh is wider than the opening (the Razor's: 20.9 mm against 18.8), and by the mesh
+  // alone a tenth of the rim counted as the picture and stayed sharp. Over the depth's own texels, each at the picture's point it
+  // shows (its centre less the jitter), by a tent three texels wide: an edge that stands still however the depth is jittered.
+  Pass {
+   Cull Off ZWrite Off ZTest Always Blend Off
+   CGPROGRAM
+   #pragma vertex vert
+   #pragma fragment frag
+   #pragma target 3.5
+   #include "UnityCG.cginc"
+   UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
+   float4 _SightFrame, _SightMetres;   // as in pass 11
+   float4 _SightDepth;                 // the depth's width and height, and one over each
+   struct v2f { float4 pos : SV_POSITION; float ahead : TEXCOORD0; };
+   v2f vert (float4 vertex : POSITION) {
+    v2f o;
+    o.pos = UnityObjectToClipPos(vertex);
+    o.ahead = -UnityObjectToViewPos(vertex).z;
+    return o;
+   }
+   float4 frag (v2f i) : SV_Target {
+    float2 at = (i.pos.xy * _SightFrame.xy + _SightFrame.zw) * _SightDepth.xy - 0.5;
+    float2 first = floor(at) - 1;
+    float open = 0, total = 0;
+    [unroll] for (int y = 0; y < 4; y++)
+     [unroll] for (int x = 0; x < 4; x++) {
+      float2 texel = first + float2(x, y);
+      float2 far = saturate(1 - abs(texel - at) / 1.5);
+      float w = far.x * far.y;
+      float raw = SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4((texel + 0.5) * _SightDepth.zw, 0, 0));
+      open += w * (1 / (_SightMetres.x * raw + _SightMetres.y) >= i.ahead - 0.0015 ? 1 : 0);
+      total += w;
+     }
+    return open / max(total, 1e-4);
+   }
+   ENDCG
+  }
  }
 }

@@ -51,7 +51,6 @@ Shader "Justachae/NVG/Defocus" {
   #define _Far2 _JusNear_Far2
   #define _Far3 _JusNear_Far3
   #define _ScopeLens _JusNear_ScopeLens
-  #define _ScopeSoft _JusNear_ScopeSoft
   #define _LThickW _JusNear_LThickW
   #define _MaskW _JusNear_MaskW
   #define _QColor _JusNear_QColor
@@ -124,9 +123,6 @@ Shader "Justachae/NVG/Defocus" {
    if (!InCone(uv, _ConeCos.x)) return false;
    return _UseRegion < 0.5 || _RegionLens.SampleLevel(sampler_linear_clamp, uv, 0).r > 0.001;
   }
-  bool InLens(float2 uv) {
-   return _ScopeOn > 0.5 && _ScopeLens.SampleLevel(sampler_linear_clamp, uv, 0).r > 0.5;
-  }
   // The frame's own texel (set by NightVisionDefocus.cs): Unity's _CameraDepthTexture_TexelSize is a global that the
   // other cameras that make a depth texture (the eyes', the sight's) set to their own size, and from frame to frame the
   // reach of the nearest-depth taps below changed with it, and every near thing's outline flickered.
@@ -136,16 +132,15 @@ Shader "Justachae/NVG/Defocus" {
   // nearest depth within two pixels each way: along a near thing's outline the frame's colour is the thing's and what
   // lies beyond mixed (smoothed, scaled), while its depth is one or the other, and a ring of the thing's colour was
   // left out of what is near and stayed sharp.
-  // Through a magnified sight: its lens and the dark ring of its eyepiece about it (the sight's own, what one aims in)
-  // stay as they are: no blur within a margin (_ScopeMargin, of the frame's height) of the lens.
-  float _ScopeMargin, _Aspect;
-  // How much of a magnified sight is about uv, 0 to 1, eased: the lens's mask counted over the margin about uv (its
-  // own edge is stepped and stepped differently frame to frame: taken as it was, a jagged ring about the lens's picture
-  // was blurred and flickered while still).
-  Texture2D _ScopeSoft;   // the lens's mask at a quarter of the size, blurred over the margin (NightVisionDefocus.cs)
+  // Through a magnified sight: its lens stays as it is, its picture at infinity. (Until dev.25 a margin about the lens too: the
+  // face of the sight's rim, some 20 cm from the eye, stood sharp in the middle of a blurred gun; the user saw it.)
+  float _Aspect;
+  // How much of uv is a magnified sight's lens, 0 to 1: its mask as it is seen past the rim, its edge eased already
+  // (NvgTube.shader, pass 14; a stepped one drew a jagged ring that flickered), and a little inside it, where the frame's own
+  // pixels have none of the rim's light.
   float ScopeNear(float2 uv) {
    if (_ScopeOn < 0.5) return 0;
-   return smoothstep(0.03, 0.3, _ScopeSoft.SampleLevel(sampler_linear_clamp, uv, 0).r);
+   return smoothstep(0.4, 0.9, _ScopeLens.SampleLevel(sampler_linear_clamp, uv, 0).r);
   }
   float Radius(float2 uv) {
    float scope = ScopeNear(uv);
@@ -453,7 +448,7 @@ Shader "Justachae/NVG/Defocus" {
     for (int y = 0; y < 4; y++)
      for (int x = 0; x < 4; x++) {
       float2 uv = i.uv + float2(at[x], at[y]) * t * _TapSpread;
-      float k = InLens(uv) ? 0 : tw[x] * tw[y];
+      float k = (1 - ScopeNear(uv)) * tw[x] * tw[y];
       sum += tex2Dlod(_MainTex, float4(uv, 0, 0)).rgb * k;
       kept += k;
      }
@@ -689,7 +684,8 @@ Shader "Justachae/NVG/Defocus" {
    #pragma target 3.5
    float4 frag (v2f_img i) : SV_Target {
     float4 picture = tex2Dlod(_MainTex, float4(i.uv, 0, 0));
-    float blurred = saturate(_MaskB.SampleLevel(sampler_linear_clamp, i.uv, 0).r);
+    // (not in a magnified sight's lens: its picture is not blurred, and has the tube's grain as it is)
+    float blurred = saturate(_MaskB.SampleLevel(sampler_linear_clamp, i.uv, 0).r) * (1 - ScopeNear(i.uv));
     if (blurred < 0.01)
      return picture;
     float3 soft = 0;
