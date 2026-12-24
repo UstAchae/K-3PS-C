@@ -73,6 +73,8 @@ internal static partial class NightVisionEyepieces
             _tube = Of("Justachae/NVG/Tube");
             _meshRead = Of("Justachae/NVG/MeshRead");
             _air = Of("Justachae/NVG/AirLight");
+            _laser = Of("Justachae/NVG/Laser");
+            _irLight = Of("Justachae/NVG/IrLight");
             _directMaterial = Of("Justachae/NVG/Direct");
             _lensMapMaterial = Of("Justachae/NVG/LensMask");
             _defocus = Of("Justachae/NVG/Defocus");
@@ -107,6 +109,7 @@ internal static partial class NightVisionEyepieces
         }
         ReleaseBeams();
         ReleaseSightPicture();
+        ReleaseIrLights();
         ReleaseNear();
     }
 
@@ -225,7 +228,7 @@ internal static partial class NightVisionEyepieces
         {
             // The light that reaches the tube first, then the objective's blur, then the tube.
             bool dimmed = SightDimmed(buffer, frame, size, context.Camera, out RenderTargetIdentifier reaching);
-            bool beams = WithBeams(buffer, ref reaching, size, context.Camera);
+            bool beams = WithBeams(buffer, ref reaching, size, context.Camera);   // and infrared lights
             bool blurred = NearBlurred(buffer, reaching, size, context.Camera, out RenderTargetIdentifier seen, out Pic cover);
             // Tritium's discs are the lens's too, but asked for on their own: with the near blur off they lie over the frame as it is.
             bool vials = TritiumSeen(size, context.Camera);

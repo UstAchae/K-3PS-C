@@ -283,7 +283,7 @@ internal static partial class NightVisionEyepieces
         if (!main)
         {
             HideFromSight(camera);
-            OnSightPreCull(camera);
+            OnSightPreCull(camera);   // (the infrared lights too)
             return;
         }
         if (_placedFrame == Time.frameCount)
@@ -299,6 +299,7 @@ internal static partial class NightVisionEyepieces
             HideDevice();
         TwoEyes.OnCameraPreCull(camera, _direct);
         KeepAmbient(FilterOff);
+        HoldIrLights(camera, FilterOff, Active && !_thermalNow && !_device.Thermal);
         Narrow(camera);
     }
 
@@ -360,6 +361,8 @@ internal static partial class NightVisionEyepieces
 
     internal static void OnCameraPostRender(Camera camera, bool main)
     {
+        GiveIrLightsBack(camera);
+        ShowSightPoints();
         if (main || _hiddenFrom is not null && Il2.Same(camera, _hiddenFrom))
         {
             if (main)

@@ -15,8 +15,10 @@ namespace EFTNewCamera;
 // amplifies as all the rest, an infrared one is not in it at all, nor seen by the bare eye. The infrared ones are drawn into
 // a picture of their own, against the frame's depth, and added to the light the tubes are given.
 //
-// How bright: in the game's own night vision a visible beam is the thicker (80 times its light), an infrared one (once its
-// own) the thinner; the user looked, 2026-12-24. Here a visible one is at its own light, so an infrared one at half of that.
+// How they look (NvgLaser.shader): of a width in pixels, not in the world. By the game's own beam, some millimetres wide, a
+// laser was a solid line with the gun at the eye and a broken hair with it at the hip, the infrared one and the visible one
+// alike (the user's four pictures, 2026-12-24 13:46). In the game's own night vision a visible beam is the thicker, an
+// infrared one the thinner (the user looked, 2026-12-24): so here. A visible one is drawn over what the frame has of it.
 //
 // A magnified sight's own camera had the game's night-vision switch on still, set by its own copy of the filter: every laser
 // in the sight's picture at its night-vision light, before that picture's bloom, a ball that swelled and shrank with each
@@ -25,12 +27,6 @@ internal static partial class NightVisionEyepieces
 {
     private const int BeamsAddPass = 12;    // NvgTube.shader
     private static readonly int LaserFactorId = Shader.PropertyToID("_Factor"), BeamsId = Shader.PropertyToID("_IrBeams"), WithBeamsId = Shader.PropertyToID("_JustachaeNvgWithBeams");
-    // Within a pixel about its middle: a thin beam, drawn once more smooth than the frame's own grid has it.
-    private static readonly Vector2[] BeamOffsets =
-    {
-        new(-0.4375f, -0.1875f), new(-0.1875f, 0.4375f), new(0.1875f, -0.4375f), new(0.4375f, 0.1875f),
-        new(-0.3125f, 0.0625f), new(0.0625f, 0.3125f), new(-0.0625f, -0.3125f), new(0.3125f, -0.0625f),
-    };
 
     private static readonly List<LaserBeam> _lasersNow = new();
     private static int _lasersFrame = -1;
@@ -73,30 +69,41 @@ internal static partial class NightVisionEyepieces
     private static bool WithBeams(CommandBuffer buffer, ref RenderTargetIdentifier light, RenderTextureDescriptor size, Camera camera)
     {
         ClearBeams();
-        if (_tube == null || _lasersFrame != Time.frameCount || !InfraredLit())
+        if (_tube == null)
+            return false;
+        bool lasers = _lasersFrame == Time.frameCount && LasersLit(), lights = IrLightsFor(camera);
+        if (!lasers && !lights)
             return false;
         int width = camera.pixelWidth, height = camera.pixelHeight;
         Matrix4x4 view = camera.worldToCameraMatrix, steady = camera.nonJitteredProjectionMatrix;
         BeginBeams(camera, width, height);
-        DrawInfrared(_beams!, view, steady, width, height, VisibleBeam * InfraredShare, VisiblePoint * InfraredShare);
+        if (lasers)
+            DrawLasers(_beams!, camera, view, steady, width, height, InFrame, height / 1440f);
+        if (lights)
+            FillIrLights(camera, width, height);
         // What a magnified sight's lens covers is not seen past it: its own picture has the laser where that one shows it.
         if (OpticPicture.LensNow is { } lens && lens != null && lens.enabled && lens.gameObject.activeInHierarchy)
         {
             Matrix4x4 jittered = camera.projectionMatrix;
             float near = camera.nearClipPlane, far = camera.farClipPlane;
-            _beams!.SetRenderTarget(new RenderTargetIdentifier(_beamsPicture));
-            _beams.SetGlobalFloat(SightLightId, 0f);
+            _beams!.SetGlobalFloat(SightLightId, 0f);
             _beams.SetGlobalVector(SightFrameId, new Vector4(1f / width, 1f / height, -0.5f * (jittered.m02 - steady.m02), -0.5f * (jittered.m12 - steady.m12)));
             _beams.SetGlobalVector(SightMetresId, new Vector4((far / near - 1f) / far, 1f / far, 0f, 0f));
             _beams.SetViewProjectionMatrices(view, steady);
+            _beams.SetRenderTarget(new RenderTargetIdentifier(_beamsPicture));
             _beams.DrawRenderer(lens, _tube, 0, SightLightPass);
+            if (lights)
+            {
+                _beams.SetRenderTarget(IrLayerNow);
+                _beams.DrawRenderer(lens, _tube, 0, SightLightPass);
+            }
         }
-        _beams!.SetGlobalFloat(NightVisionOnId, 0f);
-        _beams.SetViewProjectionMatrices(view, camera.projectionMatrix);
+        _beams!.SetViewProjectionMatrices(view, camera.projectionMatrix);
         _beams.SetRenderTarget(new RenderTargetIdentifier(BuiltinRenderTextureType.CameraTarget));
         RenderTargetIdentifier with = new(WithBeamsId);
         buffer.GetTemporaryRT(WithBeamsId, size, FilterMode.Bilinear);
         buffer.SetGlobalTexture(BeamsId, new RenderTargetIdentifier(_beamsPicture));
+        buffer.SetGlobalTexture(IrLitId, lights ? SteadyIr(buffer, camera) : new RenderTargetIdentifier(Texture2D.blackTexture));
         buffer.Blit(light, with, _tube, BeamsAddPass);
         light = with;
         return true;
@@ -120,78 +127,119 @@ internal static partial class NightVisionEyepieces
         }
         _beams.SetRenderTarget(new RenderTargetIdentifier(_beamsPicture), new RenderTargetIdentifier(BuiltinRenderTextureType.CameraTarget));
         _beams.ClearRenderTarget(false, true, Color.clear);
-        _beams.SetGlobalFloat(NightVisionOnId, 1f);
         _beamsFilled = true;
     }
 
-    // The light of the game's visible red laser, its beam's and its point's (the mean of the colours; its materials, laser.bundle).
-    private const float VisibleBeam = 0.165f, VisiblePoint = 2.6f, InfraredShare = 0.5f;
-    private static readonly int LaserIkFactorId = Shader.PropertyToID("_IkFactor"), LaserColorId = Shader.PropertyToID("_Color");
+    // How a laser is drawn: its light at the middle, and its half width (where e^-2 of that is left) in pixels.
+    private readonly struct LaserLook
+    {
+        internal readonly float Beam, BeamHalf, Point, PointHalf;
 
-    private static bool Infrared(LaserBeam laser, out BeamInfo info, out Material? beam, out Material? point)
+        internal LaserLook(float beam, float beamHalf, float point, float pointHalf)
+        {
+            Beam = beam;
+            BeamHalf = beamHalf;
+            Point = point;
+            PointHalf = pointHalf;
+        }
+    }
+
+    // In the frame, in pixels of a picture 1440 high; and in a magnified sight's, in its own. (The sight's picture goes through
+    // the game's own effects yet, which make some 16 times as much of a laser there: worked out from how far out the game's
+    // point, a disc with a wide soft skirt, was white in the user's picture, 2026-12-24 13:51. That skirt was the ball.)
+    private static readonly (LaserLook Infrared, LaserLook Visible) InFrame = (new(0.28f, 2.5f, 0.6f, 4f), new(0.4f, 3.9f, 0.9f, 5f));
+    private static readonly (LaserLook Infrared, LaserLook Visible) InSight = (new(0.045f, 3.5f, 0.15f, 8f), new(0.06f, 5.5f, 0.2f, 10f));
+    private const float BeamHalfWorld = 0.001f, PointHalfWorld = 0.003f, PointSpread = 0.0003f;   // m, and m for each m gone
+
+    private static readonly int LaserFromId = Shader.PropertyToID("_LaserFrom"), LaserToId = Shader.PropertyToID("_LaserTo"), LaserShapeId = Shader.PropertyToID("_LaserShape");
+    private static readonly int LaserFrameId = Shader.PropertyToID("_LaserFrame"), LaserEyeId = Shader.PropertyToID("_LaserEye"), IrLitId = Shader.PropertyToID("_IrLit");
+    private static Material? _laser;
+    private static MaterialPropertyBlock? _laserBlock;
+
+    private static bool Laser(LaserBeam laser, out BeamInfo info, out bool infrared)
     {
         info = null!;
-        beam = point = null;
+        infrared = false;
         if (laser == null || !laser.isActiveAndEnabled || laser._beamInfo is not { } found)
             return false;
         info = found;
-        beam = found.BeamMaterial;
-        point = found.PointMaterial;
-        Material? any = beam != null ? beam : point;
+        Material? any = found.BeamMaterial;
+        if (any == null)
+            any = found.PointMaterial;
         if (any == null)
             return false;
-        bool infrared = any.HasProperty(LaserFactorId) && any.GetFloat(LaserFactorId) <= 0f;
+        infrared = any.HasProperty(LaserFactorId) && any.GetFloat(LaserFactorId) <= 0f;
         NoteLaser(laser, any, infrared);
-        return infrared;
+        return true;
     }
 
-    private static bool InfraredLit()
+    private static bool LasersLit()
     {
+        if (_laser == null)
+            return false;
         foreach (LaserBeam laser in _lasersNow)
-            if (Infrared(laser, out _, out _, out _))
+            if (Laser(laser, out _, out _))
                 return true;
         return false;
     }
 
-    // What of a material's own night-vision light gives `light` (never more than it has).
-    private static float ShareFor(Material material, float light)
+    // Every laser of this frame, into the picture `buffer` has set; `scale` the picture's pixels to those the looks are in.
+    private static void DrawLasers(CommandBuffer buffer, Camera camera, Matrix4x4 view, Matrix4x4 steady, int width, int height, (LaserLook Infrared, LaserLook Visible) looks, float scale)
     {
-        Color c = material.GetColor(LaserColorId);
-        float own = material.GetFloat(LaserIkFactorId) * (c.r + c.g + c.b) / 3f;
-        return own > light ? light / own : 1f;
-    }
-
-    // The infrared lasers, each beam and point no brighter than given, into the picture `buffer` has set.
-    private static void DrawInfrared(CommandBuffer buffer, Matrix4x4 view, Matrix4x4 steady, int width, int height, float beamLight, float pointLight)
-    {
+        MaterialPropertyBlock block = _laserBlock ??= new MaterialPropertyBlock();
+        Vector3 eye = camera.transform.position;
+        buffer.SetViewProjectionMatrices(view, steady);
+        block.SetVector(LaserFrameId, new Vector4(width, height, steady.m11, 0f));
+        block.SetVector(LaserEyeId, new Vector4(eye.x, eye.y, eye.z, 0f));
         foreach (LaserBeam laser in _lasersNow)
         {
-            if (!Infrared(laser, out BeamInfo info, out Material? beam, out Material? point))
+            if (!Laser(laser, out BeamInfo info, out bool infrared))
                 continue;
-            Mesh? spot = laser._laserBeamEffect?.PointMesh, line = info.BeamMesh;
-            bool drawBeam = beam != null && line != null, drawPoint = point != null && info.DrawPoint && spot != null;
-            // (The intensity is copied into the buffer as each draw is recorded.)
-            float own = info.Intensity, each = own / BeamOffsets.Length;
-            float ofBeam = drawBeam ? each * ShareFor(beam!, beamLight) : 0f, ofPoint = drawPoint ? each * ShareFor(point!, pointLight) : 0f;
-            foreach (Vector2 offset in BeamOffsets)
+            LaserLook look = infrared ? looks.Infrared : looks.Visible;
+            Matrix4x4 at = info.BeamTransform;
+            Vector3 from = at.GetColumn(3), ahead = at.GetColumn(2);
+            float length = info.Distance, half = look.BeamHalf * scale;
+            Vector3 to = from + ahead.normalized * length;
+            block.SetVector(LaserFromId, new Vector4(from.x, from.y, from.z, 0f));
+            // (The values are copied into the buffer as each draw is recorded.)
+            if (info.BeamMaterial != null)
             {
-                Matrix4x4 projection = steady;
-                projection.m02 += 2f * offset.x / width;
-                projection.m12 += 2f * offset.y / height;
-                buffer.SetViewProjectionMatrices(view, projection);
-                if (drawBeam)
-                {
-                    info.Intensity = ofBeam;
-                    buffer.DrawMesh(line, info.BeamTransform, beam, 0, 0, info.BeamBlock);
-                }
-                if (drawPoint)
-                {
-                    info.Intensity = ofPoint;
-                    buffer.DrawMesh(spot, info.PointTransform, point, 0, 0, info.PointBlock);
-                }
+                block.SetVector(LaserToId, new Vector4(to.x, to.y, to.z, look.Beam));
+                block.SetVector(LaserShapeId, new Vector4(BeamHalfWorld, half, half * 1.6f, 0f));
+                buffer.DrawProcedural(Matrix4x4.identity, _laser, 0, MeshTopology.Triangles, 6, 1, block);
             }
-            info.Intensity = own;
+            if (info.DrawPoint)
+            {
+                Vector3 spot = info.PointTransform.GetColumn(3);
+                half = look.PointHalf * scale;
+                block.SetVector(LaserToId, new Vector4(spot.x, spot.y, spot.z, look.Point));
+                block.SetVector(LaserShapeId, new Vector4(PointHalfWorld + PointSpread * length, half, half * 2f, 0f));
+                buffer.DrawProcedural(Matrix4x4.identity, _laser, 1, MeshTopology.Triangles, 6, 1, block);
+            }
         }
+    }
+
+    // The game's own point of a visible laser, left out of a magnified sight's picture while the goggles look through it: ours is
+    // there. Its skirt was as wide as the infrared one's, and many times as bright.
+    private static readonly List<BeamInfo> _sightPoints = new();
+
+    private static void HideSightPoints()
+    {
+        ShowSightPoints();
+        foreach (LaserBeam laser in _lasersNow)
+        {
+            if (!Laser(laser, out BeamInfo info, out bool infrared) || infrared || !info.DrawPoint)
+                continue;
+            info.DrawPoint = false;
+            _sightPoints.Add(info);
+        }
+    }
+
+    private static void ShowSightPoints()
+    {
+        foreach (BeamInfo info in _sightPoints)
+            info.DrawPoint = true;
+        _sightPoints.Clear();
     }
 
     // Said once of each kind of laser: how it is drawn.
@@ -202,6 +250,6 @@ internal static partial class NightVisionEyepieces
         if (material.Pointer == _laserNoted)
             return;
         _laserNoted = material.Pointer;
-        Il2.Once($"Eyepieces: laser {laser.name} ({material.name}): {(infrared ? "infrared, drawn for the tubes alone" : "visible, in the frame at its own light")}.");
+        Il2.Once($"Eyepieces: laser {laser.name} ({material.name}): {(infrared ? "infrared, drawn for the tubes alone" : "visible, in the frame at its own light, and drawn for the tubes over that")}.");
     }
 }

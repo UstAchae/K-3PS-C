@@ -44,7 +44,9 @@ Shader "Justachae/NVG/IrLight" {
    float4 _IrLightPos;          // xyz the light, w one over its range squared
    float4 _IrLightColor;        // linear
    float4x4 _IrWorldToLight;    // the light's frame, not scaled (z along the beam)
-   float4 _IrSpot;              // x the cotangent of half the spot angle; y one less the shadow's strength
+   float4 _IrSpot;              // x the cotangent of half the spot angle; y one less the shadow's strength; z the light's
+                                // place in _IrDone, from 1 (0: none): nothing drawn when that says it was drawn already
+   sampler2D _IrDone;
    #if defined(IR_SHADOWS) || defined(IR_SOFT_SHADOWS)
    UNITY_DECLARE_SHADOWMAP(_IrShadowMap);
    #endif
@@ -83,6 +85,7 @@ Shader "Justachae/NVG/IrLight" {
    #endif
 
    half4 frag (v2f i) : SV_Target {
+    if (_IrSpot.z > 0.5 && tex2Dlod(_IrDone, float4((_IrSpot.z - 0.5) / 16, 0.5, 0, 0)).r > 0.5) return 0;
     float2 uv = i.pos.xy * _IrScreen.zw;
     float depth = tex2Dlod(_CameraDepthTexture, float4(uv, 0, 0)).r;
     // Nothing drawn there (reversed depth: the far plane at 0).
@@ -271,6 +274,17 @@ Shader "Justachae/NVG/IrLight" {
     float4 h = clamp(tex2D(_ThermalHistory, prev), lo, hi);
     return lerp(h, c, _ThermalHold.y);
    }
+   ENDCG
+  }
+  // 7: a light drawn with its shadow told so in _IrDone, one texel to a light (EyepieceIrLights.cs).
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert
+   #pragma fragment frag
+   #pragma target 3.5
+   #include "UnityCG.cginc"
+   float4 vert (uint id : SV_VertexID) : SV_POSITION { return float4(float2((id << 1) & 2, id & 2) * 2 - 1, 0.5, 1); }
+   float4 frag () : SV_Target { return 1; }
    ENDCG
   }
  }

@@ -17,7 +17,6 @@ namespace EFTNewCamera;
 // objective over the vial's distance. The gun's own are behind the sight.
 internal static partial class NightVisionEyepieces
 {
-    private const float SightBeam = 0.0825f, SightPoint = 0.33f;   // (the mean of the colours, all of it red: 1 at most)
     private static readonly int SightWithId = Shader.PropertyToID("_JustachaeSightWith"), SightBeamsId = Shader.PropertyToID("_JustachaeSightBeams");
 
     private static CommandBuffer? _sightBeams, _sightLay;
@@ -57,13 +56,15 @@ internal static partial class NightVisionEyepieces
     private static void OnSightPreCull(Camera sight)
     {
         ClearSightPicture();
+        ShowSightPoints();
         KeepSightPlain(FilterOff);
+        HoldIrLights(sight, FilterOff, Active && !_thermalNow && !_device.Thermal && _tube != null && TwoEyes.BareAimShare <= 0.5f);
         // (The bare eye aiming beside a monocular looks through the sight without the goggles.)
         if (!Active || _thermalNow || _device.Thermal || _tube == null || TwoEyes.BareAimShare > 0.5f)
             return;
-        bool beams = _lasersFrame == Time.frameCount && InfraredLit();
-        bool vials = SightVialsSeen(sight);
-        if (!beams && !vials)
+        bool beams = _lasersFrame == Time.frameCount && LasersLit();
+        bool vials = SightVialsSeen(sight), lights = IrLightsFor(sight);
+        if (!beams && !vials && !lights)
             return;
         int width = sight.pixelWidth, height = sight.pixelHeight;
         if (width < 1 || height < 1)
@@ -82,22 +83,24 @@ internal static partial class NightVisionEyepieces
             }
             _sightBeams!.SetRenderTarget(new RenderTargetIdentifier(_sightBeamsPicture), target);
             _sightBeams.ClearRenderTarget(false, true, Color.clear);
-            _sightBeams.SetGlobalFloat(NightVisionOnId, 1f);
-            DrawInfrared(_sightBeams, view, steady, width, height, SightBeam, SightPoint);
-            _sightBeams.SetGlobalFloat(NightVisionOnId, 0f);
+            DrawLasers(_sightBeams, sight, view, steady, width, height, InSight, height / 1024f);
+            HideSightPoints();
             _sightBeams.SetViewProjectionMatrices(view, jittered);
             _sightBeams.SetRenderTarget(target);
         }
+        if (lights)
+            FillIrLights(sight, width, height);
         CommandBuffer lay = _sightLay!;
         RenderTargetIdentifier with = new(SightWithId);
         lay.GetTemporaryRT(SightWithId, width, height, 0, FilterMode.Bilinear, RenderTextureFormat.ARGBHalf);
         lay.SetGlobalTexture(BeamsId, beams ? new RenderTargetIdentifier(_sightBeamsPicture) : new RenderTargetIdentifier(Texture2D.blackTexture));
+        lay.SetGlobalTexture(IrLitId, lights ? IrLayerNow : new RenderTargetIdentifier(Texture2D.blackTexture));
         lay.Blit(target, with, _tube, BeamsAddPass);
         if (vials)
             LaySightVials(lay, with, sight, width, height, steady, jittered);
         lay.Blit(with, target);
         lay.ReleaseTemporaryRT(SightWithId);
-        Il2.Once($"Eyepieces: laid into the magnified sight's picture ({width}x{height}): {(beams ? "infrared lasers" : "no lasers")}, {_sightVials.Count} tritium vial(s).");
+        Il2.Once($"Eyepieces: laid into the magnified sight's picture ({width}x{height}): {(beams ? "lasers" : "no lasers")}, {(lights ? "infrared lights" : "no infrared lights")}, {_sightVials.Count} tritium vial(s).");
     }
 
     private static bool SightVialsSeen(Camera sight)

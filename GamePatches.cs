@@ -24,7 +24,7 @@ internal static class GamePatches
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, SlotGoing, ItemDiff, ItemMade, IconHash, IconPivot, IconBounds, ItemWindow, ToPool, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
         SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady,
-        ImageEffects, NightFilter, NightMask, NightBlur, HeatRender, HeatTone, AirLights, AimDot, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, AmmoDetails, CheckChamber, AmmoPanel, Visor, Count }
+        ImageEffects, NightFilter, NightMask, NightBlur, HeatRender, HeatTone, AirLights, AimDot, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, AmmoDetails, CheckChamber, AmmoPanel, Visor, IrLight, IrLightOn, IrLightOff, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -136,6 +136,10 @@ internal static class GamePatches
         Patch(harmony, Id.CheckChamber, typeof(Player.FirearmController.Idling), "CheckChamber", Type.EmptyTypes, false, postfix: Hook(typeof(MagazineCount), nameof(MagazineCount.ChamberPostfix)));
         Patch(harmony, Id.AmmoPanel, typeof(EFT.UI.AmmoCountPanel), "Show", new[] { typeof(string), typeof(string) }, false, prefix: Hook(typeof(MagazineCount), nameof(MagazineCount.PanelPrefix)));
         Patch(harmony, Id.Visor, typeof(RenderStackStructure.ImageEffects.VisorEffectStructure.VisorEffect), "Render", null, false, prefix: Hook(typeof(VisorFilter), nameof(VisorFilter.RenderPrefix)));
+        // Infrared lights: which there are, and each camera's own say over them.
+        Patch(harmony, Id.IrLight, typeof(EFT.Visual.IkLight), "OnPreCullLight", new[] { typeof(Camera) }, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.IrLightPrefix)));
+        Patch(harmony, Id.IrLightOn, typeof(EFT.Visual.IkLight), "OnEnable", Type.EmptyTypes, false, postfix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.IrLightOnPostfix)));
+        Patch(harmony, Id.IrLightOff, typeof(EFT.Visual.IkLight), "OnDisable", Type.EmptyTypes, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.IrLightOffPrefix)));
         FirstPersonView.Install(harmony);
         Plugin.Log?.LogInfo($"{Patched.Count(p => p != null)} of {Patched.Length} game methods patched.");
     }

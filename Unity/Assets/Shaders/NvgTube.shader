@@ -499,7 +499,8 @@ Shader "Justachae/NVG/Tube" {
    }
    ENDCG
   }
-  // 12: the light that reaches the tubes with the infrared lasers' (_IrBeams, EyepieceLasers.cs) added. Far past where the
+  // 12: the light that reaches the tubes with the lasers' (_IrBeams, EyepieceLasers.cs) and the infrared lights' (_IrLit,
+  // EyepieceIrLights.cs) added. Far past where the
   // tube is white, at most: more would only be spread by the near blur.
   Pass {
    Cull Off ZWrite Off ZTest Always Blend Off
@@ -508,10 +509,10 @@ Shader "Justachae/NVG/Tube" {
    #pragma fragment frag
    #pragma target 3.5
    #include "UnityCG.cginc"
-   sampler2D _MainTex, _IrBeams;
+   sampler2D _MainTex, _IrBeams, _IrLit;
    float4 frag (v2f_img i) : SV_Target {
     float4 c = tex2D(_MainTex, i.uv);
-    return float4(c.rgb + min(tex2D(_IrBeams, i.uv).rgb, 8), c.a);
+    return float4(c.rgb + min(tex2D(_IrBeams, i.uv).rgb + tex2D(_IrLit, i.uv).rgb, 8), c.a);
    }
    ENDCG
   }
