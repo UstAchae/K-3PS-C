@@ -16,7 +16,8 @@ namespace EFTNewCamera;
 // only (server/ServerMod.cs); what goes into it is set here. It needs a bone, added to the adapter beside the first. A device in
 // it turns the adapter, on whatever model it is (the worn one, a preview, an icon, a portrait: all made by the game's slot
 // views), over to the other shoe: about the rail by AdapterTurn, moved by AdapterShift, from where the game has it.
-// With the mod's master switch off the second slot is not shown and takes nothing, and a device in it is moved to the first.
+// It is there with the mod's master switch off too (the user's word, 2026-12-24; until dev.48 the device was moved to the
+// first then): where a device is kept is the player's, not the camera's.
 // (DovetailSlots.cs for the SPT 5.0.0 line: hooked where native code can be. Into the templates as the game readies them,
 // on a thread of its own, before anything is made of them; the bone as the first slot's is given out, just ahead of the
 // second's turn.)
@@ -27,7 +28,6 @@ internal static class DovetailShoes
     private const string SecondSlot = "mod_nvg_left";
     private const float AdapterTurn = -108.9f;
     private static readonly Vector3 AdapterShift = new Vector3(0.0266f, -0.0401f, 0f);
-    private static bool _devicesMoved;
 
     // The adapter's parts and bones, under its root, as the prefab has them; set as they are or over to the other shoe.
     private sealed class Pose
@@ -165,7 +165,7 @@ internal static class DovetailShoes
     {
         if (!Poses.TryGetValue(root.Pointer, out Pose? pose))
             return;
-        pose.Set(secondShoe && NewCameraSwitch.Enabled);
+        pose.Set(secondShoe);
         if (secondShoe)
             Il2.Once("Dual dovetail: a device in the second slot, the adapter turned over.");
     }
@@ -202,7 +202,7 @@ internal static class DovetailShoes
         });
     }
 
-    // One device at a time; moving it from one slot to the other is fine. The second takes nothing with the mod off.
+    // One device at a time; moving it from one slot to the other is fine.
     internal static void CheckConditionsPostfix(Slot __instance, Item __0, bool __1, ref Option<bool> __result)
     {
         GamePatches.Ran[(int)GamePatches.Id.DovetailCheck] = true;
@@ -215,11 +215,6 @@ internal static class DovetailShoes
         {
             if (__instance.ParentItem?.TryCast<CompoundItem>() is not { } adapter || !IsAdapter(adapter))
                 return;
-            if (id == SecondSlot && !NewCameraSwitch.Enabled)
-            {
-                __result = new Option<bool>(false, new Slot.ItemFiltersWontAllowError(__0, __instance));
-                return;
-            }
             Slot? other = SlotOf(adapter, id == FirstSlot ? SecondSlot : FirstSlot);
             if (other?.ContainedItem is { } there && !Il2.Same(there, __0))
                 __result = new Option<bool>(false, new Slot.SlotNotEmptyError(__0, other));
@@ -230,7 +225,7 @@ internal static class DovetailShoes
         }
     }
 
-    // The two slots named for the eye they put the device before; the second not shown with the mod off.
+    // The two slots named for the eye they put the device before.
     internal static void ShowPostfix(ModSlotView __instance, Slot __0)
     {
         GamePatches.Ran[(int)GamePatches.Id.DovetailShow] = true;
@@ -239,71 +234,9 @@ internal static class DovetailShoes
             string? id = __0?.ID;
             if ((id != FirstSlot && id != SecondSlot) || !IsAdapter(__0!.ParentItem))
                 return;
-            if (!NewCameraSwitch.Enabled)
-            {
-                if (id == SecondSlot)
-                    __instance.gameObject.SetActive(false);
-                return;
-            }
             string culture = LocalizationManager.Instance.Culture;
             bool chinese = culture.StartsWith("ch", StringComparison.OrdinalIgnoreCase) || culture.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
             __instance._slotName.text = id == FirstSlot ? (chinese ? "右眼" : "RIGHT EYE") : (chinese ? "左眼" : "LEFT EYE");
         });
-    }
-
-    // With the mod off, the player's devices in second slots go to the first, as the game knows them. Once the player's
-    // inventory is there, each time the switch goes off.
-    private static float _nextLook;
-
-    internal static void Update()
-    {
-        if (NewCameraSwitch.Enabled)
-        {
-            _devicesMoved = false;
-            return;
-        }
-        if (_devicesMoved || Time.unscaledTime < _nextLook)
-            return;
-        _nextLook = Time.unscaledTime + 0.5f;
-        InventoryController? controller = NewCameraSwitch.MainPlayer?.InventoryController;
-        if (controller == null && TarkovApplication.Exist(out TarkovApplication application))
-            controller = application?._menuOperation?.InventoryController;
-        if (controller == null)
-            return;
-        _devicesMoved = true;
-        Safely("moving the devices back", () =>
-        {
-            MoveDevices(controller, controller.Inventory.Equipment);
-            if (controller.Inventory.Stash != null)
-                MoveDevices(controller, controller.Inventory.Stash);
-        });
-    }
-
-    private static void MoveDevices(InventoryController controller, CompoundItem top)
-    {
-        var moving = new List<Item>();
-        var items = new Il2CppSystem.Collections.Generic.List<Item>();
-        ItemExtensions.GetAllItemsNonAlloc(top, items, false, true);
-        foreach (Item item in items)
-        {
-            if (item.Parent?.TryCast<SlotItemAddress>()?.Slot is { } slot && slot.ID == SecondSlot && IsAdapter(slot.ParentItem))
-                moving.Add(item);
-        }
-        foreach (Item item in moving)
-        {
-            if (item.Parent?.TryCast<SlotItemAddress>()?.Slot.ParentItem?.TryCast<CompoundItem>() is not { } adapter)
-                continue;
-            Slot? first = SlotOf(adapter, FirstSlot);
-            if (first == null || first.ContainedItem != null)
-                continue;
-            OperationResult<MoveResult> moved = ItemManipulator.Move(item, first.CreateItemAddress(), controller, false);
-            if (moved._Error_k__BackingField == null)
-            {
-                controller.RunNetworkTransaction(moved.Value.Cast<IOperationResult>(), null);
-                Plugin.Log?.LogInfo("Dual dovetail: a device moved back to the first slot (the mod is off).");
-            }
-            else
-                Plugin.Log?.LogWarning("Dual dovetail: a device not moved back to the first slot: " + moved._Error_k__BackingField.ToString());
-        }
     }
 }
