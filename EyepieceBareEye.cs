@@ -94,6 +94,9 @@ internal static partial class NightVisionEyepieces
         Renderer? lensRenderer = OpticPicture.LensNow;
         bool lens = lensRenderer != null && _lensOf is not null && _lensHeld >= frame - 1 && lensRenderer.enabled && lensRenderer.gameObject.activeInHierarchy;
         bool mark = _markOf is not null && _markHeld >= frame - 1 && _markOf.IsEnabled;
+        // Whose mark it is: the lens's own, or a red dot's, also with a thermal screen lit beside it on the gun (up to
+        // 3.0.0-dev.54 the screen was taken for the sight aimed through, and the red dot's mark not drawn at all).
+        bool lensMark = lens && !OpticPicture.ScreenBeside;
         if (_context == null || _contextOf != effects.Pointer)
             FindGrading(effects, context, buffer, point);
 
@@ -132,7 +135,7 @@ internal static partial class NightVisionEyepieces
         for (int i = 0; i < _grading.Count; i++)
         {
             (IImageEffect effect, bool itsMark) = _grading[i];
-            if (itsMark ? !lens || !mark : !effect.IsEnabled)
+            if (itsMark ? !lensMark || !mark : !effect.IsEnabled)
                 continue;
             _context!.Prepare(lit, other);
             if (!(itsMark ? DrawMark() : effect.Render(_context) == RenderResult.Execute))
@@ -191,7 +194,7 @@ internal static partial class NightVisionEyepieces
         buffer.SetGlobalFloat(WindowShareId, TwoEyes.WindowShareNow);
 
         float markShare = TwoEyes.MarkShareNow;
-        bool dot = mark && !lens && markShare > 0.002f, dotDrew = false;
+        bool dot = mark && !lensMark && markShare > 0.002f, dotDrew = false;
         if (!dot)
             buffer.Blit(Of(done), target, tube, GunAndLensPass);
         else

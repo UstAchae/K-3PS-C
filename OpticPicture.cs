@@ -84,6 +84,16 @@ internal static class OpticPicture
         }
     }
 
+    // That lens is a screen lit beside the sight in use: the mark the game draws is not its own but that sight's.
+    internal static bool ScreenBeside
+    {
+        get
+        {
+            Read();
+            return _manager is { _isScreenMode: true };
+        }
+    }
+
     // The field of its camera (degrees); 0 with none at work.
     internal static float FieldNow => _camera != null && _camera.isActiveAndEnabled ? _camera.fieldOfView : 0f;
 
