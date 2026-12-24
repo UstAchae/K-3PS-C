@@ -16,7 +16,7 @@ public sealed class Plugin : BasePlugin
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
     public const string PluginVersion = "3.0.0";
-    public const string Stage = "3.0.0-dev.39";   // (a BepInEx version has no room for it: said in the log)
+    public const string Stage = "3.0.0-dev.40";   // (a BepInEx version has no room for it: said in the log)
 
     internal new static ManualLogSource? Log;
     internal static Plugin? Instance;
@@ -121,12 +121,6 @@ public sealed class Plugin : BasePlugin
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "双眼近裁剪面（米）", 0.00001f,
             new ConfigDescription("夜视仪翻下时镜片里成像的近裁剪面：离眼睛比这更近的不算。太大时眼睛贴近目镜，那一侧的镜片就不成像；可以调到最小。眼睛画夜视仪外壳时最小按 0.5 毫米算（更近时灯光和阴影不稳，外壳会闪）。和「镜头位置」里主镜头的近裁剪面互不影响。",
             new AcceptableValueRange<float>(0.00001f, 0.02f), new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.EyeNearPlane = v);
-        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "原版夜视目镜增益", 1f,
-            new ConfigDescription("目镜里用游戏原版夜视滤镜成像时（“夜视画面来源”是原版，或没装 Borkel's Realistic NVGs），画面的亮度乘以这个数，只作用于目镜里。原版夜视打开时会把整个场景的环境光换成更亮的一套；本模组让目镜以外保持肉眼看到的样子，这份提亮只加在目镜里，所以目镜里的亮度和原版一样，一般不用再放大。这一项是在这之上再放大，只能把有光的地方放大，原本全黑的地方还是黑的。亮处会不会过曝由下一项控制。1 是不放大。热成像和 Borkel's Realistic NVGs 的画面不受影响，Borkel's Realistic NVGs 用它自己的 F12 设置。",
-            new AcceptableValueRange<float>(1f, 8f), new ConfigurationManagerAttributes { Order = 2 })), v => NightVisionEyepieces.GameLensGain = v);
-        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "原版夜视目镜亮处压缩", 0f,
-            new ConfigDescription("和上一项一起用：越亮的地方放大得越少，像真实夜视管那样，亮处慢慢逼近上限而不是直接过曝；暗处的放大不受影响。0 是不压缩（亮度一律按增益放大），1 是完全按夜视管的饱和曲线。只作用于目镜里原版夜视滤镜的画面，不影响 Borkel's Realistic NVGs。",
-            new AcceptableValueRange<float>(0f, 1f), new ConfigurationManagerAttributes { Order = 2 })), v => NightVisionEyepieces.GameLensCompress = v);
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "双眼平移比例", 0.8f,
             new ConfigDescription("两个目镜往中间合多少：1 是各自正好对准画面中间，0 是不合。画面里的景物始终完整，这里只改变目镜的样子。",
             new AcceptableValueRange<float>(0f, 1.2f), new ConfigurationManagerAttributes { Order = 1 })), v => NightVisionEyepieces.EyeShift = v);

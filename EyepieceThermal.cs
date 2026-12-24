@@ -598,6 +598,8 @@ internal static partial class NightVisionEyepieces
         KeepAirLightsOff(false);
         GiveHeatBack();
         HoldHeat(HeatFilter(), false);
+        WarmMachines(false);
+        ReleaseTrails();
         Drop(ref _heatFrame);
         Drop(ref _sample);
         _sampledFrame = -1;

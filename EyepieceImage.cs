@@ -15,12 +15,9 @@ namespace EFTNewCamera;
 // fills each frame before the camera renders: ours goes on the end of the same buffer.)
 internal static partial class NightVisionEyepieces
 {
-    internal static float GameLensGain = 1f, GameLensCompress;
-
-    private static readonly int FrameId = Shader.PropertyToID("_JustachaeNvgFrame"), PictureId = Shader.PropertyToID("_JustachaeNvgPicture"), GainedId = Shader.PropertyToID("_JustachaeNvgGained");
+    private static readonly int FrameId = Shader.PropertyToID("_JustachaeNvgFrame"), PictureId = Shader.PropertyToID("_JustachaeNvgPicture");
     private static readonly int LightId = Shader.PropertyToID("_JustachaeNvgLight"), LightAId = Shader.PropertyToID("_JustachaeNvgLightA"), LightBId = Shader.PropertyToID("_JustachaeNvgLightB");
     private static readonly int NightVisionId = Shader.PropertyToID("_NightVision"), GlowId = Shader.PropertyToID("_Glow"), DirectionId = Shader.PropertyToID("_Direction"), ModeId = Shader.PropertyToID("_Mode");
-    private static readonly int TubeGainId = Shader.PropertyToID("_TubeGain"), TubeCompressId = Shader.PropertyToID("_TubeCompress");
 
     private static Material? _binocular, _glow, _tube, _meshRead;
     private static AssetBundleCreateRequest? _bundle;
@@ -221,7 +218,7 @@ internal static partial class NightVisionEyepieces
     {
         CommandBuffer buffer = effects._commandBuffer;
         buffer.BeginSample("Justachae NVG eyepieces");
-        RenderTargetIdentifier frame = new RenderTargetIdentifier(FrameId), picture = new RenderTargetIdentifier(PictureId), gained = new RenderTargetIdentifier(GainedId);
+        RenderTargetIdentifier frame = new RenderTargetIdentifier(FrameId), picture = new RenderTargetIdentifier(PictureId);
         buffer.GetTemporaryRT(FrameId, size, FilterMode.Bilinear);
         buffer.Blit(target, frame);
         Material? filter = Active && !_thermalNow && !_device.Thermal ? NightMaterial() : null;
@@ -246,18 +243,7 @@ internal static partial class NightVisionEyepieces
                 LayTritium(buffer, seen, size, context.Camera);
             filter.EnableKeyword(RenderStackStructure.ImageEffects.NightVisionStructure.NightVision.NightVisionNoiseKeyword);
             buffer.GetTemporaryRT(PictureId, size, FilterMode.Bilinear);
-            bool gain = _tube != null && (!Mathf.Approximately(GameLensGain, 1f) || GameLensCompress > 0f);
-            if (gain)
-            {
-                _tube!.SetFloat(TubeGainId, GameLensGain);
-                _tube.SetFloat(TubeCompressId, GameLensCompress);
-                buffer.GetTemporaryRT(GainedId, size, FilterMode.Bilinear);
-                buffer.Blit(seen, gained, _tube, 0);
-                buffer.Blit(gained, picture, filter);
-                buffer.ReleaseTemporaryRT(GainedId);
-            }
-            else
-                buffer.Blit(seen, picture, filter);
+            buffer.Blit(seen, picture, filter);
             if (blurred && cover.Width > 0)
             {
                 RenderTargetIdentifier eased = new RenderTargetIdentifier(EasedId);

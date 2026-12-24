@@ -11,6 +11,7 @@
 // 7: a person who moves, drawn by their own renderers against the scene's depth (their pixels exactly: the mask passes 5
 //    and 6 read).
 // 12: the 16-bit picture through the game's fixed curve, its own steps evened (see the pass).
+// 13, 14: what the upscaler left of something that has gone, taken out (see the passes).
 // 9, 10, 11: the broad brightness put back under the upscaler (see the passes).
 // 8: the picture followed in time, as the fusion's full heat follows its own: last frame's picture fetched from where the
 //    game's motion says this point was, held within this frame's 3 x 3 neighbourhood, blended in. The upscaler's own
@@ -381,6 +382,82 @@ Shader "Justachae/NVG/ThermalScreen" {
     l += stepNoise(i.uv) * exp2(floor(log2(max(l, 1e-4))) - 10);
     float3 c = tex2Dlod(_ScreenCurve, float4(heatT(l), 0.5, 0, 0)).r;
     return float4(_ScreenTint.w > 0.5 ? GammaToLinearSpace(c) : c, 1);
+   }
+   ENDCG
+  }
+  // 13: where something nearer stood a frame ago and has gone, the gun, a fence, a man: 1 there, going down over the next
+  //     frames (w), with this frame's distances (x) and motion (yz) for the next.
+  // 14: there, what the upscaler made held within what this frame has about that point. In a picture as flat as the heat it
+  //     keeps what was there for some five frames, a trail of copies (the user's video, 2026-12-24; the same made offline
+  //     with SPT 5.0.0's DLSS 310.9, the motion right). Told by its motion to forget, it doubled the gun instead.
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 4.5
+   Texture2D<float> _CameraDepthTexture;
+   Texture2D<float2> _CameraMotionVectorsTexture;
+   Texture2D<float4> _GoneWas;
+   float4 _Gone;   // x 1: last frame's are there; y what each frame takes off
+   float4 frag (v2f_img i) : SV_Target {
+    int2 at = i.pos.xy, size;
+    _CameraDepthTexture.GetDimensions(size.x, size.y);
+    float own = LinearEyeDepth(_CameraDepthTexture.Load(int3(at, 0))), now = own;
+    float2 m = _CameraMotionVectorsTexture.Load(int3(at, 0)), before = (at + 0.5) / size - m;
+    if (_Gone.x < 0.5 || any(before < 0) || any(before > 1)) return float4(own, m, 0);
+    // (a point beside something near is its edge, not where it has left)
+    [unroll] for (int y = -1; y <= 1; y++)
+     [unroll] for (int x = -1; x <= 1; x++)
+      now = min(now, LinearEyeDepth(_CameraDepthTexture.Load(int3(clamp(at + int2(x, y), 0, size - 1), 0))));
+    float limit = now * 0.88 - 0.05, many = 0, fast = 0, close = 0, left = 0;
+    int2 then = int2(floor(before * size));
+    [unroll] for (int v = -4; v <= 4; v += 2)
+     [unroll] for (int u = -4; u <= 4; u += 2) {
+      float4 w = _GoneWas.Load(int3(clamp(then + int2(u, v), 0, size - 1), 0));
+      bool nearer = w.x > 0 && w.x < limit;
+      many += nearer;
+      if (abs(u) <= 2 && abs(v) <= 2 && nearer) { close = 1; fast = max(fast, length((w.yz - m) * size)); }
+     }
+    [unroll] for (int q = -1; q <= 1; q++)
+     [unroll] for (int p = -1; p <= 1; p++)
+      left = max(left, _GoneWas.Load(int3(clamp(then + int2(p, q), 0, size - 1), 0)).w);
+    // (what was only a few pixels wide and slow, grass and leaves stirring, at half: held within this frame's, not made of it
+    // alone, or it would flicker)
+    float gone = close * (many > 9.5 && fast > 1 || fast > 3 ? 1 : 0.5);
+    return float4(own, m, max(gone, left - _Gone.y));
+   }
+   ENDCG
+  }
+  Pass {
+   CGPROGRAM
+   #pragma vertex vert_img
+   #pragma fragment frag
+   #pragma target 4.5
+   Texture2D _GoneInput;
+   float4 _GoneJitter;   // xy how far this frame's picture is moved, in its pixels
+   Texture2D<float4> _GoneWas;
+   float4 frag (v2f_img i) : SV_Target {
+    float4 made = tex2Dlod(_MainTex, float4(i.uv, 0, 0));
+    int2 size;
+    _GoneWas.GetDimensions(size.x, size.y);
+    int2 at = int2(i.uv * size);
+    float gone = _GoneWas.Load(int3(min(at, size - 1), 0)).w;
+    if (gone <= 0) return made;
+    float3 lo = 1e6, hi = -1e6, soft = 0;
+    float2 on = i.uv * size - 0.5 + _GoneJitter.xy;
+    float all = 0;
+    [unroll] for (int y = -1; y <= 1; y++)
+     [unroll] for (int x = -1; x <= 1; x++) {
+      int2 p = clamp(at + int2(x, y), 0, size - 1);
+      float3 c = _GoneInput.Load(int3(p, 0)).rgb;
+      float2 off = p - on;
+      float w = exp(-2.3 * dot(off, off));
+      lo = min(lo, c); hi = max(hi, c);
+      soft += c * w; all += w;
+     }
+    // at first mostly this frame's own picture there: what lay in the history is all of it of what has gone
+    made.rgb = lerp(clamp(made.rgb, lo, hi), soft / all, 0.85 * saturate(gone * 3 - 1.5));
+    return made;
    }
    ENDCG
   }

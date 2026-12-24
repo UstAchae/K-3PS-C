@@ -24,7 +24,7 @@ internal static class GamePatches
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, SlotGoing, ItemDiff, ItemMade, IconHash, IconPivot, IconBounds, ItemWindow, ToPool, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
         SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady,
-        ImageEffects, NightFilter, NightMask, NightBlur, HeatRender, HeatTone, AirLights, AimDot, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, AmmoDetails, CheckChamber, AmmoPanel, Visor, IrLight, IrLightOn, IrLightOff, Count }
+        ImageEffects, NightFilter, NightMask, NightBlur, HeatRender, HeatTone, AirLights, Upscale, UpscaleMade, AimDot, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, AmmoDetails, CheckChamber, AmmoPanel, Visor, IrLight, IrLightOn, IrLightOff, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -108,6 +108,8 @@ internal static class GamePatches
         // The thermal in the eyepieces.
         Patch(harmony, Id.HeatRender, typeof(RenderStackStructure.ThermalVisionStructure.ThermalVisionRenderer), "Render", Type.EmptyTypes, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.HeatRenderPrefix)));
         Patch(harmony, Id.AirLights, typeof(RenderStackStructure.VolumetricsStructure.VolumetricLightRenderer), "Render", Type.EmptyTypes, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.AirLightsPrefix)));
+        Patch(harmony, Id.Upscale, typeof(RenderStackStructure.DLSS.DlssUpscaler), "Render", null, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.UpscalePrefix)), postfix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.UpscalePostfix)));
+        Patch(harmony, Id.UpscaleMade, typeof(RenderStackStructure.DLSS.DlssRenderer), "Evaluate", null, false, postfix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.EvaluatePostfix)));
         Patch(harmony, Id.HeatTone, typeof(RenderStackStructure.ImageEffects.TonemappingStructure.Tonemapping), "Render", null, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.TonePrefix)));
         Patch(harmony, Id.HideoutNight, HideoutNight.Choice(typeof(NightVisionComponent)), "HideoutPlayer's night-vision choice", false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.NightVisionPrefix)));
         Patch(harmony, Id.HideoutThermal, HideoutNight.Choice(typeof(ThermalVisionComponent)), "HideoutPlayer's thermal choice", false, prefix: Hook(typeof(HideoutNight), nameof(HideoutNight.ThermalPrefix)));

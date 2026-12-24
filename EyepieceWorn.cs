@@ -186,6 +186,7 @@ internal static partial class NightVisionEyepieces
         KeepGlow(present ? _worn : null);
         LightOwnFace(on);
         UpdateThermalKeys(_thermalNow);
+        WarmMachines(_thermalNow);
         ReadSample();
         if (!present)
             return;
