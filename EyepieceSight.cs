@@ -29,10 +29,12 @@ internal static partial class NightVisionEyepieces
     // The sight's own copy of the game's filter, whose set-up turns the shaders' night-vision switch on for its camera.
     private static RenderStackStructure.ImageEffects.NightVisionStructure.NightVision? _sightPlain;
 
+    private static RenderStackStructure.ImageEffects.NightVisionStructure.NightVision? SightEffect => CameraManager.Exist
+        ? CameraManager.Instance?.OpticCameraManager?.TryCast<OpticCameraManagerRs>()?._nightVisionController?._nightVisionEffect : null;
+
     private static void KeepSightPlain(bool hold)
     {
-        var effect = hold && CameraManager.Exist
-            ? CameraManager.Instance?.OpticCameraManager?.TryCast<OpticCameraManagerRs>()?._nightVisionController?._nightVisionEffect : null;
+        var effect = hold ? SightEffect : null;
         // (A sight with night vision of its own keeps it.)
         if (effect is { IsEnabled: true })
             effect = null;
@@ -57,6 +59,14 @@ internal static partial class NightVisionEyepieces
         ClearSightPicture();
         ShowSightPoints();
         KeepSightPlain(FilterOff);
+        // A sight with night vision of its own sees infrared itself: its picture is the game's altogether, lamps and lasers too.
+        // (Up to 3.0.0-dev.53 the lamps were kept out of it whenever goggles were worn, up or down, and not put back.)
+        if (FilterOff && SightEffect is { IsEnabled: true })
+        {
+            GiveIrLightsBack(null);
+            Il2.Once("Eyepieces: a sight with night vision of its own: its infrared left to the game.");
+            return;
+        }
         HoldIrLights(sight, FilterOff, Active && !_thermalNow && !_device.Thermal && _tube != null && TwoEyes.BareAimShare <= 0.5f);
         // (The bare eye aiming beside a monocular looks through the sight without the goggles.)
         if (!Active || _thermalNow || _device.Thermal || _tube == null || TwoEyes.BareAimShare > 0.5f)
