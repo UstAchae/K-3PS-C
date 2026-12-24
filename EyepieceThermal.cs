@@ -177,6 +177,51 @@ internal static partial class NightVisionEyepieces
         _unsharpTaken = null;
     }
 
+    // ---- The light in the air left out of the heat. ----
+
+    // The 4.1.6 game puts its volumetric lights out while its thermal is on (ThermalVision.OnPreCull); 5.0.0's render stack
+    // does not, and adds a torch's beam to the heat, which shows it as a hot cloud (the user's, 2026-12-24; with this mod
+    // off too). So the main camera's are taken off it while it draws the goggles' picture, and put back after.
+    private static RenderStackStructure.VolumetricsStructure.VolumetricLightRenderer? _airLights;
+    private static int _airLightsFrame = -10;
+    private static bool _airLightsOff;
+
+    internal static bool AirLightsPrefix(RenderStackStructure.VolumetricsStructure.VolumetricLightRenderer __instance)
+    {
+        GamePatches.Ran[(int)GamePatches.Id.AirLights] = true;
+        if (!Il2.Same(__instance._featureContext?.Camera, NewCameraSwitch.GameCamera))
+            return true;
+        if (!Il2.Same(_airLights, __instance))
+        {
+            _airLights = __instance;
+            _airLightsOff = false;   // (another scene's: its own are as the game has them)
+        }
+        _airLightsFrame = Time.frameCount;
+        KeepAirLightsOff(_thermalNow);
+        return !_airLightsOff;
+    }
+
+    private static void KeepAirLightsOff(bool off)
+    {
+        if (!off && !_airLightsOff || _airLights is not { } lights)
+            return;
+        if (Time.frameCount - _airLightsFrame > 2)
+        {
+            // (Not drawn with any more: gone with its scene, or its camera is off.)
+            _airLights = null;
+            _airLightsOff = false;
+            return;
+        }
+        if (off)
+        {
+            lights.SetBuffers(false);
+            Il2.Once("Eyepieces: the game's volumetric lights are kept out of the thermal goggles' picture.");
+        }
+        else
+            lights.SetBuffers(lights._feature is { IsEnabled: true });
+        _airLightsOff = off;
+    }
+
     // ---- The camera turned to the goggles' screen and narrowed to it, for its frame alone. ----
 
     private const float AimRoom = 0.4f;                   // degrees about the screen: the two axes are not quite one
@@ -546,6 +591,7 @@ internal static partial class NightVisionEyepieces
         _heatTaken = -10;
         if (_narrowOf is not null && _narrowOf != null)
             WidenAgain(_narrowOf);
+        KeepAirLightsOff(false);
         GiveHeatBack();
         HoldHeat(HeatFilter(), false);
         Drop(ref _heatFrame);

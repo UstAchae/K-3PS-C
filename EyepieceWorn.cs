@@ -181,6 +181,7 @@ internal static partial class NightVisionEyepieces
         Active = on;
         _thermalNow = on && _heat && _device.Thermal && _split >= 0.999f;
         HoldHeat(thermal, HeatOff && !_thermalNow);
+        KeepAirLightsOff(_thermalNow);
         KeepSharp(night, FilterOff);
         KeepGlow(present ? _worn : null);
         LightOwnFace(on);
