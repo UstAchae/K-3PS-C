@@ -2,7 +2,20 @@
 
 **尤斯塔 · K 的第三人称骨架与镜头【K-3PS-C】**
 
+> **这个分支是 SPT 5.0.0 版，目前是测试版（3.0.0-beta.1）。** SPT 4.1.6 请用 [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0)，两个版本不能混用。
+>
+> **This branch is for SPT 5.0.0 and is a beta (3.0.0-beta.1).** For SPT 4.1.6 use [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0); the two cannot be mixed.
+
 **中文**
+
+**安装（SPT 5.0.0）**
+1. 关掉游戏和 SPT 服务端。
+2. 把压缩包解压到 SPT 根目录（`EscapeFromTarkov.exe` 所在的那一层）。
+3. 装好后应该有这两个文件夹，缺一不可：
+   - `BepInEx/plugins/UstAchae-K3PSC/`（客户端）
+   - `SPT_Runtime/user/mods/UstAchae-K3PSC-Server/`（服务端，让 PVS-14 能留在左眼槽位）
+
+卸载前，先把左眼槽位里的 PVS-14 拿出来；忘了拿的话，服务端下次启动时会把它放回仓库。
 
 **简介**
 这个模组的宗旨其实非常简单：将镜头的位置放到两个眼睛之间，并且让镜头跟随头部摆动，达到增强沉浸感的目的。之所以叫做“第三人称骨架”，是因为这个模组默认将角色的动画完全替换成第三人称动画，它与第一人称动画的最重要的体感上的区别就是：玩家能够真实的感受到呼吸时身体的晃动，以及进行包括但不限于换弹、切枪、治疗、进食等动作时角色头部做出的摆动。
@@ -35,8 +48,8 @@ F12 中新增鱼眼功能，最开始由网友提议加入到这个模组当中�
 **夜视仪与热成像**
 
 夜视仪画面的原理：
-夜视仪的模型被做成了真正可以透过目镜成像的物品，夜视画面只在目镜的成像区域内。夜视仪的两个镜筒会分别被在两个眼睛的位置各画一次，然后合并到主镜头画面中，看起来就像是两个镜头被合在了一起，这也符合现实中使用夜视仪的视觉效果。我在藏身处测试的结果是夜视仪翻下后多大约 6 毫秒开销。目前没有比较好的优化办法，把夜视仪模型做成真的可以透过目镜成像的做法，我目前也没有在其他游戏中见到过，也所以没有比较好的参考。夜视仪的成像效果可以选择使用原版或 BRNVG 模组
-开销明细（藏身处）：
+夜视仪的模型被做成了真正可以透过目镜成像的物品，夜视画面只在目镜的成像区域内。夜视仪的两个镜筒会分别被在两个眼睛的位置各画一次，然后合并到主镜头画面中，看起来就像是两个镜头被合在了一起，这也符合现实中使用夜视仪的视觉效果。我在藏身处测试的结果是夜视仪翻下后多大约 6 毫秒开销。目前没有比较好的优化办法，把夜视仪模型做成真的可以透过目镜成像的做法，我目前也没有在其他游戏中见到过，也所以没有比较好的参考。夜视仪的成像效果使用原版的；SPT 5.0.0 版不再和 BRNVG 联动。
+开销明细（藏身处，在 SPT 4.1.6 上测的，5.0.0 上还没有重测）：
 
 | 部分                                   | 毫秒    |
 | -------------------------------------- | ------- |
@@ -47,18 +60,18 @@ F12 中新增鱼眼功能，最开始由网友提议加入到这个模组当中�
 | 目镜的其余部分（镜片映射、脸上的光等） | 0.8     |
 
 近处虚化：
-使用夜视仪时近处的物体会有虚化的效果，这个地方有一定的性能开销。我在没有人机的工厂中测试了一下。这个效果默认开启，可以在 F12 中关掉。
+使用夜视仪时近处的物体会有虚化的效果，这个地方有一定的性能开销。我在没有人机的工厂中测试了一下。这个效果默认关闭，可以在 F12 中打开；热成像的近处虚化是单独的一项。
 
 > 近处虚化一定有开销，哪个游戏都一样。它要知道每个点离得多近，再按远近糊开，还要把被挡住的背景补出来，这些都得在显卡上一个像素一个像素地算。—— Claude
 
 氚光准星与照门：
-氚光准星与照门在夜视仪中会出现光圈遮挡视野，这个地方参考了现实。
+打开近处虚化后，氚光准星与照门在夜视仪中会出现光圈遮挡视野，这个地方参考了现实。
 
 倍镜中的画面：
 倍镜在夜视仪中不会模糊，但是倍镜倍率越高，倍镜内的画面越暗。
 
 单筒夜视仪：
-PVS-14 单筒夜视仪现在可以被放在左眼或右眼的位置，不管放在哪个眼上，如果用另一边的裸眼进行瞄准的话，会在有夜视仪的那只眼睛里混合进一个裸眼里看到的枪，裸眼混合的透明度会在 5 秒内从 50% 降到10%，模拟人眼适应的过程；按 `/` 键切换到纯裸眼瞄准，效果类似于闭上有夜视仪的那只眼睛。 如果瞄准眼和夜视眼都是同一个眼睛，效果与其他双筒夜视仪没有区别。
+Norotos 双燕尾转接器（DDT）有右眼和左眼两个槽位，PVS-14 单筒夜视仪可以放在其中任意一个，不管放在哪个眼上，如果用另一边的裸眼进行瞄准的话，会在有夜视仪的那只眼睛里混合进一个裸眼里看到的枪，裸眼混合的透明度会在 5 秒内从 50% 降到10%，模拟人眼适应的过程；按 `/` 键切换到纯裸眼瞄准，效果类似于闭上有夜视仪的那只眼睛。 如果瞄准眼和夜视眼都是同一个眼睛，效果与其他双筒夜视仪没有区别。
 
 夜视仪镜头水平翻上：
 PVS-31A 一边的镜筒现在可以水平翻上去（Claude 说这种在现实中叫做 "铰接式镜筒"），默认热键 `Alt` + `←`/`→`，翻上一边后会获得单筒夜视仪瞄准时的混合效果。
@@ -68,9 +81,22 @@ PVS-31A 一边的镜筒现在可以水平翻上去（Claude 说这种在现实�
 支架前后：`Ctrl` + `-`/`=`
 支架垂直：`Alt` + `-`/`=`
 头盔俯仰：`-`/`=`
+
+眼睛要对准目镜：
+支架调得太高或太低，画面会先被镜片边缘切掉一部分，再偏就变暗，直到全黑。上下和前后移动支架时，画面里的圆圈（T-7 是矩形）不会跟着移动，只有倾斜才会，这和现实中的目镜一样。没有调过的支架第一次戴上时会自己对准眼睛；用快捷键调过以后，就一直用你调的位置。
+
 ---
 
 **English**
+
+**Install (SPT 5.0.0)**
+1. Close the game and the SPT server.
+2. Extract the archive into the SPT root folder (where `EscapeFromTarkov.exe` is).
+3. You should then have both of these folders; both are needed:
+   - `BepInEx/plugins/UstAchae-K3PSC/` (client)
+   - `SPT_Runtime/user/mods/UstAchae-K3PSC-Server/` (server; it lets a PVS-14 stay in the left-eye slot)
+
+Before uninstalling, take the PVS-14 out of the left-eye slot; if you forget, the server moves it to your stash the next time it starts.
 
 **About**
 The idea of this mod is simple: put the camera between the character's two eyes and let it move with the head, for more immersion. It is called a "third-person skeleton" because by default it replaces the character's animations entirely with the third-person ones. The biggest difference you feel against the first-person animations: you really feel the body sway as the character breathes, and the head moves while reloading, switching weapons, healing, eating and more.
@@ -103,8 +129,8 @@ F12 has a new fisheye option. A player first suggested it. This mod imitates the
 **Night vision and thermal**
 
 How the night-vision picture works:
-The goggle's model is made into a real optical device you look through; the night-vision picture is only inside the eyepieces' image. Each of the goggle's two tubes is drawn once from the position of each eye, and then merged into the main camera's picture, so it looks as if the two pictures were combined into one, which matches what using night vision is like in real life. In my test in the hideout, flipping the goggle down costs about 6 ms more per frame. I have no good way to make it cheaper for now: I have not seen another game that makes a goggle's model a real device you look through its eyepieces, so there is not much to learn from. The night-vision look can be the vanilla one or the BRNVG mod's.
-Cost breakdown (hideout):
+The goggle's model is made into a real optical device you look through; the night-vision picture is only inside the eyepieces' image. Each of the goggle's two tubes is drawn once from the position of each eye, and then merged into the main camera's picture, so it looks as if the two pictures were combined into one, which matches what using night vision is like in real life. In my test in the hideout, flipping the goggle down costs about 6 ms more per frame. I have no good way to make it cheaper for now: I have not seen another game that makes a goggle's model a real device you look through its eyepieces, so there is not much to learn from. The night-vision look is the vanilla one; the SPT 5.0.0 version no longer works together with BRNVG.
+Cost breakdown (hideout, measured on SPT 4.1.6, not measured again on 5.0.0):
 
 | Part                                                   | ms      |
 | ------------------------------------------------------ | ------- |
@@ -115,18 +141,18 @@ Cost breakdown (hideout):
 | The rest of the eyepieces (lens mapping, glow on face) | 0.8     |
 
 Near blur:
-With night vision, things close to you are blurred. This costs some performance; I tested it in Factory with no bots. It is on by default and can be turned off in F12.
+With night vision, things close to you are blurred. This costs some performance; I tested it in Factory with no bots. It is off by default and can be turned on in F12; near blur for thermal goggles is a separate entry.
 
 > Near blur always has a cost, in any game. It has to know how close every point is, blur it by its distance, and fill in the background that was hidden behind near things, and all of that is worked out pixel by pixel on the GPU. — Claude
 
 Tritium front sights and rear sights:
-Under night vision, tritium front and rear sights show a glow halo that blocks part of the view, based on real life.
+With near blur on, tritium front and rear sights under night vision show a glow halo that blocks part of the view, based on real life.
 
 The picture inside magnified scopes:
 Scopes are not blurred under night vision, but the higher a scope's magnification, the darker the picture inside it.
 
 Monocular goggles:
-The PVS-14 monocular can now go on either the left or the right eye. Whichever eye it is on, if you aim with the other, bare eye, the gun as the bare eye sees it is blended into the goggle eye's picture. The blend's transparency goes from 50% down to 10% over 5 seconds, imitating how the eye adapts. Press `/` to switch to aiming with the bare eye alone, much like closing the eye behind the goggle. If the aiming eye and the goggle eye are the same, it works the same as other binocular goggles.
+The Norotos dual dovetail adapter (DDT) has two slots, right eye and left eye, and the PVS-14 monocular can go in either. Whichever eye it is on, if you aim with the other, bare eye, the gun as the bare eye sees it is blended into the goggle eye's picture. The blend's transparency goes from 50% down to 10% over 5 seconds, imitating how the eye adapts. Press `/` to switch to aiming with the bare eye alone, much like closing the eye behind the goggle. If the aiming eye and the goggle eye are the same, it works the same as other binocular goggles.
 
 Pods flipped up sideways:
 One tube of the PVS-31A can now be flipped up sideways (Claude says this is called "articulating pods" in real life). Default keys: `Alt` + `←`/`→`. With one side flipped up, you get the same blended aiming as with a monocular.
@@ -137,10 +163,71 @@ Mount fore-aft: `Ctrl` + `-`/`=`
 Mount height: `Alt` + `-`/`=`
 Helmet pitch: `-`/`=`
 
+The eye has to line up with the eyepiece:
+With the mount too high or too low, the lens's edge first cuts off part of the picture, then the picture darkens until it is black. Moving the mount up, down, forward or back does not move the circle of the picture (a rectangle on the T-7); only tilting does, as with a real eyepiece. A mount that was never adjusted lines itself up with your eye the first time you wear it; once you adjust it with the keys, your own setting is kept.
+
 
 **许可 / License**
 
 MIT，见 / see [LICENSE](LICENSE)。
+
+---
+
+## 3.0.0-beta.1：支持 SPT 5.0.0（测试版）/ 3.0.0-beta.1: SPT 5.0.0 support (beta)
+
+**中文**
+
+这是第一个支持 SPT 5.0.0 的版本，2.1.0 的主要功能都已经搬了过来。它是测试版，请先备份存档。
+
+### 和 2.1.0 不同的地方
+- 现在分客户端和服务端两部分，都要安装。
+- 眼睛要对准目镜才看得清：支架调得太高或太低，画面会变暗，直到全黑。T-7 也一样。
+- 没有调过的支架第一次戴上时会自己对准眼睛；用快捷键调过以后，一直用你调的位置。
+- 单筒夜视仪的左眼槽位在关掉总开关后也保留。
+- 挥刀和刺击的手臂动作重新做过。
+- T-7 遮罩的亮度、明暗对比和反光可以在 F12 里调。
+
+### 这一版没有的
+- 不再和 BRNVG、AutoStances、SPT Recoil Rework 联动。
+- 去掉了目镜的镜片反光。
+- ENVG-B、F-PANO、ECOTI、夹式瞄具和商人物品还不支持 SPT 5.0.0。
+
+### 还没有充分测试的
+- 隐藏界面的各个选项
+- 水平翻上一边镜筒后，再次进藏身处
+- T-7 里的 BTR、飞机和空投
+- AGS-17 的瞄准
+- 面罩滤镜
+- 近处虚化在战局里对帧数的影响
+
+遇到问题请附上 `BepInEx/LogOutput.log`。
+
+**English**
+
+The first version for SPT 5.0.0, with the main features of 2.1.0 carried over. It is a beta: please back up your profile first.
+
+### Different from 2.1.0
+- There is now a client part and a server part; install both.
+- Your eye has to line up with the eyepiece: with the mount too high or too low, the picture darkens until it is black. The same goes for the T-7.
+- A mount that was never adjusted lines itself up with your eye the first time you wear it; once you adjust it with the keys, your own setting is kept.
+- The monocular's left-eye slot stays when the mod's master switch is off.
+- The arm movement of knife swings and stabs has been redone.
+- The brightness, contrast and shine of the T-7's surround can be set in F12.
+
+### Not in this version
+- It no longer works together with BRNVG, AutoStances or SPT Recoil Rework.
+- Lens reflections on the eyepieces have been removed.
+- ENVG-B, F-PANO, ECOTI, the clip-on sights and the trader's items do not support SPT 5.0.0 yet.
+
+### Not fully tested yet
+- The options that hide parts of the HUD
+- Entering the hideout again with one pod flipped up sideways
+- The BTR, planes and airdrops in the T-7
+- Aiming the AGS-17
+- The face shield filter
+- What near blur costs in frame rate during a raid
+
+If something goes wrong, please attach `BepInEx/LogOutput.log`.
 
 ---
 
@@ -1108,10 +1195,14 @@ PVS-14 插在左眼槽位时不要直接删除模组：先在 F12 关掉总开�
 
 ## 自己编译
 
-需要 SPT 4.1.6 游戏目录。把源码放在 SPT 文件夹下的一个子文件夹里，用 PowerShell 7 运行：
+需要 .NET 10 SDK，以及启动过一次的 SPT 5.0.0（编译要用 `BepInEx/interop` 里生成的文件）。
+
+着色器包先用 Unity 2022.3.43f1 打开 `Unity/` 工程，运行 `BuildShaders.Build` 生成 `_build/bundle/nightvision.bundle`。然后运行：
 
 ```powershell
-pwsh -NoProfile -File Build-Local.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File Build-Spt5.ps1 -Game "你的 SPT 5.0.0 文件夹"
 ```
 
-输出在 `_build/`：`JustachaeThirdPersonCamera.dll`，以及可以直接解压到 SPT 文件夹的 `JustachaeThirdPersonCamera-<版本>.zip`。
+输出是 `_build/K-3PS-C-<版本>.zip`，可以直接解压到 SPT 根目录。
+
+`K3PSC.Spt5.csproj` 里列出的才是 5.0.0 版编译的文件；其余的 `.cs`（以及 `Build-Local.ps1`）是 SPT 4.1.6 版留下的，留作参考。

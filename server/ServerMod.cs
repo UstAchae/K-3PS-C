@@ -14,13 +14,13 @@ public record ModMetadata : IModMetadata
     public string Name { get; init; } = "Justachae's Third-Person Camera (server part)";
     public string Author { get; init; } = "UstAchae";
     public List<string>? Contributors { get; init; }
-    public SemanticVersioning.Version Version { get; init; } = new("3.0.0-dev.50");
+    public SemanticVersioning.Version Version { get; init; } = new("3.0.0-beta.1");
     public SemanticVersioning.Range SptVersion { get; init; } = new("~5.0.0");
     public bool HasPrepatcher { get; init; }
     public List<string>? Incompatibilities { get; init; }
     public Dictionary<string, SemanticVersioning.Range>? ModDependencies { get; init; }
-    public string? Url { get; init; }
-    public string License { get; init; } = "All rights reserved";
+    public string? Url { get; init; } = "https://github.com/UstAchae/K-3PS-C";
+    public string License { get; init; } = "MIT";
 }
 
 // The dual dovetail's second shoe (the client's DovetailShoes.cs), in the server's items too. SPT 5.0.0 looks through each
