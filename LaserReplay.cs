@@ -19,6 +19,8 @@ internal static class LaserReplay
     internal static bool LateUpdatePrefix(LaserBeam __instance)
     {
         GamePatches.Ran[(int)GamePatches.Id.Laser] = true;
+        if (!_running)
+            NightVisionEyepieces.LaserLit(__instance);
         if (_running || !NewCameraSwitch.Enabled || !NewCameraSwitch.Applied)
             return true;
         // The free camera places nothing; the game's own beam stands.

@@ -100,6 +100,7 @@ internal static partial class NightVisionEyepieces
             Drop(ref _glassMaps[side]);
             _lensTargets[side] = null;
         }
+        ReleaseBeams();
         ReleaseNear();
     }
 
@@ -171,7 +172,7 @@ internal static partial class NightVisionEyepieces
 
     private static void Render(GameEffects effects, FeatureContext context, Camera camera)
     {
-        KeepShadersPlain(camera, FilterOff);
+        KeepShadersPlain(FilterOff);
         if (!_direct || _placedFrame != Time.frameCount)
         {
             if (_filled)
@@ -220,6 +221,7 @@ internal static partial class NightVisionEyepieces
         {
             // The light that reaches the tube first, then the objective's blur, then the tube.
             bool dimmed = SightDimmed(buffer, frame, size, context.Camera, out RenderTargetIdentifier reaching);
+            bool beams = WithBeams(buffer, ref reaching, size, context.Camera);
             bool blurred = NearBlurred(buffer, reaching, size, context.Camera, out RenderTargetIdentifier seen, out Pic cover);
             filter.EnableKeyword(RenderStackStructure.ImageEffects.NightVisionStructure.NightVision.NightVisionNoiseKeyword);
             buffer.GetTemporaryRT(PictureId, size, FilterMode.Bilinear);
@@ -245,6 +247,8 @@ internal static partial class NightVisionEyepieces
                 pictureId = EasedId;
                 NearDone(buffer, cover);
             }
+            if (beams)
+                buffer.ReleaseTemporaryRT(WithBeamsId);
             if (dimmed)
                 buffer.ReleaseTemporaryRT(DimmedId);
             buffer.SetGlobalTexture(NightVisionId, picture);

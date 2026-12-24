@@ -301,27 +301,18 @@ internal static partial class NightVisionEyepieces
     private static bool _ambientHeld;
 
     // The same for the game's switch in its shaders: with the night vision on, its ambient pass (Hidden/WriteScreenAmbient)
-    // lights every surface more, and the bloom takes other limits, in the whole frame. Off for those, and on only while the
-    // transparent things are drawn, by which the infrared lasers are seen at all.
+    // lights every surface more, the bloom takes other limits, and every laser is many times brighter, in the whole frame. Off
+    // for all of it; the infrared lasers are drawn for the tubes alone (EyepieceLasers.cs).
     private static readonly int NightVisionOnId = Shader.PropertyToID("_NightVisionOn");
-    private static CommandBuffer? _nightOn, _nightOff;
-    private static Camera? _nightSwitchOn;
     private static bool _shadersPlain;
 
-    private static void KeepShadersPlain(Camera main, bool hold)
+    private static void KeepShadersPlain(bool hold)
     {
         RenderStackStructure.ImageEffects.NightVisionStructure.NightVision? effect = hold || _shadersPlain ? Filter()?._nightVisionEffect : null;
         CommandBuffer? setup = effect?._setupCommandBuffer;
         bool plain = hold && setup != null && effect!.IsEnabled;
         if (plain)
         {
-            if (_nightOn == null || _nightOff == null)
-            {
-                _nightOn = new CommandBuffer { name = "Justachae NVG night vision on" };
-                _nightOn.SetGlobalFloat(NightVisionOnId, 1f);
-                _nightOff = new CommandBuffer { name = "Justachae NVG night vision off" };
-                _nightOff.SetGlobalFloat(NightVisionOnId, 0f);
-            }
             // (Each frame: the game writes it anew whenever its night vision is switched.)
             setup!.Clear();
             setup.SetGlobalFloat(NightVisionOnId, 0f);
@@ -329,20 +320,8 @@ internal static partial class NightVisionEyepieces
         else if (_shadersPlain && setup != null)
             effect!.RebuildSetupCommandBuffer();
         _shadersPlain = plain;
-        if (plain == (_nightSwitchOn != null) && (!plain || Il2.Same(_nightSwitchOn, main)))
-            return;
-        if (_nightSwitchOn != null)
-        {
-            _nightSwitchOn.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha, _nightOn);
-            _nightSwitchOn.RemoveCommandBuffer(CameraEvent.AfterForwardAlpha, _nightOff);
-        }
-        _nightSwitchOn = plain ? main : null;
-        if (!plain)
-            return;
-        main.AddCommandBuffer(CameraEvent.BeforeForwardAlpha, _nightOn);
-        main.AddCommandBuffer(CameraEvent.AfterForwardAlpha, _nightOff);
-        PutFirst(main, CameraEvent.BeforeForwardAlpha, _nightOn!);
-        Il2.Once("Eyepieces: the game's shaders draw the frame as with no night vision, but for the lasers.");
+        if (plain)
+            Il2.Once("Eyepieces: the game's shaders draw the frame as with no night vision.");
     }
 
     private static void KeepAmbient(bool hold)
@@ -397,6 +376,7 @@ internal static partial class NightVisionEyepieces
     {
         _first?.Clear();
         _motion?.Clear();
+        ClearBeams();
         ClearLaid();
     }
 
