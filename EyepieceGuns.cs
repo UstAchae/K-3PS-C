@@ -50,7 +50,7 @@ internal static partial class NightVisionEyepieces
     private static Il2CppStructArray<RenderTargetIdentifier>? _surface;
     private static string? _laidNoted;
 
-    internal static bool OneEyeOnly => _body is not null && _device.Monocular && ImageReady && (Active || BinocularOn);
+    internal static bool OneEyeOnly => _body is not null && (_device.Monocular || PodMonocular(out _, out _)) && ImageReady && (Active || BinocularOn);
 
     private static RenderTexture Keep(RenderTexture?[] kept, int at, int width, int height, int depth, RenderTextureFormat format, string name, bool srgb = false, bool mips = false, FilterMode filter = FilterMode.Point)
     {
@@ -182,11 +182,11 @@ internal static partial class NightVisionEyepieces
         {
             SetTargets(buffer, half, width, height, half == 0 ? "NVG device left" : "NVG device right");
             buffer.SetViewProjectionMatrices(turned, close);
-            Matrix4x4 fromEye = Matrix4x4.Translate(half == 0 ? -leftShift : -rightShift);
             foreach (Part part in _parts)
             {
                 if (!part.Shown)
                     continue;
+                Matrix4x4 fromEye = Matrix4x4.Translate(-PieceShift(part, half, leftShift, rightShift));
                 part.Renderer.GetPropertyBlock(_block);
                 Mesh mesh = part.Skin != null ? part.Baked! : part.Mesh!;
                 int count = Mathf.Min(part.Materials.Length, part.Subs);
@@ -332,11 +332,7 @@ internal static partial class NightVisionEyepieces
         Matrix4x4 nowVP = main.nonJitteredProjectionMatrix * turned;
         bool continued = _motionFrame == frame - 1;
         if (!continued)
-        {
             _oldVP = nowVP;
-            _oldLeft = leftShift;
-            _oldRight = rightShift;
-        }
         buffer.SetViewProjectionMatrices(turned, close);
         buffer.SetGlobalMatrix(DirectNowVP, nowVP);
         buffer.SetGlobalMatrix(DirectOldVP, _oldVP);
@@ -344,13 +340,15 @@ internal static partial class NightVisionEyepieces
         for (int half = 0; half < 2; half++)
         {
             buffer.SetGlobalFloat(DirectHalf, half);
-            Matrix4x4 fromEye = Matrix4x4.Translate(half == 0 ? -leftShift : -rightShift), fromOldEye = Matrix4x4.Translate(half == 0 ? -_oldLeft : -_oldRight);
             foreach (Part part in _parts)
             {
                 if (!part.Shown)
                     continue;
-                Matrix4x4 old = continued && part.OldFrame == frame - 1 ? part.Old : part.FromCamera;
-                buffer.SetGlobalMatrix(DirectOldM, fromOldEye * old);
+                Vector3 shift = PieceShift(part, half, leftShift, rightShift);
+                bool known = continued && part.OldFrame == frame - 1;
+                Matrix4x4 fromEye = Matrix4x4.Translate(-shift), old = known ? part.Old : part.FromCamera;
+                buffer.SetGlobalMatrix(DirectOldM, Matrix4x4.Translate(known ? -part.OldShift[half] : -shift) * old);
+                part.OldShift[half] = shift;
                 buffer.SetGlobalMatrix(DirectOldMSame, fromEye * old);
                 Mesh mesh = part.Skin != null ? part.Baked! : part.Mesh!;
                 for (int s = 0; s < Mathf.Min(part.Materials.Length, part.Subs); s++)
@@ -368,8 +366,6 @@ internal static partial class NightVisionEyepieces
             part.OldFrame = part.Shown ? frame : -1;
         }
         _oldVP = nowVP;
-        _oldLeft = leftShift;
-        _oldRight = rightShift;
         _motionFrame = frame;
     }
 

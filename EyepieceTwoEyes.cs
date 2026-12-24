@@ -8,7 +8,7 @@ using UnityEngine.Rendering;
 
 namespace EFTNewCamera;
 
-// A goggle before one eye only (the PVS-14), seen with both eyes. As the user set it out, 2026-11-15 to 18.
+// A goggle before one eye only (the PVS-14, or a PVS-31A with one eyepiece swung up on its pod), seen with both eyes. As the user set it out, 2026-11-15 to 18.
 //
 // The camera: where it is for any goggle while not aiming. Aiming, it goes over to an eye, as with any goggle: with the
 // goggle's eye aiming, to that eye; with the bare eye aiming, to the eye that leads (BareLeads): the goggle's or the bare
@@ -16,14 +16,14 @@ namespace EFTNewCamera;
 //
 // The goggle's eye leading, the bare eye's gun, drawn from that eye, is laid half seen through over the goggle's picture
 // (EyepieceGuns.cs draws both guns, EyepieceBareEye.cs lays the bare eye's view over).
-// (From TwoEyes.cs for the SPT 5.0.0 line; how much of each thing is seen is in TwoEyesBlend.cs, as it was. Eyepieces
-// swung away on their pods are not brought over yet: a monocular is the only goggle before one eye here.)
+// (From TwoEyes.cs for the SPT 5.0.0 line; how much of each thing is seen is in TwoEyesBlend.cs, as it was.)
 internal static partial class TwoEyes
 {
     internal static bool Now => NightVisionEyepieces.OneEyeOnly;
 
     // How much the aiming eye is the bare one, 0 to 1 (it goes over as the gun changes shoulders).
-    internal static float BareAimShare => Now ? BareSide : 0f;
+    // (And as far as the other eyepiece has swung off it, where there are two.)
+    internal static float BareAimShare => Now ? BareSide * NightVisionEyepieces.OneEyeShare : 0f;
     private static float BareSide => Mathf.Clamp01(0.5f + 0.5f * CameraPosition.AimSide * Mathf.Sign(BareEye));
 
     // Which eye aims (_shareBare: 1 the bare eye), and how far the aim has come up (_aim, 0 to 1).
@@ -53,7 +53,7 @@ internal static partial class TwoEyes
         _shareBare = now ? BareSide : 0f;
         // (Out and back by how far the gun has come over to the bare eye's shoulder as well: up to 3.0.0-dev.17, as in 2.x, the
         // second gun stood there at half and both had jumped apart from one frame to the next, halfway through the change.)
-        _aim = now ? CameraPosition.ViewAimed * Mathf.SmoothStep(0f, 1f, 2f * _shareBare - 1f) : 0f;
+        _aim = now ? CameraPosition.ViewAimed * NightVisionEyepieces.OneEyeShare * Mathf.SmoothStep(0f, 1f, 2f * _shareBare - 1f) : 0f;
         if (now && BareAimsAny && LeadKey.IsDown())
         {
             BareLeads = !BareLeads;
@@ -61,7 +61,7 @@ internal static partial class TwoEyes
         }
         _chosen = Mathf.MoveTowards(_chosen, BareLeads ? 1f : 0f, Time.deltaTime * 4f);
         float before = _lead;
-        _lead = 1f - (1f - _chosen) * (now ? Mathf.SmoothStep(0f, 1f, 2f * NightVisionEyepieces.Down) : 0f);
+        _lead = 1f - (1f - _chosen) * (now ? Mathf.SmoothStep(0f, 1f, 2f * NightVisionEyepieces.Down) * NightVisionEyepieces.LoneBefore : 0f);
         NoteSlide(before);
         bool handing = CameraPosition.AimLeaving;
         _handed = Mathf.MoveTowards(_handed, handing ? 1f : 0f, Time.deltaTime / (handing ? HandSeconds : 0.1f));

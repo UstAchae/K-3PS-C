@@ -16,7 +16,7 @@ public sealed class Plugin : BasePlugin
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
     public const string PluginVersion = "3.0.0";
-    public const string Stage = "3.0.0-dev.43";   // (a BepInEx version has no room for it: said in the log)
+    public const string Stage = "3.0.0-dev.44";   // (a BepInEx version has no room for it: said in the log)
 
     internal new static ManualLogSource? Log;
     internal static Plugin? Instance;
@@ -70,7 +70,11 @@ public sealed class Plugin : BasePlugin
     private void Bind()
     {
         // No section: the F12 window shows the master switch right under the plugin's name, without a heading.
-        Follow(SettingsLayout.Bind(Config, "", "总开关", true, "关掉后整个 mod 不起作用，一切按游戏原样。"), v => NewCameraSwitch.Enabled = v);
+        Follow(SettingsLayout.Bind(Config, "", "总开关", true, "关掉后整个 mod 不起作用，一切按游戏原样。"), v =>
+        {
+            NewCameraSwitch.Enabled = v;
+            HudPanels.Changed();
+        });
         Follow(SettingsLayout.Bind(Config, "", "骨架", SkeletonThird,
             new ConfigDescription("第三人称骨架：用第三人称的身体动作（呼吸摆动、跑步转向时头部翻滚、换枪和翻背包的动作）。第一人称骨架：身体动作用游戏原版的第一人称（没有呼吸摆动和跑步转向时的头部翻滚，换枪、翻背包没有身体动作），晃得少，适合觉得第三人称骨架晕的玩家。除了身体动作，两种骨架的其他功能完全一样（镜头挂在头部、人物显示、瞄准等），只是第一人称骨架下瞄准时枪本身按原版第一人称的摆动晃（呼吸、手抖，屏息时由原版自己减弱），“瞄准摆动”那几组里的“摆动”只管手臂跟着身体动作的晃动，“呼吸”不起作用。局内可以随时切换。", new AcceptableValueList<string>(SkeletonThird, SkeletonFirst))), v => NewCameraSwitch.FirstPersonSkeleton = v == SkeletonFirst);
 
@@ -108,6 +112,12 @@ public sealed class Plugin : BasePlugin
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "头部装备俯下", new KeyboardShortcut(KeyCode.Minus),
             new ConfigDescription("按住时把头盔前沿往回放（最低回到原位）。",
             null, new ConfigurationManagerAttributes { Order = -11 })), v => HeadwearTilt.Down = v);
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "目镜水平翻上：左", new KeyboardShortcut(KeyCode.LeftArrow, KeyCode.LeftAlt),
+            new ConfigDescription("把夜视仪的左目镜向外水平翻上，再按一次翻回来。只对目镜能单独翻动的夜视仪有效（ENVG-B、PVS-31A）。翻上还是放下会按夜视仪记住，重进游戏后仍然保持，加载页面、仓库和总览里的角色也照着显示。",
+            null, new ConfigurationManagerAttributes { Order = -12 })), v => NightVisionEyepieces.PodLeftKey = v);
+        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "目镜水平翻上：右", new KeyboardShortcut(KeyCode.RightArrow, KeyCode.LeftAlt),
+            new ConfigDescription("把夜视仪的右目镜向外水平翻上，再按一次翻回来。其余同上。",
+            null, new ConfigurationManagerAttributes { Order = -13 })), v => NightVisionEyepieces.PodRightKey = v);
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "单筒：切换主视眼", new KeyboardShortcut(KeyCode.Slash),
             new ConfigDescription("戴单筒夜视仪（PVS-14，或 ENVG-B 翻上一个目镜）、用没戴夜视仪的那只眼瞄准时，按这个键在两种画面之间切换。夜视眼为主：镜头移到戴夜视仪的那只眼，夜视眼看到的枪和夜视仪是实心的，裸眼看到的枪和夜视仪以一半的透明度叠上去。裸眼为主：镜头像平时瞄准一样移到瞄准眼，只显示裸眼看到的画面，夜视眼的东西（目镜里的夜视画面、它看到的枪和夜视仪）一概不叠上来，是纯裸眼瞄准。只在这样瞄准时有效，选择会一直保留到下次切换。", null, new ConfigurationManagerAttributes { Order = 0 })), v => TwoEyes.LeadKey = v);
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "目镜光晕", false,
@@ -173,6 +183,14 @@ public sealed class Plugin : BasePlugin
         Follow(Number("前庭平衡", "头部跟随强度", 0.7f, 0f, 1f, "头部模型跟着平衡后的视线转多少，和上面的强度互不影响。0：头照原来的动画晃，头上戴的夜视仪、热成像和头盔在眼前随脚步摆动。1：头完全跟着视线，它们在眼前不动。"), v => NewCameraSwitch.HeadShare = v);
         Follow(Number("前庭平衡", "强度", 0.7f, 0f, 1f, "左右和上下平衡多少。0 是不平衡（原样），1 是完全平衡。"), v => VestibularView.Strength = v);
         Follow(Number("前庭平衡", "扭转补偿", 0.25f, 0f, 1f, "头绕视线歪斜（翻滚）时，镜头反向扭回多少。人眼只能反向扭回头部歪斜的一小部分（约一到三成），所以默认 0.25。0 是完全不管翻滚，1 是歪斜全部扭回。探头的歪斜也按这个比例减小。最终效果再乘上强度。"), v => VestibularView.Torsion = v);
+        foreach (HudPanels.Panel panel in HudPanels.Panels)
+        {
+            Follow(SettingsLayout.Bind(Config, "隐藏界面", panel.Key, false, panel.Description), v =>
+            {
+                panel.Hidden = v;
+                HudPanels.Changed();
+            });
+        }
         SettingsLayout.Arrange(Config);
     }
 
@@ -351,6 +369,7 @@ public sealed class Host : MonoBehaviour
             NewCameraSwitch.LateUpdate();
             DovetailShoes.Update();
             NightVisionEyepieces.UpdateShown();
+            HudPanels.Update();
         }
         catch (Exception e)
         {

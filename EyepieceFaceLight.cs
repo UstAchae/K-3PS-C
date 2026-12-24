@@ -51,7 +51,7 @@ internal static partial class NightVisionEyepieces
         internal NightVisionDevice? Switch;
         internal bool Others;                   // another player's in the raid: lit near the camera only
         internal bool Lit;
-        internal readonly List<(Light Light, float Behind, int Tube)> Lights = new();
+        internal readonly List<(Light Light, float Behind, int Tube, Transform? Pod)> Lights = new();
         internal readonly List<float> Radii = new();
         internal AirBeam[]? Air;                // one a light, made when first lit
     }
@@ -64,6 +64,7 @@ internal static partial class NightVisionEyepieces
     {
         FaceGlow glow = new() { Body = body, Switch = device };
         float half = FaceField * 0.5f * Mathf.Deg2Rad;
+        PodNodes? pods = ShownPods(kind, device);
         for (int i = 0; i < kind.Tubes.Length; i++)
         {
             // One for each lens of its own (an eyecup's single lens is listed twice, a monocular's four times).
@@ -82,6 +83,8 @@ internal static partial class NightVisionEyepieces
             holder.transform.SetParent(body, false);
             holder.transform.localPosition = floor - normal * behind;
             holder.transform.localRotation = Quaternion.LookRotation(normal, Vector3.forward);
+            // (An eyepiece's light goes with its pod.)
+            int pod = pods != null ? HangOnPod(holder.transform, body, pods) : -1;
             Light light = holder.AddComponent<Light>();
             light.type = LightType.Spot;
             light.spotAngle = 2f * Mathf.Atan((radius + spread) / (behind + EyeRelief)) * Mathf.Rad2Deg;
@@ -89,7 +92,7 @@ internal static partial class NightVisionEyepieces
             light.shadows = LightShadows.None;
             light.renderMode = LightRenderMode.ForcePixel;
             light.enabled = false;
-            glow.Lights.Add((light, behind, i));
+            glow.Lights.Add((light, behind, i, pod >= 0 ? pods!.Nodes[pod][0] : null));
             glow.Radii.Add(radius);
         }
         return glow;
@@ -97,7 +100,7 @@ internal static partial class NightVisionEyepieces
 
     private static void DropGlow(FaceGlow glow)
     {
-        foreach ((Light light, float _, int _) in glow.Lights)
+        foreach ((Light light, float _, int _, Transform? _) in glow.Lights)
         {
             if (light != null)
                 UnityEngine.Object.Destroy(light.gameObject);
@@ -170,7 +173,7 @@ internal static partial class NightVisionEyepieces
         AirBeam[] made = new AirBeam[glow.Lights.Count];
         for (int i = 0; i < made.Length; i++)
         {
-            (Light light, float behind, int _) = glow.Lights[i];
+            (Light light, float behind, int _, Transform? _) = glow.Lights[i];
             Material material = new(_air!) { hideFlags = HideFlags.DontSave };
             material.SetVector(AirId, new Vector4(behind, glow.Radii[i], Mathf.Tan(FaceField * 0.5f * Mathf.Deg2Rad), AirReach));
             GameObject holder = light.gameObject;
@@ -197,10 +200,12 @@ internal static partial class NightVisionEyepieces
             glow.Air = MakeAir(glow);
         for (int i = 0; i < glow.Lights.Count; i++)
         {
-            (Light light, float behind, int tube) = glow.Lights[i];
+            (Light light, float behind, int tube, Transform? pod) = glow.Lights[i];
             if (light == null)
                 continue;
             float power = !lit ? 0f : powers == null ? 1f : powers[tube];
+            if (pod is not null && pod != null)
+                power *= 1f - Gone(Quaternion.Angle(pod.localRotation, Quaternion.identity));
             light.enabled = power > 0.01f;
             if (glow.Air != null && glow.Air[i].Renderer != null)
             {

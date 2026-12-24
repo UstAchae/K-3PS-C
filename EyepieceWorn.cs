@@ -10,8 +10,8 @@ namespace EFTNewCamera;
 // The goggles worn: found on the player's model, their lenses' places hung on it, how far they are flipped down and how
 // bright their tubes are. The eyepieces show the night vision in the lenses alone; the game's own filter over the frame
 // is left out meanwhile (EyepieceImage.cs), so what is seen past the goggles is the naked eye's.
-// (From NightVisionEyepieces.cs for the SPT 5.0.0 line. Not in yet: the pods swung up one by one,
-// the shade of the sealed eyecups, the infrared lights and the other mods' pictures. The thermal ones: EyepieceThermal.cs.)
+// (From NightVisionEyepieces.cs for the SPT 5.0.0 line. The pods swung up one by one: EyepiecePods.cs. Not in
+// yet: the shade of the sealed eyecups, the infrared lights and the other mods' pictures. The thermal ones: EyepieceThermal.cs.)
 internal static partial class NightVisionEyepieces
 {
     internal static bool EyepieceGlow;              // the lenses' light spread over the glass and eyecups (F12)
@@ -40,6 +40,7 @@ internal static partial class NightVisionEyepieces
     private static CurveRotator? _rotator;
     private static GameObject? _lenses;
     private static Transform[] _lensNodes = Array.Empty<Transform>();
+    private static Transform[] _lensRest = Array.Empty<Transform>();   // the same, but where they stand with their pods down (EyepiecePods.cs)
     private static Vector4[] _lensFloors = Array.Empty<Vector4>();   // each lens's centre on the floor in its node's frame, w its radius
     private static float _split;                    // how far the goggles are down before the eyes
     private static int _searchedFrame = -1000;
@@ -159,6 +160,8 @@ internal static partial class NightVisionEyepieces
         bool present = _body != null && _body.gameObject.activeInHierarchy;
         _ready = present && filter.There && ImageReady && (!_heat || _thermalScreen != null);
         bool switchedOn = _ready && item.Togglable is { On: true };
+        if (present && !gone)
+            UpdatePods();
         _split = present && _ready ? FlipProgress(switchedOn) : 0f;
         if (item.Togglable is not { On: true })
             _alreadyOn = false;
@@ -169,7 +172,8 @@ internal static partial class NightVisionEyepieces
         if (_enteredAt >= 0f && filterOn && filter.InProcessSwitching)
             _switchingFrames++;
         float power = Power(powered);
-        bool on = _ready && (powered || power > 0.01f && filterOn);
+        // (Both eyepieces swung off the eyes: nothing of theirs is seen, whatever their switch says.)
+        bool on = _ready && !PodsBothAway && (powered || power > 0.01f && filterOn);
         if (on && !Active)
             Il2.Once($"Eyepieces: {_device.Node}'s tubes on.");
         if (on && _enteredAt >= 0f)
@@ -276,7 +280,7 @@ internal static partial class NightVisionEyepieces
                 if (name != known.Node || !node.gameObject.activeInHierarchy || known.CupNode.Length > 0 && HasCups(node, known) == known.CupOff)
                     continue;
                 kind = known;
-                return node;
+                return FrameOf(node, known, device.transform);
             }
         }
         kind = Devices[0];
@@ -323,7 +327,9 @@ internal static partial class NightVisionEyepieces
             Vector3 local = Quaternion.Inverse(at.localRotation) * (floor - tube.Centre);
             _lensFloors[i] = new Vector4(local.x, local.y, local.z, tube.LensRadius > 0f ? tube.LensRadius : kind.LensRadius);
         }
-        MeasureObjective(body);
+        _lensRest = _lensNodes;
+        MeasureObjective(body, DeviceNode(body, kind, device));
+        HangLenses(body, kind, device, item);
         BindPlaces();
         // (Not a sealed screen's: none of its light comes past the eyecups.)
         _wornGlow = kind.Thermal ? null : MakeGlow(body, kind, device);
@@ -339,6 +345,7 @@ internal static partial class NightVisionEyepieces
         if (_wornGlow != null)
             DropGlow(_wornGlow);
         _wornGlow = null;
+        ReleasePods();
         ReleaseTritium();
         ReleaseThermal();
         KeepAmbient(false);
@@ -353,7 +360,7 @@ internal static partial class NightVisionEyepieces
         if (_lenses != null)
             UnityEngine.Object.Destroy(_lenses);
         _lenses = null;
-        _lensNodes = Array.Empty<Transform>();
+        _lensNodes = _lensRest = Array.Empty<Transform>();
         _lensFloors = Array.Empty<Vector4>();
         ReleasePlaces();
         _body = null;
@@ -543,7 +550,10 @@ internal static partial class NightVisionEyepieces
         for (int i = 0; i < 4; i++)
         {
             bool reached = _sinceSwitch >= _lag[i];   // this tube has followed the switch
-            if (on && reached)
+            // (A tube whose eyepiece has swung off the eye goes out over the first stretch of the swing, and strikes again as
+            // it comes back.)
+            float gone = PodGone(i);
+            if (on && reached && gone < 1f)
             {
                 _warm[i] = Mathf.Min(_warm[i] + Time.deltaTime / WarmUp, 1f);
                 _power[i] = _warm[i] < 1f ? (Strike + (1f - Strike) * _warm[i]) * (0.7f + 0.3f * UnityEngine.Random.value) : 1f;
@@ -554,7 +564,7 @@ internal static partial class NightVisionEyepieces
                 _warm[i] = 0f;
                 _power[i] *= Mathf.Exp(-Time.deltaTime / Afterglow);
             }
-            power[i] = _power[i];
+            power[i] = _power[i] * (1f - gone);
             brightest = Mathf.Max(brightest, power[i]);
         }
         // (Striking up, without its flicker.)

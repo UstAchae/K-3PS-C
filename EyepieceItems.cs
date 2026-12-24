@@ -12,7 +12,7 @@ namespace EFTNewCamera;
 // picture. Both models are set as the game puts them before their camera, and put back as they return to its pool.
 // A picture is drawn from a COPY of the item, with ids of its own; the copy is told which item it is one of as it is made:
 // the item factory takes what an item differs by (GetDiff) and makes an item by it (CreateItem), one right after the other.
-// (From NightVisionPods.cs for the SPT 5.0.0 line, there for the pods swung up.)
+// (From NightVisionPods.cs for the SPT 5.0.0 line. The pods swung up go the same way, EyepiecePods.cs.)
 internal static partial class NightVisionEyepieces
 {
     private static readonly List<Preview> _itemsShown = new();
@@ -30,10 +30,10 @@ internal static partial class NightVisionEyepieces
         if (item == null || __result == null || !NewCameraSwitch.Enabled)
             return;
         ReadMountSettings();
-        if (_mountSettings!.Count == 0)
+        if (_mountSettings!.Count == 0 && PodStates().Count == 0)
             return;
         string id = Original(item.Id.ToString());
-        if (!_mountSettings.ContainsKey(id))
+        if (!_mountSettings.ContainsKey(id) && PodState(id) == 0)
             return;
         _diffTaken = __result.Pointer;
         _diffOf = id;
@@ -61,14 +61,20 @@ internal static partial class NightVisionEyepieces
         GamePatches.Ran[(int)GamePatches.Id.IconHash] = true;
         try
         {
-            if (item == null || !NewCameraSwitch.Enabled || _binocular == null || _mountBroken)
+            if (item == null || !NewCameraSwitch.Enabled)
                 return;
             ReadMountSettings();
-            if (_mountSettings!.Count == 0 || item.TryCast<Weapon>() != null)
+            bool mounts = _binocular != null && !_mountBroken && _mountSettings!.Count > 0;
+            if (!mounts && PodStates().Count == 0 || item.TryCast<Weapon>() != null)
                 return;
             foreach (Item part in ItemsOf(item))
             {
-                Vector3 set = SavedMountSettings(Original(part.Id.ToString()));
+                string id = Original(part.Id.ToString());
+                if (PodState(id) is int pods and > 0)
+                    __result ^= unchecked((pods + 1) * (int)0xC2B2AE35);
+                if (!mounts)
+                    continue;
+                Vector3 set = SavedMountSettings(id);
                 int height = Mathf.RoundToInt(set.x * 1e4f), tilt = Mathf.RoundToInt(set.y * 10f), slide = Mathf.RoundToInt(set.z * 1e4f);
                 if (height != 0 || tilt != 0 || slide != 0)
                     __result ^= unchecked((int)0x9E3779B9 + height * 73856093 + tilt * 19349663 + slide * 83492791);
@@ -96,21 +102,27 @@ internal static partial class NightVisionEyepieces
     {
         try
         {
-            if (model == null || !NewCameraSwitch.Enabled || _mountBroken || !LoadShaders())
+            if (model == null || !NewCameraSwitch.Enabled)
                 return;
             if (_itemsShown.Exists(s => Il2.Same(s.Model, model)))
                 return;
-            if (DeviceOn(model, out Device kind, out NightVisionDevice? _, out Item? item) is not { } node)
+            if (DeviceOn(model, out Device kind, out NightVisionDevice? device, out Item? item) is not { } node)
                 return;
             if (item == null)
             {
                 Il2.Once($"Eyepieces: {kind.Node} in an item's {where} knows no item of its own; its mount is left as the model has it.");
                 return;
             }
-            MountRig? rig = MountRig.Make(node, null, null, worn: false, onlyIfSet: true, hung: item, ahead: AheadOnceDown(node, kind));
+            Preview shown = new() { Model = model, Device = node, Switch = device, Pods = ShownPods(kind, device), PodsItem = Original(item.Id.ToString()) };
+            LayShownPods(shown);
+            MountRig? rig = _mountBroken || !LoadShaders() ? null : MountRig.Make(node, null, null, worn: false, onlyIfSet: true, hung: item, ahead: AheadOnceDown(node, kind));
             if (rig == null)
+            {
+                if (shown.Pods != null)
+                    _itemsShown.Add(shown);
                 return;
-            Preview shown = new() { Model = model, Device = node, Rig = rig };
+            }
+            shown.Rig = rig;
             KeepFinest(shown, TopOf(shown));
             rig.SyncPieces();
             rig.Adjust();
@@ -175,7 +187,10 @@ internal static partial class NightVisionEyepieces
                 _itemsShown.RemoveAt(i);
                 continue;
             }
-            shown.Rig!.SyncPieces();
+            LayShownPods(shown);
+            if (shown.Rig == null)
+                continue;
+            shown.Rig.SyncPieces();
             shown.Rig.Adjust();
         }
     }

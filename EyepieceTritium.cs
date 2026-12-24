@@ -97,7 +97,7 @@ internal static partial class NightVisionEyepieces
     }
 
     private static Vector3 ObjectiveAt(Vector3 from, Vector3 ahead) =>
-        from + ahead * Mathf.Clamp(Vector3.Dot(_lensPlaces[0].MultiplyPoint3x4(_objectiveFront), ahead), 0f, MaxEyeDistance);
+        from + ahead * Mathf.Clamp(Vector3.Dot(_lensRestPlaces[0].MultiplyPoint3x4(_objectiveFront), ahead), 0f, MaxEyeDistance);
 
     private static bool _vialsNoted;
 

@@ -56,6 +56,8 @@ internal static partial class NightVisionEyepieces
         internal int Subs;
         internal Material[] Materials = Array.Empty<Material>();
         internal int[] Passes = Array.Empty<int>();   // each material's G-buffer pass (-1: none)
+        internal int Pod = -1;                        // the pod it is on (EyepiecePods.cs)
+        internal readonly Vector3[] OldShift = new Vector3[2];   // from where it was last drawn, in each half
         internal bool Drawn;                          // solid, of the finest level, with something to draw into the G-buffer
         internal ShadowCastingMode Casting;
         internal bool Hidden, Shown;
@@ -93,6 +95,7 @@ internal static partial class NightVisionEyepieces
         _slot = root;
         _placedHead = null;
         _lensPlaced = Array.ConvertAll(_lensNodes, n => new Placed(root, n));
+        _lensRestPlaced = _lensPod.Length > 0 ? Array.ConvertAll(_lensRest, n => new Placed(root, n)) : _lensPlaced;
         FindParts();
     }
 
@@ -108,7 +111,7 @@ internal static partial class NightVisionEyepieces
         _slot = null;
         _shared = _placedHead = null;
         _slotFromShared = _headFromShared = null;
-        _lensPlaced = Array.Empty<Placed>();
+        _lensPlaced = _lensRestPlaced = Array.Empty<Placed>();
         _motionFrame = -100;
     }
 
@@ -122,6 +125,7 @@ internal static partial class NightVisionEyepieces
             if (!_known.TryGetValue(r.Pointer, out Part? part))
                 _known[r.Pointer] = part = new Part { Renderer = r, Object = r.gameObject, Skin = r.TryCast<SkinnedMeshRenderer>() };
             part.Place = new Placed(_slot, r.transform);
+            part.Pod = _wornPods != null ? PodOver(r.transform, _slot, _device) : -1;
             part.Mesh = part.Skin != null ? part.Skin.sharedMesh : r.TryCast<MeshRenderer>() != null ? part.Object.GetComponent<MeshFilter>()?.sharedMesh : null;
             part.Subs = part.Mesh != null ? part.Mesh.subMeshCount : 0;
             Il2CppReferenceArray<Material> materials = r.sharedMaterials;
@@ -210,7 +214,10 @@ internal static partial class NightVisionEyepieces
         turn.SetColumn(3, new Vector4(0f, 0f, 0f, 1f));
         _slotFromCamera = Matrix4x4.TRS(turn.MultiplyVector(fromHead) - NewCameraSwitch.PoseFromHead, _slot.rotation, _slot.lossyScale);
         for (int i = 0; i < _lensPlaced.Length && i < 4; i++)
+        {
             _lensPlaces[i] = _slotFromCamera * _lensPlaced[i].InRoot();
+            _lensRestPlaces[i] = _lensPod.Length > 0 ? _slotFromCamera * _lensRestPlaced[i].InRoot() : _lensPlaces[i];
+        }
         return true;
     }
 
@@ -483,11 +490,11 @@ internal static partial class NightVisionEyepieces
                 continue;
             buffer.SetViewport(new Rect(from, 0f, to - from, height));
             buffer.SetViewProjectionMatrices(turned, Narrowed(projection, from, to, width));
-            Matrix4x4 fromEye = Matrix4x4.Translate(half == 0 ? -leftShift : -rightShift);
             foreach (Part part in _parts)
             {
                 if (!part.Shown)
                     continue;
+                Matrix4x4 fromEye = Matrix4x4.Translate(-PieceShift(part, half, leftShift, rightShift));
                 part.Renderer.GetPropertyBlock(_block);
                 Mesh mesh = part.Skin != null ? part.Baked! : part.Mesh!;
                 int count = Mathf.Min(part.Materials.Length, part.Subs);
@@ -520,7 +527,6 @@ internal static partial class NightVisionEyepieces
 
     private static string? _drawNoted;
     private static Matrix4x4 _oldVP;
-    private static Vector3 _oldLeft, _oldRight;
     private static int _motionFrame = -100;
 
     // The goggles' own motion on the screen: they were not in what the camera worked its motion out from, and left to what
@@ -531,11 +537,7 @@ internal static partial class NightVisionEyepieces
         Matrix4x4 nowVP = main.nonJitteredProjectionMatrix * turned;
         bool continued = _motionFrame == frame - 1;
         if (!continued)
-        {
             _oldVP = nowVP;
-            _oldLeft = leftShift;
-            _oldRight = rightShift;
-        }
         buffer.SetGlobalMatrix(DirectNowVP, nowVP);
         buffer.SetGlobalMatrix(DirectOldVP, _oldVP);
         buffer.SetRenderTarget(new RenderTargetIdentifier(BuiltinRenderTextureType.MotionVectors));
@@ -546,12 +548,14 @@ internal static partial class NightVisionEyepieces
                 continue;
             buffer.SetViewport(new Rect(from, 0f, to - from, whole.height));
             buffer.SetViewProjectionMatrices(turned, Narrowed(projection, from, to, width));
-            Matrix4x4 fromEye = Matrix4x4.Translate(half == 0 ? -leftShift : -rightShift), fromOldEye = Matrix4x4.Translate(half == 0 ? -_oldLeft : -_oldRight);
             foreach (Part part in _parts)
             {
                 if (!part.Shown)
                     continue;
-                buffer.SetGlobalMatrix(DirectOldM, fromOldEye * (continued && part.OldFrame == frame - 1 ? part.Old : part.FromCamera));
+                Vector3 shift = PieceShift(part, half, leftShift, rightShift);
+                Matrix4x4 fromEye = Matrix4x4.Translate(-shift);
+                buffer.SetGlobalMatrix(DirectOldM, continued && part.OldFrame == frame - 1 ? Matrix4x4.Translate(-part.OldShift[half]) * part.Old : fromEye * part.FromCamera);
+                part.OldShift[half] = shift;
                 Mesh mesh = part.Skin != null ? part.Baked! : part.Mesh!;
                 int count = Mathf.Min(part.Materials.Length, part.Subs);
                 for (int s = 0; s < count; s++)
@@ -569,8 +573,6 @@ internal static partial class NightVisionEyepieces
             part.OldFrame = part.Shown ? frame : -1;
         }
         _oldVP = nowVP;
-        _oldLeft = leftShift;
-        _oldRight = rightShift;
         _motionFrame = frame;
     }
 

@@ -143,11 +143,11 @@ internal static partial class NightVisionEyepieces
     // The front of the goggles (the far end from the eyes, across from the tubes), in their first lens's own frame.
     private static Vector3 _objectiveFront;
 
-    private static void MeasureObjective(Transform body)
+    private static void MeasureObjective(Transform body, Transform device)
     {
-        Mesh? mesh = body.GetComponent<MeshFilter>()?.sharedMesh;
+        Mesh? mesh = device.GetComponent<MeshFilter>()?.sharedMesh;
         if (mesh == null)
-            mesh = body.GetComponent<SkinnedMeshRenderer>()?.sharedMesh;
+            mesh = device.GetComponent<SkinnedMeshRenderer>()?.sharedMesh;
         Vector3 across = Vector3.zero;
         foreach (Tube tube in _device.Tubes)
             across += tube.Centre;
@@ -234,7 +234,7 @@ internal static partial class NightVisionEyepieces
         int smaller = Fisheye.On && 0.5f * size.height / DefocusScale * steady.m11 < DefocusPixelsPerRadianLeast ? DefocusScaleFine : DefocusScale;
         int width = Mathf.Max(size.width / smaller, 1), height = Mathf.Max(size.height / smaller, 1);
         float pixelsPerRadian = 0.5f * height * steady.m11;
-        float ahead = Mathf.Clamp(Vector3.Dot(_lensPlaces[0].MultiplyPoint3x4(_objectiveFront), camera.transform.forward), 0f, MaxEyeDistance);
+        float ahead = Mathf.Clamp(Vector3.Dot(_lensRestPlaces[0].MultiplyPoint3x4(_objectiveFront), camera.transform.forward), 0f, MaxEyeDistance);
         Matrix4x4 jittered = camera.projectionMatrix;
         // x: 1 over the focus distance (far away: 0); y: a disc's radius in small pixels per unit of |1/d − 1/s|; z: how far
         // the objective is ahead of the camera; w: the radius it eases toward.

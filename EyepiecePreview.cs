@@ -11,7 +11,7 @@ namespace EFTNewCamera;
 // mount set as it is worn, by the settings kept for its item, and their eyepieces' light on the face. A model is given both
 // when the game puts a slot's model on it, and both are taken off before that model goes back to the game's pool; the worn
 // mount too. Nothing searched per frame.
-// (From NightVisionPreviewMounts.cs for the SPT 5.0.0 line. Not in yet: the pods swung up.)
+// (From NightVisionPreviewMounts.cs for the SPT 5.0.0 line. Their pods: EyepiecePods.cs.)
 internal static partial class NightVisionEyepieces
 {
     private sealed class Preview
@@ -23,6 +23,10 @@ internal static partial class NightVisionEyepieces
         internal readonly List<LODGroup> Levels = new();        // switched off meanwhile, and what is of their coarser levels alone
         internal readonly List<Renderer> Coarser = new();
         internal bool Tried;
+        internal NightVisionDevice? Switch;
+        internal PodNodes? Pods;                // none: its eyepieces do not swing up
+        internal string? PodsItem;
+        internal int PodsVersion = -1;
     }
 
     private static readonly List<Preview> _previews = new();
@@ -38,7 +42,10 @@ internal static partial class NightVisionEyepieces
             Forget(model);
             Player? wearer = Above<Player>(body.transform);
             if (wearer != null && wearer.IsYourPlayer)
-                return;                         // (the worn ones: EyepieceWorn.cs)
+            {
+                KeepOwnPods(model);             // (the worn ones else: EyepieceWorn.cs)
+                return;
+            }
             if (wearer == null && __instance.EquipmentSlot == EquipmentSlot.Headwear)
                 HeadwearTilt.Show(body, model.transform, __instance.ContainedItem?.Value);
             if (DeviceOn(model, out Device kind, out NightVisionDevice? device, out Item? _) is not { } node)
@@ -46,7 +53,7 @@ internal static partial class NightVisionEyepieces
             if (device != null)
                 ShowGlow(model, node, kind, device, others: wearer != null);
             if (wearer == null)
-                _previews.Add(new Preview { Model = model, Device = node, Body = body });
+                _previews.Add(new Preview { Model = model, Device = node, Body = body, Switch = device, Pods = ShownPods(kind, device) });
         }
         catch (Exception e)
         {
@@ -65,6 +72,7 @@ internal static partial class NightVisionEyepieces
             Forget(model);
             if (_mountOf != null && _mountOf.IsChildOf(model.transform))
                 ReleaseMount();
+            LetOwnPodsGo(model.transform);
         }
         catch (Exception e)
         {
@@ -89,6 +97,9 @@ internal static partial class NightVisionEyepieces
     {
         shown.Rig?.Release();
         shown.Rig = null;
+        if (shown.Pods != null && shown.Pods.Root != null)
+            shown.Pods.Turn(0);
+        shown.Pods = null;
         foreach (LODGroup group in shown.Levels)
         {
             if (group != null)
@@ -169,7 +180,7 @@ internal static partial class NightVisionEyepieces
                 if (name != known.Node || known.CupNode.Length > 0 && HasCups(node, known) == known.CupOff)
                     continue;
                 kind = known;
-                return node;
+                return FrameOf(node, known, device.transform);
             }
         }
         kind = Devices[0];
@@ -183,6 +194,7 @@ internal static partial class NightVisionEyepieces
         HeadwearTilt.UpdateShown();
         UpdateShownGlows();
         UpdateItemsShown();
+        UpdateOwnPods();
         if (_previews.Count == 0 || !ready)
             return;                             // (a mount's meshes are read by one of the shaders)
         bool saved = _previewSettingsRead != MountSettingsVersion;
@@ -196,6 +208,7 @@ internal static partial class NightVisionEyepieces
                 _previews.RemoveAt(i);
                 continue;
             }
+            LayShownPods(shown);
             if (!shown.Device.gameObject.activeInHierarchy)
                 continue;
             if (saved)

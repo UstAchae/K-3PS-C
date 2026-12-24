@@ -52,7 +52,8 @@ internal static partial class NightVisionEyepieces
     // The goggles are before the eyes, or on their way, and the camera is there to see them.
     private static bool LensesOn(Camera camera)
     {
-        if (_body == null || _lensNodes.Length == 0 || !BinocularOn && !Active || !ImageReady)
+        // (Both eyepieces swung off the eyes: these are bare, and the game draws the goggles, as with them flipped up.)
+        if (_body == null || _lensNodes.Length == 0 || PodsBothAway || !BinocularOn && !Active || !ImageReady)
             return false;
         Vector3 mount = _rotator != null ? _rotator.transform.position : _body.position;
         return (mount - camera.transform.position).sqrMagnitude <= MaxEyeDistance * MaxEyeDistance;
@@ -71,6 +72,10 @@ internal static partial class NightVisionEyepieces
     private static Vector3 Forward(int tube) => ((Vector3)_lensPlaces[tube].GetColumn(2)).normalized;
     private static Vector3 Place(int tube) => _lensPlaces[tube].GetColumn(3);
     private static Vector3 Glass(int tube) => _lensPlaces[tube].MultiplyPoint3x4(_lensFloors[tube]);
+    // Where they stand with their pods down: the eyes are placed by these, whether or not one has swung away (EyepiecePods.cs).
+    private static Vector3 RestForward(int tube) => ((Vector3)_lensRestPlaces[tube].GetColumn(2)).normalized;
+    private static Vector3 RestPlace(int tube) => _lensRestPlaces[tube].GetColumn(3);
+    private static Vector3 RestGlass(int tube) => _lensRestPlaces[tube].MultiplyPoint3x4(_lensFloors[tube]);
     private static float Scale => _slotFromCamera.GetColumn(0).magnitude;
 
     // Before the main camera renders, its projection as it is drawn with: all that the eyepieces need of this frame, and
@@ -96,22 +101,33 @@ internal static partial class NightVisionEyepieces
         composite.SetVector(TubeUpId, seen * Vector3.up);
 
         // Which eyecup is the left one, against the view.
-        float a = Vector3.Dot(Place(CentreLensA), right), b = Vector3.Dot(Place(CentreLensB), right);
+        float a = Vector3.Dot(RestPlace(CentreLensA), right), b = Vector3.Dot(RestPlace(CentreLensB), right);
         NoteEyes(a + CameraPosition.Horizontal, b + CameraPosition.Horizontal);
         bool one = _device.Monocular;
         if (one)
             TwoEyes.SeeLens(a + CameraPosition.Horizontal);
+        // (Two eyepieces, one of them swung off its eye, or on its way.)
+        bool podMono = PodMonocular(out int lone, out int raised);
+        if (podMono)
+            TwoEyes.SeeLens((lone == CentreLensA ? a : b) + CameraPosition.Horizontal);
         // A goggle before one eye, the bare eye aiming: how the two eyes' views are laid together (TwoEyesBlend.cs).
         _blend = TwoEyes.Device(true, one);
         int leftTube = a <= b ? CentreLensA : CentreLensB, rightTube = a <= b ? CentreLensB : CentreLensA;
         _lensAcross = new Vector2(Mathf.Min(a, b), Mathf.Max(a, b));
-        _lensAway = Vector3.Dot(Place(CentreLensA), seen * Vector3.forward);
+        _lensAway = Vector3.Dot(RestPlace(CentreLensA), seen * Vector3.forward);
 
         // Each eye moved toward its own lens, as far as the goggles are down.
         float comesIn = Mathf.Lerp(EyeShift, 1f, _blend.Apart) * _split;
         Vector3 leftShift = right * (Mathf.Min(a, b) * comesIn), rightShift = right * (Mathf.Max(a, b) * comesIn);
         bool oneLeft = a + CameraPosition.Horizontal <= 0f;   // (one eyepiece: over which eye)
-        _goggleEyeRight = one && !oneLeft;
+        bool loneLeft = lone == leftTube;
+        _goggleEyeRight = one && !oneLeft || podMono && !loneLeft;
+        // An eyepiece away: its side's eye goes back to the camera, as far as it has swung. (Not while the bare eye aims: each
+        // half is then its own eye's whole view, laid one over the other.)
+        _leftPod = leftTube < _lensPod.Length ? _lensPod[leftTube] : -1;
+        _sideGone[0] = PodGone(leftTube) * (1f - _blend.Apart);
+        _sideGone[1] = PodGone(rightTube) * (1f - _blend.Apart);
+        Vector3 leftDown = leftShift, rightDown = rightShift;   // (as with both down)
         if (one)
         {
             // The goggle's eye at its eyepiece; the bare eye as far the other side of the head's middle, out to there with
@@ -123,27 +139,34 @@ internal static partial class NightVisionEyepieces
         }
         else
         {
-            leftShift = KeptClear(leftTube, leftShift, scale);
-            rightShift = KeptClear(rightTube, rightShift, scale);
+            leftDown = KeptClear(leftTube, leftShift, scale);
+            rightDown = KeptClear(rightTube, rightShift, scale);
+            leftShift = Vector3.Lerp(leftDown, Vector3.zero, _sideGone[0]);
+            rightShift = Vector3.Lerp(rightDown, Vector3.zero, _sideGone[1]);
         }
 
         // The two glasses standing apart on the screen: each then shows its tube's whole field about its own middle. As one
         // round field where they meet, the lines of sight are the screen's.
-        Vector3 leftGlass = Glass(leftTube), rightGlass = Glass(rightTube);
-        Vector3 leftLine = (leftGlass - leftShift).normalized, rightLine = (rightGlass - rightShift).normalized;
+        // (With one of them away the other is one eye's, as a monocular: its lines are the screen's.)
+        Vector3 leftGlass = RestGlass(leftTube), rightGlass = RestGlass(rightTube);
+        Vector3 leftLine = (leftGlass - leftDown).normalized, rightLine = (rightGlass - rightDown).normalized;
+        float podAway = Mathf.SmoothStep(0f, 1f, Mathf.Max(PodGone(leftTube), PodGone(rightTube)) * AgreeBy);
         float Radius(int tube, Vector3 glass, Vector3 shift) => Mathf.Atan2(_lensFloors[tube].w * scale, Mathf.Max((glass - shift).magnitude, 1e-4f));
-        float together = Radius(leftTube, leftGlass, leftShift) + Radius(rightTube, rightGlass, rightShift);
+        float together = Radius(leftTube, leftGlass, leftDown) + Radius(rightTube, rightGlass, rightDown);
         _fieldApart = one || together <= 1e-4f ? 0f
-            : Mathf.SmoothStep(0f, 1f, (Vector3.Angle(leftLine, rightLine) * Mathf.Deg2Rad / together - 0.8f) / 0.2f)
+            : (1f - podAway) * Mathf.SmoothStep(0f, 1f, (Vector3.Angle(leftLine, rightLine) * Mathf.Deg2Rad / together - 0.8f) / 0.2f)
                 * (1f - Mathf.SmoothStep(0f, 1f, (together * Mathf.Rad2Deg - ApartWidest) / ApartWidestFade));
         // (Not while they are still turned well away, on their way down.)
         float Aimed(Vector3 axis, Vector3 line) => _fieldApart * Mathf.Clamp01(_split) * (1f - Mathf.SmoothStep(0f, 1f, (Vector3.Angle(axis, line) - 25f) / 15f));
-        Vector3 leftAxis = -Forward(leftTube), rightAxis = -Forward(rightTube);
+        Vector3 leftAxis = -RestForward(leftTube), rightAxis = -RestForward(rightTube);
         composite.SetVector(EyeAimIds[0], (leftAxis - leftLine) * Aimed(leftAxis, leftLine));
         composite.SetVector(EyeAimIds[1], (rightAxis - rightLine) * Aimed(rightAxis, rightLine));
 
         float split = one ? (oneLeft ? 2f + Overscan : -1f - Overscan)
-            : Mathf.Clamp(0.5f * (Across(steady, seen, leftGlass - leftShift) + Across(steady, seen, rightGlass - rightShift)), 0.2f, 0.8f);
+            : Mathf.Clamp(0.5f * (Across(steady, seen, leftGlass - leftDown) + Across(steady, seen, rightGlass - rightDown)), 0.2f, 0.8f);
+        // One eyepiece away: the one left has the whole frame, over the first third of the swing.
+        if (podMono)
+            split = Mathf.Lerp(split, loneLeft ? 1f + Overscan : -Overscan, Mathf.SmoothStep(0f, 1f, PodGone(raised) * AgreeBy));
         composite.SetFloat(SplitId, split);
         composite.SetFloat(OverscanId, Overscan);
         composite.SetVector(EyeSpanId, new Vector4(1f, 1f, 0f, 0f));
@@ -166,7 +189,7 @@ internal static partial class NightVisionEyepieces
             float to = side == 0 && !whole ? Mathf.Clamp(Mathf.Ceil((split + Overscan * 0.5f) * _outWidth) + 8f, 0f, _outWidth) : _outWidth;
             DrawLensMap(side, lensMap, glassMap, shift, turned, projection, from, to, scale);
             int tube = side == 0 ? leftTube : rightTube;
-            float eyeBack = Mathf.InverseLerp(DistortionNear, DistortionFar, (Place(tube) - shift).magnitude / scale);
+            float eyeBack = Mathf.InverseLerp(DistortionNear, DistortionFar, (RestPlace(tube) - shift).magnitude / scale);
             Vector3 eye = position + shift;
             composite.SetTexture(EyeIds[side], Texture2D.blackTexture);
             composite.SetTexture(LensIds[side], lensMap);
@@ -197,8 +220,8 @@ internal static partial class NightVisionEyepieces
     // An eye kept out of its eyepiece: held before the rim.
     private static Vector3 KeptClear(int tube, Vector3 shift, float scale)
     {
-        Vector3 axis = Forward(tube);
-        float along = Vector3.Dot(shift - Place(tube), axis);
+        Vector3 axis = RestForward(tube);
+        float along = Vector3.Dot(shift - RestPlace(tube), axis);
         float rim = _device.CupYields ? 0f : Mathf.Max(_device.RimHeight, 0f);
         float least = (rim + EyeClear) * scale;
         if (along >= least)
@@ -285,6 +308,9 @@ internal static partial class NightVisionEyepieces
             Vector3 up = ((Vector3)_slotFromCamera.MultiplyVector(_slot!.InverseTransformDirection(_body!.forward))).normalized;
             for (int centre = CentreLensA; centre <= CentreLensB; centre += CentreLensB - CentreLensA)
             {
+                // (An eyepiece away, its tube out: no lens to look into, only the device.)
+                if (PodGone(centre) >= 1f)
+                    continue;
                 Vector3 normal = (Forward(centre) + Forward(centre + 1)).normalized;
                 Vector3 middle = (Place(centre) + Place(centre + 1)) * 0.5f - shift + normal * cardHeight;
                 Vector2 size = _device.CardSize * scale;
