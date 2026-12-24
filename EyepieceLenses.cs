@@ -267,16 +267,42 @@ internal static partial class NightVisionEyepieces
 
     // A mount never set, worn for the first time: brought to the eye (MountRig.Fit). By the eyepiece as it stands from the
     // camera: how far the eye is above its axis, how far up the axis points toward the eye, and how far away it is.
+    // On their way down already, by where they will stand once down (up to 3.0.0-dev.52 only then: they came down beside the
+    // eye and slid to it, a second move; the user saw it).
     private static void FitMount(Quaternion seen, float scale)
     {
-        if (_mountBroken || _wornMount == null || !_wornMount.Fitting || !PupilSet || !Active || _split < 0.999f || CameraPosition.ViewAimed > 0f)
+        if (_mountBroken || _wornMount == null || !_wornMount.Fitting || !PupilSet || !Active && !BinocularOn || CameraPosition.ViewAimed > 0f)
             return;
         Vector3 axis = RestForward(CentreLensA), eye = -RestPlace(CentreLensA), up = seen * Vector3.up;
+        bool down = _split >= 0.999f;
+        if (!down)
+        {
+            if (!TurnLeft(out Quaternion turn, out Vector3 hinge))
+                return;
+            hinge += (Vector3)_slotFromCamera.GetColumn(3) - _slot!.position;   // (from the camera, as the eyepieces are)
+            axis = turn * axis;
+            eye = -(hinge + turn * (-eye - hinge));
+        }
         float away = Vector3.Dot(eye, axis);
         Vector3 square = (up - axis * Vector3.Dot(up, axis)).normalized;
         float rim = _device.CupYields ? 0f : Mathf.Max(_device.RimHeight, 0f);
         _wornMount.Fit(Vector3.Dot(eye, square) / scale, Mathf.Asin(Mathf.Clamp(Vector3.Dot(axis, up), -1f, 1f)) * Mathf.Rad2Deg,
-            away / scale, Mathf.Max(EyeRelief, rim + EyeClear));
+            away / scale, Mathf.Max(EyeRelief, rim + EyeClear), down, quick: !Active);
+    }
+
+    // The turn the game has still to give the goggles until they are down, in the world, and about where; false while which end
+    // is down is not known.
+    private static bool TurnLeft(out Quaternion turn, out Vector3 hinge)
+    {
+        turn = Quaternion.identity;
+        hinge = default;
+        if (_rotator == null || !_flipSeenMoving || _rotator.RotatedTransform is not { } turned || turned == null || turned.parent is not { } frame || frame == null)
+            return false;
+        Quaternion off = _rotator.OffRotation, on = _rotator.OnRotation;
+        Quaternion now = Quaternion.Slerp(off, on, _rotatorReversed ? 1f - _split : _split), world = frame.rotation;
+        turn = world * ((_rotatorReversed ? off : on) * Quaternion.Inverse(now)) * Quaternion.Inverse(world);
+        hinge = turned.position;
+        return true;
     }
 
     private static float Across(Matrix4x4 projection, Quaternion seen, Vector3 to)

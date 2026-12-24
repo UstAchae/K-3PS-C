@@ -665,9 +665,11 @@ internal static partial class NightVisionEyepieces
         // or down to the eye, and as near as the eyepiece is made to be seen from. Where the carriage's travel is not enough
         // the tilt makes up for it.
         private const float FitSpeed = 0.06f, FitTiltSpeed = 40f, FitSeconds = 3f, FitTiltMost = 12f;   // m/s, degrees/s, s, degrees (off level, at most, to make up for the height)
+        private const float FitQuick = 5f;                // times as fast before their picture is on
+        private const float FitNear = 0.0015f, FitNearTilt = 0.8f;   // m, degrees: near enough as they arrive, so that nothing moves after
         private string? _fitFor;
         private float _fitTime;
-        private bool _fitLevel, _fitByTilt;
+        private bool _fitLevel, _fitByTilt, _fitDown;   // (the last: begun on their way down)
         internal bool Fitting => _fitFor != null;
 
         internal void FitIfNew(string wornWith)
@@ -689,13 +691,16 @@ internal static partial class NightVisionEyepieces
 
         // One frame of it. above: the eye above the eyepiece's axis (m); up: how far up the axis points toward the eye
         // (degrees); away, wanted: the eye from the eyepiece along it (m).
-        internal void Fit(float above, float up, float away, float wanted)
+        internal void Fit(float above, float up, float away, float wanted, bool down, bool quick)
         {
             Mount? m = _mount;
             if (m == null || _fitFor == null)
                 return;
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
-            _fitTime += dt;
+            if (down)
+                _fitTime += dt;
+            if (quick)
+                dt *= FitQuick;
             // Half of what is missing a frame: what is measured is as the last frame left it.
             float Step(float missing, float speed) => Mathf.Clamp(missing * 0.5f, -speed * dt, speed * dt);
             float lift = m.L4 ? _modelLift : 0f, back = m.L4 ? _modelSlide : 0f;
@@ -705,7 +710,9 @@ internal static partial class NightVisionEyepieces
                 if (_carriage != null)
                     MountHeight = Mathf.Clamp(MountHeight + Step(above, FitSpeed), m.HeightMin - lift, m.HeightMax - lift);
                 // (The carriage at the end of its travel, or none.)
-                if (Mathf.Abs(above) > 0.002f && MountHeight == height)
+                if (_carriage != null && MountHeight > m.HeightMin - lift + 1e-5f && MountHeight < m.HeightMax - lift - 1e-5f)
+                    _fitByTilt = false;
+                else if (Mathf.Abs(above) > 0.002f && MountHeight == height)
                     _fitByTilt = true;
             }
             bool level = _fitLevel;
@@ -718,6 +725,8 @@ internal static partial class NightVisionEyepieces
                 {
                     if (Mathf.Abs(wanted - away) > 0.003f && _slot >= 0 && Mathf.Abs(MountSlide - SlotOffset(m, _slot)) < 1e-5f)
                         _slot = NearestSlot(m, MountSlide + wanted - away);   // (gone to by StepSlots)
+                    if (!Active && _slot >= 0)
+                        MountSlide = Mathf.MoveTowards(MountSlide, SlotOffset(m, _slot), FitSpeed * dt);
                 }
                 else
                     MountSlide = Mathf.Clamp(MountSlide + Step(wanted - away, FitSpeed), -m.SlideBack - back, m.SlideForward - back);
@@ -725,11 +734,21 @@ internal static partial class NightVisionEyepieces
             _fitLevel |= Mathf.Abs(up) < 0.5f || Mathf.Abs(MountTilt - tilt) < 0.01f;   // (level, or as near as it tilts)
             bool still = level && Mathf.Abs(MountHeight - height) < 5e-5f && Mathf.Abs(MountTilt - tilt) < 0.02f && Mathf.Abs(MountSlide - slide) < 5e-5f
                 && (m.Slots.Length == 0 || Mathf.Abs(MountSlide - SlotOffset(m, Mathf.Max(_slot, 0))) < 1e-5f);
-            if (!still && _fitTime < FitSeconds || _fitTime < 0.1f)
+            _fitDown |= !down;
+            // (Followed to the end of the way down: the head and the eye are not still meanwhile.)
+            if (!down)
                 return;
+            bool slideNear = m.Slots.Length > 0 ? Mathf.Abs(MountSlide - SlotOffset(m, Mathf.Max(_slot, 0))) < 1e-5f
+                : Mathf.Abs(wanted - away) < FitNear || Mathf.Abs(MountSlide - slide) < 5e-5f;
+            bool near = _fitDown && level && slideNear && (Mathf.Abs(above) < FitNear || Mathf.Abs(MountHeight - height) < 5e-5f && !_fitByTilt)
+                && (_fitByTilt || Mathf.Abs(up) < FitNearTilt || Mathf.Abs(MountTilt - tilt) < 0.02f);
+            if (!near && (!still && _fitTime < FitSeconds || _fitTime < 0.1f))
+                return;
+            if (near)
+                (MountHeight, MountTilt, MountSlide) = (height, tilt, slide);
             SaveMountSettings(_mountId, new Vector3(MountHeight, MountTilt, MountSlide));
             NoteMountFit(_mountId, _fitFor);
-            Plugin.Log?.LogInfo($"Eyepieces: the mount brought to the eye for {_fitFor} in {_fitTime:0.0} s: {MountHeight * 1000f:0.0} mm, {MountTilt:0.0} degrees, {MountSlide * 1000f:0.0} mm; "
+            Plugin.Log?.LogInfo($"Eyepieces: the mount brought to the eye for {_fitFor}{(_fitDown ? " on the way down" : "")}, {_fitTime:0.00} s once down: {MountHeight * 1000f:0.0} mm, {MountTilt:0.0} degrees, {MountSlide * 1000f:0.0} mm; "
                 + $"the eye {above * 1000f:0.0} mm above the eyepiece's axis, {away * 1000f:0.0} mm away, the axis {up:0.0} degrees up{(_fitByTilt ? "; the tilt used, the carriage at its end" : "")}.");
             _fitFor = null;
         }
