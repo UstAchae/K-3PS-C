@@ -75,6 +75,7 @@ internal static class BodyVisibility
     internal static void Restore()
     {
         RestoreHead();
+        GunBounds.ReleaseHead();
         foreach (RendererState state in OriginalRenderers.Values)
         {
             if (state.Renderer == null)
@@ -190,6 +191,8 @@ internal static class BodyVisibility
             kept = (model, all.ToArray());
             SlotCache[slot] = kept;
             Snapshot(kept.Renderers);
+            if (slot == EquipmentSlot.Headwear)
+                GunBounds.HeadChanged(kept.Renderers);
         }
 
         if (ShownSlot(slot))

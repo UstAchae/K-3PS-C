@@ -24,7 +24,7 @@ internal static class GamePatches
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
         SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady,
-        ImageEffects, NightFilter, NightMask, NightBlur, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, Count }
+        ImageEffects, NightFilter, NightMask, NightBlur, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -34,6 +34,7 @@ internal static class GamePatches
         Harmony harmony = new Harmony(Plugin.PluginGuid);
         // The camera, before anything of the frame is worked out from it.
         Patch(harmony, Id.PreCull, typeof(RenderStack), "OnCameraPreCull", new[] { typeof(Camera) }, true, prefix: Hook(typeof(NewCameraSwitch), nameof(NewCameraSwitch.RenderStackPreCull)));
+        Patch(harmony, Id.EarlyPlace, typeof(RenderStack), "LateUpdate", Type.EmptyTypes, true, prefix: Hook(typeof(EarlyPlace), nameof(EarlyPlace.Prefix)));
         // The body and the head.
         Patch(harmony, Id.VisualPass, typeof(Player), "VisualPass", Type.EmptyTypes, true, postfix: Hook(typeof(AimArms), nameof(AimArms.VisualPassPostfix), Priority.Last));
         // (Player.MovementUpdate, which only calls this one, is built into its caller.)

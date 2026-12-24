@@ -95,7 +95,7 @@ internal static class NewCameraSwitch
 
     internal static void LateUpdate()
     {
-        Hitches.Frame(_applied);
+        Hitches.Frame(MainPlayer != null && MainPlayer.IsYourPlayer, _applied);
         using Hitches.Timed timed = Hitches.Time(Hitches.Part.Late);
         Player? player = MainPlayer;
         bool mine = player != null && player.IsYourPlayer;
@@ -221,14 +221,19 @@ internal static class NewCameraSwitch
 
     internal static void PostRender(Camera camera)
     {
+        Hitches.Rendered();
         if (_poseFrame == Time.frameCount && Il2.Same(camera, GameCamera))
+        {
             AimReport.Drawn();
+            GunBounds.HeadDrawn(camera);
+        }
         if (camera != null)
             NightVisionEyepieces.OnCameraPostRender(camera, Il2.Same(camera, GameCamera));
     }
 
     private static void PreCull(Camera camera, bool stack)
     {
+        Hitches.Culling();
         using Hitches.Timed timed = Hitches.Time(Hitches.Part.PreCull);
         try
         {
@@ -339,6 +344,7 @@ internal static class NewCameraSwitch
         _poseFrame = frame;
         CameraPose.RaisePlaced(player);
         camera.transform.SetPositionAndRotation(_posePosition, _poseRotation);
+        EarlyPlace.Drawn(_posePosition, _poseRotation);
         // (The bare eye aiming beside a goggle: the sight's picture as that eye sees it.)
         OpticPicture.Placed(_posePosition + TwoEyes.BareShift(_poseRotation));
 

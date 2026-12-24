@@ -57,6 +57,65 @@ internal static class GunBounds
             Plugin.Log?.LogInfo($"The gun's {Parts.Count} parts are judged by boxes {Room * 100f:0} cm roomier.");
     }
 
+    // The same for what is on the head: just over the eyes, at the picture's edge, and turned with the head as late as the gun
+    // is moved. Looked up when the headwear changes.
+    private static readonly List<Part> HeadParts = new();
+    private static int _headFrames, _headTold;
+
+    internal static void HeadChanged(Renderer[] renderers)
+    {
+        ReleaseHead();
+        foreach (Renderer renderer in renderers)
+        {
+            if (renderer == null || renderer.TryCast<MeshRenderer>() == null)
+                continue;
+            MeshFilter? filter = renderer.GetComponent<MeshFilter>();
+            Mesh? mesh = filter != null ? filter.sharedMesh : null;
+            if (mesh == null)
+                continue;
+            Part part = new() { Renderer = renderer, At = renderer.transform, Own = mesh.bounds };
+            Vector3 scale = part.At.lossyScale;
+            Bounds roomy = part.Own;
+            roomy.Expand(new Vector3(Grow(scale.x), Grow(scale.y), Grow(scale.z)));
+            renderer.localBounds = roomy;
+            HeadParts.Add(part);
+        }
+        _headFrames = 0;
+    }
+
+    internal static void ReleaseHead()
+    {
+        foreach (Part part in HeadParts)
+            if (part.Renderer != null)
+                part.Renderer.localBounds = part.Own;
+        HeadParts.Clear();
+    }
+
+    // The evidence, the frame drawn: any of them in the view, and to be drawn, that the engine left out all the same.
+    internal static void HeadDrawn(Camera camera)
+    {
+        if (HeadParts.Count == 0 || _headFrames >= WatchFrames || _headTold >= 4 || Time.frameCount % 5 != 0)
+            return;
+        GeometryUtility.CalculateFrustumPlanes(camera, Planes);
+        foreach (Part part in HeadParts)
+        {
+            if (part.Renderer == null || part.Renderer.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly || !Shown(part.Renderer)
+                || !GeometryUtility.TestPlanesAABB(Planes, Box(part.At.localToWorldMatrix, part.Own)))
+                continue;
+            part.Switched++;
+            if (!part.Renderer.isVisible)
+                part.Missed++;
+        }
+        if (++_headFrames < WatchFrames)
+            return;
+        _headTold++;
+        string list = "";
+        foreach (Part part in HeadParts)
+            if (part.Switched > 0 && part.Renderer != null)
+                list += $" {part.Renderer.name}: in view {part.Switched}, left out {part.Missed};";
+        Plugin.Log?.LogInfo($"What is on the head, over {WatchFrames} frames looked at:{(list == "" ? " none in view." : list)}");
+    }
+
     private static float Grow(float scale) => 2f * Room / Mathf.Max(0.01f, Mathf.Abs(scale));
 
     internal static void Release()
