@@ -108,6 +108,7 @@ internal static partial class NightVisionEyepieces
         }
         _known.Clear();
         _parts.Clear();
+        ReleaseSurfaces();
         _slot = null;
         _shared = _placedHead = null;
         _slotFromShared = _headFromShared = null;
@@ -140,10 +141,12 @@ internal static partial class NightVisionEyepieces
                     // The passes' tags cannot be asked for in this build of the game.)
                     part.Passes[i] = materials[i] != null ? materials[i].FindPass("DEFERRED") : -1;
                 }
+                SharpenSurfaces(part.Materials);
             }
             part.Drawn = part.Mesh != null && Opaque(part.Materials) && Array.Exists(part.Passes, p => p >= 0) && FinestLevel(r);
             _parts.Add(part);
         }
+        NoteSurfaces();
     }
 
     // A part's material can be the game's to throw away: a sight's changes with its mode, and the one had of it before is then
