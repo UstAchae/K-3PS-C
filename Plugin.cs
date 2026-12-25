@@ -16,7 +16,7 @@ public sealed class Plugin : BasePlugin
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
     public const string PluginVersion = "3.0.1";
-    public const string Stage = "3.0.1-dev.5";   // (a BepInEx version has no room for it: said in the log)
+    public const string Stage = "3.0.1-dev.7";   // (a BepInEx version has no room for it: said in the log)
 
     internal new static ManualLogSource? Log;
     internal static Plugin? Instance;
@@ -358,6 +358,7 @@ public sealed class Host : MonoBehaviour
     public void Update()
     {
         Fisheye.GiveBack();
+        Early.Update(static text => Plugin.Log?.LogInfo(text));
     }
 
     public void LateUpdate()
