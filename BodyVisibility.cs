@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
@@ -173,6 +174,19 @@ internal static class BodyVisibility
 
     private static int _playerLayer = int.MinValue;
 
+    // The game's own list of a slot's renderers without those that are gone. It takes in what this mod hangs on a mount to
+    // move it by, if it is made while they are there, and keeps them once they have gone; taking the model off, it stops
+    // at the first of them with the model not put away (seen in the log as the hideout was left, 2026-12-25).
+    internal static void DropGone(PlayerBody.SlotView view)
+    {
+        Renderer[] listed = Il2.Copy(view._renderers);
+        if (!Destroyed(listed))
+            return;
+        Renderer[] left = listed.Where(renderer => renderer != null).ToArray();
+        view._renderers = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Renderer>(left);
+        Il2.Once($"What is worn ({view.EquipmentSlot}): renderers that had gone taken off the game's list.");
+    }
+
     private static void ApplySlot(EquipmentSlot slot, PlayerBody.SlotView view)
     {
         GameObject? model = view.Model;
@@ -181,6 +195,7 @@ internal static class BodyVisibility
         if (!SlotCache.TryGetValue(slot, out (GameObject Model, Renderer[] Renderers) kept) || !Il2.Same(kept.Model, model) || Destroyed(kept.Renderers))
         {
             Renderer[] inModel = model.GetComponentsInChildren<Renderer>(true);
+            DropGone(view);
             // The game's own list too: a slot's renderers need not all hang under its model.
             Renderer[] listed = Il2.Copy(view.Renderers);
             HashSet<IntPtr> seen = new();

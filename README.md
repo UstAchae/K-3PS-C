@@ -2,9 +2,9 @@
 
 **尤斯塔 · K 的第三人称骨架与镜头【K-3PS-C】**
 
-> **这个分支是 SPT 5.0.0 版，目前是测试版（3.0.0-beta.1）。** SPT 4.1.6 请用 [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0)，两个版本不能混用。
+> **这个分支是 SPT 5.0.0 版（3.0.0）。** SPT 4.1.6 请用 [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0)，两个版本不能混用。
 >
-> **This branch is for SPT 5.0.0 and is a beta (3.0.0-beta.1).** For SPT 4.1.6 use [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0); the two cannot be mixed.
+> **This branch is for SPT 5.0.0 (3.0.0).** For SPT 4.1.6 use [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0); the two cannot be mixed.
 
 **中文**
 

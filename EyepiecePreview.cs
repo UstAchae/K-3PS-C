@@ -111,6 +111,7 @@ internal static partial class NightVisionEyepieces
                 ReleaseMount();
             LetOwnPodsGo(model.transform);
             GunBounds.GiveBack(model.transform);
+            BodyVisibility.DropGone(__instance);
         }
         catch (Exception e)
         {
