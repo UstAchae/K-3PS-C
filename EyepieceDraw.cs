@@ -146,6 +146,19 @@ internal static partial class NightVisionEyepieces
         }
     }
 
+    // A part's material can be the game's to throw away: a sight's changes with its mode, and the one had of it before is then
+    // no more. Drawing with it throws, and up to 3.0.0 that put the goggles out for good (a PSO-1 aimed through beside a
+    // swung-up eyepiece). So all are asked for before they are drawn with, and the part is read again if one is gone.
+    internal static bool Gone(Material[] materials, int[] passes, int[]? others = null)
+    {
+        for (int i = 0; i < materials.Length; i++)
+        {
+            if ((passes[i] >= 0 || others != null && others[i] >= 0) && materials[i] == null)
+                return true;
+        }
+        return false;
+    }
+
     internal static bool SameMaterials(Material[] known, Il2CppReferenceArray<Material> now)
     {
         if (known.Length != now.Length || known.Length == 0)
@@ -224,7 +237,7 @@ internal static partial class NightVisionEyepieces
     // Before the main camera culls: the game's copy of the goggles kept to its shadow, and where each part of them is.
     private static void HideDevice()
     {
-        if (Time.frameCount - _partsFrame >= PartSearchFrames || _parts.Exists(p => p.Renderer == null))
+        if (Time.frameCount - _partsFrame >= PartSearchFrames || _parts.Exists(p => p.Renderer == null || Gone(p.Materials, p.Passes)))
             FindParts();
         foreach (Part part in _parts)
         {
@@ -499,7 +512,7 @@ internal static partial class NightVisionEyepieces
                 int count = Mathf.Min(part.Materials.Length, part.Subs);
                 for (int s = 0; s < count; s++)
                 {
-                    if (part.Passes[s] < 0)
+                    if (part.Passes[s] < 0 || part.Materials[s] == null)
                         continue;
                     buffer.DrawMesh(mesh, fromEye * part.FromCamera, part.Materials[s], s, part.Passes[s], _block);
                     drawn++;

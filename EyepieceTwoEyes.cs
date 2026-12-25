@@ -185,38 +185,43 @@ internal static partial class TwoEyes
             }
             part.Mesh = part.Skin != null ? part.Skin.sharedMesh : part.Object.GetComponent<MeshFilter>()?.sharedMesh;
             part.Subs = part.Mesh != null ? part.Mesh.subMeshCount : 0;
-            var materials = r.sharedMaterials;
-            if (!NightVisionEyepieces.SameMaterials(part.Materials, materials))
-            {
-                int count = materials.Length;
-                part.Materials = new Material[count];
-                part.Solid = new int[count];
-                part.See = new int[count];
-                part.Glass = new bool[count];
-                for (int i = 0; i < count; i++)
-                {
-                    Material material = part.Materials[i] = materials[i];
-                    part.Solid[i] = part.See[i] = -1;
-                    if (material == null)
-                        continue;
-                    // What the game draws see-through, by its queue (a sight's window): not into the G-buffer, where it would
-                    // be solid; by its forward pass if it has one.
-                    bool through = material.renderQueue > 2500;
-                    int solid = material.FindPass("DEFERRED");
-                    if (!through)
-                        part.Solid[i] = solid;
-                    if (through || solid < 0)
-                    {
-                        int forward = material.FindPass("FORWARD");
-                        part.See[i] = forward >= 0 ? forward : solid < 0 && material.passCount > 0 && material.FindPass("ShadowCaster") != 0 ? 0 : -1;
-                    }
-                    // A sight's glass: not drawn into the bare eye's gun's own picture, where nothing stands behind it.
-                    part.Glass[i] = through && (material.shader.name.IndexOf("glass", StringComparison.OrdinalIgnoreCase) >= 0 || material.name.IndexOf("glass", StringComparison.OrdinalIgnoreCase) >= 0);
-                }
-            }
+            ReadMaterials(part, r);
             if (part.Finest && Array.IndexOf(part.Glass, true) >= 0)
                 GunHasGlass = true;
             Gun.Add(part);
+        }
+    }
+
+    private static void ReadMaterials(GunPart part, Renderer r)
+    {
+        var materials = r.sharedMaterials;
+        if (!NightVisionEyepieces.SameMaterials(part.Materials, materials))
+        {
+            int count = materials.Length;
+            part.Materials = new Material[count];
+            part.Solid = new int[count];
+            part.See = new int[count];
+            part.Glass = new bool[count];
+            for (int i = 0; i < count; i++)
+            {
+                Material material = part.Materials[i] = materials[i];
+                part.Solid[i] = part.See[i] = -1;
+                if (material == null)
+                    continue;
+                // What the game draws see-through, by its queue (a sight's window): not into the G-buffer, where it would
+                // be solid; by its forward pass if it has one.
+                bool through = material.renderQueue > 2500;
+                int solid = material.FindPass("DEFERRED");
+                if (!through)
+                    part.Solid[i] = solid;
+                if (through || solid < 0)
+                {
+                    int forward = material.FindPass("FORWARD");
+                    part.See[i] = forward >= 0 ? forward : solid < 0 && material.passCount > 0 && material.FindPass("ShadowCaster") != 0 ? 0 : -1;
+                }
+                // A sight's glass: not drawn into the bare eye's gun's own picture, where nothing stands behind it.
+                part.Glass[i] = through && (material.shader.name.IndexOf("glass", StringComparison.OrdinalIgnoreCase) >= 0 || material.name.IndexOf("glass", StringComparison.OrdinalIgnoreCase) >= 0);
+            }
         }
     }
 
@@ -254,6 +259,12 @@ internal static partial class TwoEyes
                     part.Baked.MarkDynamic();
                 }
                 part.Skin.BakeMesh(part.Baked, true);
+            }
+            if (NightVisionEyepieces.Gone(part.Materials, part.Solid, part.See))
+            {
+                Il2.Once($"Two eyes: the game threw away a material of {part.Object.name}; the part is read again.");
+                part.Materials = Array.Empty<Material>();
+                ReadMaterials(part, r);
             }
             part.FromCamera = fromWorld * part.At.localToWorldMatrix;
             part.Shown = true;

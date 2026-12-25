@@ -146,6 +146,8 @@ internal static partial class NightVisionEyepieces
 
     internal static void Update(Player player)
     {
+        if (_broken && Time.unscaledTime >= _tryAgainAt)
+            _broken = false;
         if (!LoadShaders())
         {
             if (!_bundleFailed)

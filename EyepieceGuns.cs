@@ -192,7 +192,7 @@ internal static partial class NightVisionEyepieces
                 int count = Mathf.Min(part.Materials.Length, part.Subs);
                 for (int s = 0; s < count; s++)
                 {
-                    if (part.Passes[s] < 0)
+                    if (part.Passes[s] < 0 || part.Materials[s] == null)
                         continue;
                     buffer.DrawMesh(mesh, fromEye * part.FromCamera, part.Materials[s], s, part.Passes[s], _block);
                     drawn++;
@@ -296,7 +296,7 @@ internal static partial class NightVisionEyepieces
                 bool read = false;
                 for (int s = 0; s < count; s++)
                 {
-                    if (part.Solid[s] < 0)
+                    if (part.Solid[s] < 0 || part.Materials[s] == null)
                         continue;
                     if (!read)
                         part.Renderer.GetPropertyBlock(_block);
@@ -488,7 +488,7 @@ internal static partial class NightVisionEyepieces
                 Mesh mesh = part.Skin != null ? part.Baked! : part.Mesh!;
                 for (int s = 0; s < Mathf.Min(part.Materials.Length, part.Subs); s++)
                 {
-                    if (part.See[s] < 0 || eye == 0 && part.Glass[s])
+                    if (part.See[s] < 0 || eye == 0 && part.Glass[s] || part.Materials[s] == null)
                         continue;
                     part.Renderer.GetPropertyBlock(_block);
                     buffer.DrawMesh(mesh, fromEye * part.FromCamera, part.Materials[s], s, part.See[s], _block);

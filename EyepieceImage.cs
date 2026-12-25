@@ -25,6 +25,10 @@ internal static partial class NightVisionEyepieces
     private static IntPtr _nightEffects;            // the main camera's image effects that hold the night vision
     private static IntPtr _otherEffects;
 
+    private const float TryAgainSeconds = 0.25f, FailuresWithin = 60f;
+    private const int MostFailures = 5;
+    private static float _failedAt = float.NegativeInfinity, _tryAgainAt;
+    private static int _failures;
     private static bool ImageReady => _binocular != null && !_broken && GamePatches.Ran[(int)GamePatches.Id.ImageEffects];
 
     // The fisheye's lens: null until the shaders are read.
@@ -143,9 +147,13 @@ internal static partial class NightVisionEyepieces
         }
         catch (Exception e)
         {
-            // The game's own filter from here on, rather than a broken picture every frame.
+            // The game's own filter for a moment, then the eyepieces anew; for good only if it goes on failing.
             _broken = true;
-            Plugin.Log?.LogError($"Eyepieces: drawing them failed; the night vision is the game's own from now on: {e}");
+            float now = Time.unscaledTime;
+            _failures = now - _failedAt > FailuresWithin ? 1 : _failures + 1;
+            _failedAt = now;
+            _tryAgainAt = _failures < MostFailures ? now + TryAgainSeconds : float.PositiveInfinity;
+            Plugin.Log?.LogError($"Eyepieces: drawing them failed; the night vision is the game's own {(_failures < MostFailures ? "for a moment" : "from now on")}: {e}");
             try
             {
                 Release();

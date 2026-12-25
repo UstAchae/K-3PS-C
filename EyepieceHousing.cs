@@ -84,7 +84,7 @@ internal static partial class NightVisionEyepieces
                 int count = Mathf.Min(part.Materials.Length, part.Subs);
                 for (int s = 0; s < count; s++)
                 {
-                    if (part.Passes[s] < 0)
+                    if (part.Passes[s] < 0 || part.Materials[s] == null)
                         continue;
                     HousingLook look = LookOf(part.Materials[s]);
                     block.SetTexture(HousingTexId, look.Colour);
