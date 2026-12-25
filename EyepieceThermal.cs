@@ -74,7 +74,7 @@ internal static partial class NightVisionEyepieces
     private static IntPtr _wornHeat;                      // the item of the thermal goggles found on the head
 
     // The game's thermal over the whole frame, and its goggles' mask, left out: with goggles this mod draws.
-    private static bool HeatOff => _heatAbove || _heat && (Active || BinocularOn || _ready || HoldFilter);
+    private static bool HeatOff => _heatAbove || HeatGoing || _heat && (Active || BinocularOn || _ready || HoldFilter);
 
     // ---- The game's thermal kept off the main camera, or on it. ----
 

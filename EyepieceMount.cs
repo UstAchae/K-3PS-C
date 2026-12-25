@@ -562,6 +562,7 @@ internal static partial class NightVisionEyepieces
                     string? id = hung != null ? MountItemAbove(mount, hung) : MountItemId(mount, equipment);
                     if (onlyIfSet && (id == null || !HasMountSettings(id)))
                         return null;
+                    LetOthersGo(hinge);
                     var rig = new MountRig(device, facing) { Worn = worn, _mount = mount, _mountHinge = hinge, _mountShoe = shoe, _ahead = ahead };
                     rig.LoadSettings(mount, id);
                     if (mount.G24)
@@ -573,10 +574,28 @@ internal static partial class NightVisionEyepieces
                         rig.SplitBase(t, hinge, mount);
                         rig.SplitArm(hinge, shoe, mount);
                     }
+                    InPieces.Add(rig);
                     return rig;
                 }
             }
             return null;
+        }
+
+        // The mounts in pieces now. The game uses its models over, and one could be taken for the next place before the last had let
+        // go of it: its meshes were in pieces already, none of them was found, and it could not be raised or slid (seen in the log
+        // of 2026-12-25, a T-7 put on the head after its window). So whoever still has it lets go first.
+        private static readonly List<MountRig> InPieces = new();
+
+        private static void LetOthersGo(Transform hinge)
+        {
+            for (int i = InPieces.Count - 1; i >= 0; i--)
+            {
+                MountRig other = InPieces[i];
+                if (!Il2.Same(other._mountHinge, hinge))
+                    continue;
+                Il2.Once("Eyepieces: a mount taken over from the model it was last shown on, made whole first.");
+                other.Release();
+            }
         }
 
         // A Joints mount: its nodes found by name under the root, the device under its slide.
@@ -1121,6 +1140,7 @@ internal static partial class NightVisionEyepieces
         // The mount whole again, as the model has it.
         internal void Release()
         {
+            InPieces.Remove(this);
             Restore();
             if (_base != null && _baseMesh != null)
                 _base.sharedMesh = _baseMesh;
@@ -1130,8 +1150,12 @@ internal static partial class NightVisionEyepieces
                 _goggle.sharedMesh = _goggleMesh;
             foreach ((MeshRenderer piece, MeshRenderer _) in _pieceRenderers)
             {
-                if (piece != null)
-                    UnityEngine.Object.Destroy(piece.gameObject);
+                if (piece == null)
+                    continue;
+                // (Gone only at the end of the frame: out from under the model at once, so that nothing finds it there.)
+                piece.enabled = false;
+                piece.transform.SetParent(null, false);
+                UnityEngine.Object.Destroy(piece.gameObject);
             }
             foreach (Mesh mesh in _pieces)
                 UnityEngine.Object.Destroy(mesh);

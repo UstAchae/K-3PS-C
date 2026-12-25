@@ -200,6 +200,7 @@ internal static class NewCameraSwitch
     // Everything this mod changed handed back, as the game had it; player: the one it was applied to, when still there.
     private static void ReleaseAll(Player? player)
     {
+        NightVisionEyepieces.ForgetGoing();
         NightVisionEyepieces.Release();
         CameraPosition.ResetAimEye();
         HeadwearTilt.Release();

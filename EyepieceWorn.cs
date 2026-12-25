@@ -58,7 +58,45 @@ internal static partial class NightVisionEyepieces
     // The game's night-vision filter to be left out this frame.
     // With goggles this mod draws on the head it never lies over the frame, up or down, also while the game's switching and
     // theirs are a moment apart (it flashed over the whole view then; the user's, 2026-12-23).
-    private static bool FilterOff => _overview || !_heat && (Active || BinocularOn || _ready || HoldFilter);
+    private static bool FilterOff => _overview || NightGoing || !_heat && (Active || BinocularOn || _ready || HoldFilter);
+
+    // Goggles this mod drew just taken off the head, or changed for the other kind, while they were on: the game's own effect for
+    // them goes on until its switching is through, and lay over the whole frame with its mask for that moment (the thermal's, the
+    // user's, 2026-12-25). Held off until it is out.
+    private static bool _nightOurs, _heatOurs;
+    private static float _nightGoingUntil = -1f, _heatGoingUntil = -1f;
+    private static bool NightGoing => Time.time < _nightGoingUntil;
+    private static bool HeatGoing => Time.time < _heatGoingUntil;
+
+    private static void KeepGoing(Goggles item)
+    {
+        if (_heatOurs && item.Heat == null)
+        {
+            _heatOurs = false;
+            if (HeatFilter() is { On: true })
+            {
+                _heatGoingUntil = Time.time + HoldFilterSeconds;
+                Il2.Once("Eyepieces: the game's thermal kept off the frame while it goes out, its goggles taken off.");
+            }
+        }
+        else if (HeatGoing && (item.Heat != null || HeatFilter() is not { On: true }))
+            _heatGoingUntil = -1f;
+        if (_nightOurs && item.Night == null)
+        {
+            _nightOurs = false;
+            if (Filter() is { On: true })
+                _nightGoingUntil = Time.time + HoldFilterSeconds;
+        }
+        else if (NightGoing && (item.Night != null || Filter() is not { On: true }))
+            _nightGoingUntil = -1f;
+    }
+
+    // The mod switched off or the player gone: nothing held.
+    internal static void ForgetGoing()
+    {
+        _nightOurs = _heatOurs = false;
+        _nightGoingUntil = _heatGoingUntil = -1f;
+    }
 
     // The hideout seen from above, the goggles on the player down: the game laid its night vision over that view, which is no
     // one's through goggles (the user's, 2026-12-24).
@@ -115,8 +153,9 @@ internal static partial class NightVisionEyepieces
             return;
         }
         Goggles item = new(player.NightVisionObserver?.Component, player.ThermalVisionObserver?.Component);
+        KeepGoing(item);
         _heat = item.Heat != null || !item.There && _body is not null && _device.Thermal;
-        if (_body == null && !item.There && !Active && !HoldFilter && !_filterWasOn)
+        if (_body == null && !item.There && !Active && !HoldFilter && !_filterWasOn && !HeatGoing && !NightGoing)
         {
             if (_heatHeld || _heatAbove)
                 HoldHeat(HeatFilter(), _heatAbove);
@@ -159,6 +198,8 @@ internal static partial class NightVisionEyepieces
         KeepFilterHeld(item, filter);
         bool present = _body != null && _body.gameObject.activeInHierarchy;
         _ready = present && filter.There && ImageReady && (!_heat || _thermalScreen != null);
+        if (_ready)
+            (_nightOurs, _heatOurs) = (!_heat, _heat);
         bool switchedOn = _ready && item.Togglable is { On: true };
         if (present && !gone)
             UpdatePods();
