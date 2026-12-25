@@ -11,6 +11,8 @@ namespace EFTNewCamera;
 // objective's diameter over the magnification), and only what of that the goggles' objective takes in reaches the tube. So
 // the sight's picture is as bright as the pupil's disc over the objective's own, all over its field: the higher the power, the
 // dimmer, while the tube's noise, laid on after, stays as it was.
+// Not a sight with night vision or thermal of its own: its eyepiece shows a screen, whose light has nothing to do with the
+// objective or the power, and reaches the tube whole, as in the game's own picture (the user's comparison, 2026-12-25).
 // (From NightVisionScope.cs for the SPT 5.0.0 line. The blur of what is near keeps the sight's picture sharp by itself,
 // EyepieceDefocus.cs.)
 internal static partial class NightVisionEyepieces
@@ -41,6 +43,11 @@ internal static partial class NightVisionEyepieces
             Il2.Once("Eyepieces: a bare screen in the goggles: blurred as near as it is, its light held at the tube's white.");
             LayOnLens(buffer, frame, size, camera, lens, 1.2f / FilterGain / 3f, ScreenLightPass, out reaching);
             return true;
+        }
+        if (SightHasScreen)
+        {
+            Il2.Once("Eyepieces: a sight with a screen of its own in the goggles: all of its light reaches the tube.");
+            return false;
         }
         Player? player = NewCameraSwitch.MainPlayer;
         if (player == null || Scopes.Current(player.ProceduralWeaponAnimation) is not { IsOptic: true } scope || scope.Mod is not { } mod)

@@ -189,7 +189,7 @@ internal static partial class NightVisionEyepieces
         return made;
     }
 
-    private static void Shine(FaceGlow glow, bool lit, float[]? powers, float air)
+    private static void Shine(FaceGlow glow, bool lit, float[]? powers, float air, float share = 1f)
     {
         if (!lit && !glow.Lit)
             return;
@@ -203,7 +203,7 @@ internal static partial class NightVisionEyepieces
             (Light light, float behind, int tube, Transform? pod) = glow.Lights[i];
             if (light == null)
                 continue;
-            float power = !lit ? 0f : powers == null ? 1f : powers[tube];
+            float power = !lit ? 0f : (powers == null ? 1f : powers[tube]) * share;
             if (pod is not null && pod != null)
                 power *= 1f - Gone(Quaternion.Angle(pod.localRotation, Quaternion.identity));
             light.enabled = power > 0.01f;
@@ -248,10 +248,17 @@ internal static partial class NightVisionEyepieces
     {
         if (_wornGlow == null || _body == null)
             return;
-        float air = 0f;
-        if (lit && AirLight() > 0f && _wornGlow.Lights.Count > 0 && _wornGlow.Lights[0].Light is { } first && first != null && NewCameraSwitch.GameCamera is { } eye && eye != null)
-            air = Mathf.InverseLerp(AirFrom, AirWhole, (first.transform.position - eye.transform.position).magnitude);
-        Shine(_wornGlow, lit, _power, air);
+        // Not while the camera is the eye behind them: the face is not seen from there, and with the camera at one eye (aiming)
+        // that tube's light lay on its own rubber, a green ring round the one eyepiece (the user's picture, 2026-12-25).
+        float air = 0f, share = 1f;
+        if (lit && _wornGlow.Lights.Count > 0 && _wornGlow.Lights[0].Light is { } first && first != null && NewCameraSwitch.GameCamera is { } eye && eye != null)
+        {
+            share = Mathf.InverseLerp(AirFrom, AirWhole, (first.transform.position - eye.transform.position).magnitude);
+            air = AirLight() > 0f ? share : 0f;
+            if (share <= 0f)
+                Il2.Once("Eyepieces: their light on the face left out while the camera is the eye behind them.");
+        }
+        Shine(_wornGlow, lit, _power, air, share);
         if (lit)
             Il2.Once($"Eyepieces: their light is on the wearer's face, from {_wornGlow.Lights.Count} lens(es).");
     }

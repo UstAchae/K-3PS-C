@@ -32,6 +32,10 @@ internal static partial class NightVisionEyepieces
     private static RenderStackStructure.ImageEffects.NightVisionStructure.NightVision? SightEffect => CameraManager.Exist
         ? CameraManager.Instance?.OpticCameraManager?.TryCast<OpticCameraManagerRs>()?._nightVisionController?._nightVisionEffect : null;
 
+    // A sight whose eyepiece shows a screen of its own (its own night vision or thermal), not the light its objective takes in.
+    private static bool SightHasScreen => SightEffect is { IsEnabled: true }
+        || CameraManager.Exist && CameraManager.Instance?.OpticCameraManager?.TryCast<OpticCameraManagerRs>()?._thermalVisionController is { On: true };
+
     private static void KeepSightPlain(bool hold)
     {
         var effect = hold ? SightEffect : null;
