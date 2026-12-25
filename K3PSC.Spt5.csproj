@@ -20,6 +20,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <Game Condition="'$(Game)' == ''">D:\games\SPT-5.0.0</Game>
   </PropertyGroup>
+  <Import Project="tools\Fast\Fast.targets" />
   <ItemGroup>
     <Compile Include="Plugin.cs;CameraSwitch.cs;Il2.cs;EarlyPlace.cs;OpticEarly.cs;FisheyeView.cs;GrassView.cs;GamePatches.cs;AimHead.cs;PoseMath.cs" />
     <Compile Include="CameraPosition.cs;CameraDirection.cs;CameraNear.cs;EyeTurn.cs;BodyHooks.cs;VestibularView.cs" />
