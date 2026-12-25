@@ -97,9 +97,9 @@ internal static partial class NightVisionEyepieces
     internal static void WindowModelPrefix(GameObject itemGameObject)
     {
         GamePatches.Ran[(int)GamePatches.Id.ItemWindow] = true;
-        int given = itemGameObject != null ? GunBounds.GiveBack(itemGameObject.transform) : 0;
+        if (itemGameObject != null)
+            GunBounds.GiveBack(itemGameObject.transform);
         SetItemModel(itemGameObject!, "window");
-        GunBounds.Window(itemGameObject!, given);
     }
 
     private static void SetItemModel(GameObject model, string where)

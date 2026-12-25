@@ -810,7 +810,8 @@ internal static partial class NightVisionEyepieces
                 _mountChanged = false;
                 SaveMountSettings(_mountId, new Vector3(MountHeight, MountTilt, MountSlide));
                 NoteMountFit(_mountId, null);
-                Plugin.Log?.LogInfo($"Eyepieces: the mount set to {MountHeight * 1000f:0.0} mm, {MountTilt:0.0} degrees, {MountSlide * 1000f:0.0} mm{(_mountId != null ? "" : "; not kept, its item was not found")}.");
+                if (_mountId == null)
+                    Il2.Once("Eyepieces: a mount's setting not kept, its item was not found.");
             }
         }
 

@@ -103,8 +103,6 @@ internal static class NewCameraSwitch
 
     internal static void LateUpdate()
     {
-        Hitches.Frame(MainPlayer != null && MainPlayer.IsYourPlayer, _applied);
-        using Hitches.Timed timed = Hitches.Time(Hitches.Part.Late);
         Player? player = MainPlayer;
         bool mine = player != null && player.IsYourPlayer;
         EPointOfView view = mine ? player!.PointOfView : EPointOfView.FreeCamera;
@@ -244,14 +242,8 @@ internal static class NewCameraSwitch
 
     internal static void PostRender(Camera camera)
     {
-        Hitches.Rendered();
         if (camera != null)
             NightVisionEyepieces.WidenAgain(camera);
-        if (_poseFrame == Time.frameCount && Il2.Same(camera, GameCamera))
-        {
-            AimReport.Drawn();
-            GunBounds.HeadDrawn(camera);
-        }
         if (camera != null)
         {
             NightVisionEyepieces.OnCameraPostRender(camera, Il2.Same(camera, GameCamera));
@@ -261,8 +253,6 @@ internal static class NewCameraSwitch
 
     private static void PreCull(Camera camera, bool stack)
     {
-        Hitches.Culling();
-        using Hitches.Timed timed = Hitches.Time(Hitches.Part.PreCull);
         Fisheye.Reassert();
         try
         {
@@ -341,7 +331,6 @@ internal static class NewCameraSwitch
             return;
         _mainPlacedFrame = frame;
 
-        GunBounds.Before();
         AimArms.UnliftHead(head);
         AimArms.FollowMountedGun(player);
         Quaternion headRotation = head.rotation;
@@ -371,7 +360,7 @@ internal static class NewCameraSwitch
         }
         if (!balancedFirst)
             Balance(player, headPosition);
-        AimArms.NoteViews(player, _posePosition, _poseRotation);
+        AimArms.NoteViews(_posePosition, _poseRotation);
         // The recoil on the view, in the order the game's first-person camera takes it: its turn after the gun's flip
         // (aimed), then the camera recoil.
         _poseRotation = AimArms.FollowGun(player, _poseRotation);

@@ -69,14 +69,12 @@ internal static partial class AimArms
         : new Drawn { Part = part, Place = pivot + displacement + turn * (part.position - pivot), Turn = turn * part.rotation };
 
     // The frame's views, once both are known.
-    internal static void NoteViews(Player player, Vector3 viewEye, Quaternion view)
+    internal static void NoteViews(Vector3 viewEye, Quaternion view)
     {
         _headEye = _rawEye;
         _headView = _rawView;
         _viewEye = viewEye;
         _drawnView = view;
-        if (_drawnFrame == Time.frameCount && _drawnGun.Part != null)
-            StanceReport.Step(player, _blendSeen ? _blend : 1f, Quaternion.Inverse(view) * (_drawnGun.Place - viewEye), Quaternion.Inverse(view) * _drawnGun.Turn);
     }
 
     // The gun on its way into or out of a stance placed on the balanced view: the view is balanced first until it is there,
@@ -154,7 +152,6 @@ internal static partial class AimArms
         _recoilStepTime = nFixedFrames > 0 ? deltaTime / nFixedFrames : 0f;
         deltaTime = Time.deltaTime;
         nFixedFrames = 1;
-        using Hitches.Timed timed = Hitches.Time(Hitches.Part.Sway);
         CalibratedSight.EveryFrame(__instance);
     }
 
@@ -444,10 +441,6 @@ internal static partial class AimArms
                 ? backThen * last.Turn
                 : gunPart != null ? Quaternion.Inverse(cameraRotation) * (_turn * gunPart.rotation) : Quaternion.identity;
             _viewTurnPart = gunPart;
-            if (_blendSeen && drawnLast)
-                StanceReport.Begin(!aiming ? "to the hip" : stance ? "into the stance" : "to the eye",
-                    // (How far off the start was before 3.0.0-dev.28: last frame's carry on this frame's bones, against the head's own view.)
-                    Vector3.Distance(_seenFrom, Quaternion.Inverse(_rawView) * (_carryPivot + _turn * (gunPart!.position - _carryPivot) + _offset - _rawEye)), balanced);
             _blend = 0f;
             _blendStance = stance || wasStance;
             _blendAiming = aiming;
@@ -559,7 +552,6 @@ internal static partial class AimArms
             return;
         weapon.SetPositionAndRotation(weaponPosition, weaponRotation);
         _shotFrame = Time.frameCount;
-        AimReport.Placed(player, weapon, weaponPosition, cameraPosition, cameraRotation, gameAiming && !stance && _blend >= 1f && !_mounted);
         _shotFireport = Firearm(player) is { } firearm && firearm.CurrentFireport?.Original != null
             ? firearm.CurrentFireport.Original.position
             : (Vector3?)null;
@@ -1277,10 +1269,6 @@ internal static partial class AimArms
         position = _neckPosition + _smoothLook * steadyPosition;
         rotation = _smoothLook * steadyTurn;
     }
-
-    // The point aimed through and the line it looks along, as the gun lies now (AimReport).
-    internal static void SightLine(ProceduralWeaponAnimation animation, Transform bone, out Vector3 position, out Vector3 forward) =>
-        ResolveIronSight(animation, bone, out position, out forward);
 
     private static bool ResolveIronSight(ProceduralWeaponAnimation animation, Transform bone, out Vector3 position, out Vector3 forward)
     {

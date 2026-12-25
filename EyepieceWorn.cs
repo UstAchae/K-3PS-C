@@ -191,7 +191,6 @@ internal static partial class NightVisionEyepieces
         LightOwnFace(on);
         UpdateThermalKeys(_thermalNow);
         WarmMachines(_thermalNow);
-        ReadSample();
         if (!present)
             return;
         UpdateMount(player);

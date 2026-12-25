@@ -11,16 +11,9 @@ namespace EFTNewCamera;
 // drawn view was from the head, on the head as it is now. The place for good is still worked out and set after.
 internal static class EarlyPlace
 {
-    private const float ReportSeconds = 30f;
     private static Vector3 _headPosition, _fromHead;
     private static Quaternion _headRotation, _turnFromHead;
-    private static int _headFrame = -1, _drawnFrame = -1, _setFrame = -1;
-
-    // The evidence: how far the camera was turned from what was then drawn, as it stood and as put here.
-    private static float _foundMost, _putMost, _movedMost, _reportAt;
-    private static Quaternion _found, _put;
-    private static Vector3 _putPosition;
-    private static int _frames, _far;
+    private static int _headFrame = -1, _drawnFrame = -1;
 
     internal static void Prefix()
     {
@@ -32,14 +25,8 @@ internal static class EarlyPlace
         _headFrame = Time.frameCount;
         _headPosition = head.position;
         _headRotation = head.rotation;
-        if (_drawnFrame != Time.frameCount - 1)
-            return;
-        Transform at = camera.transform;
-        _found = at.rotation;
-        _put = _headRotation * _turnFromHead;
-        _putPosition = _headPosition + _headRotation * _fromHead;
-        at.SetPositionAndRotation(_putPosition, _put);
-        _setFrame = Time.frameCount;
+        if (_drawnFrame == Time.frameCount - 1)
+            camera.transform.SetPositionAndRotation(_headPosition + _headRotation * _fromHead, _headRotation * _turnFromHead);
     }
 
     // The view as it is drawn this frame.
@@ -51,21 +38,5 @@ internal static class EarlyPlace
         _fromHead = back * (position - _headPosition);
         _turnFromHead = back * rotation;
         _drawnFrame = Time.frameCount;
-        if (_setFrame != Time.frameCount)
-            return;
-        _frames++;
-        float found = Quaternion.Angle(_found, rotation);
-        if (found > 5f)
-            _far++;
-        _foundMost = Mathf.Max(_foundMost, found);
-        _putMost = Mathf.Max(_putMost, Quaternion.Angle(_put, rotation));
-        _movedMost = Mathf.Max(_movedMost, Vector3.Distance(_putPosition, position));
-        if (Time.unscaledTime < _reportAt)
-            return;
-        if (_frames > 1)
-            Plugin.Log?.LogInfo($"Camera before culling, {_frames} frames: as the game had it, up to {_foundMost:0.0} deg from the view drawn (over 5 deg on {_far}); as put, up to {_putMost:0.0} deg and {_movedMost * 1000f:0} mm.");
-        _reportAt = Time.unscaledTime + ReportSeconds;
-        _frames = _far = 0;
-        _foundMost = _putMost = _movedMost = 0f;
     }
 }

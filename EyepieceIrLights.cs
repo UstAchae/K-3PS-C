@@ -183,8 +183,6 @@ internal static partial class NightVisionEyepieces
         }
         MakeIrResources();
         RenderTargetIdentifier into = new(layer), done = new(_irDone);
-        if (main)
-            NoteIrDone(layer);
         // Now, before anything of this camera's may be drawn into them: the shadow maps may come before the lighting.
         RenderTexture? active = RenderTexture.active;
         _irClear ??= new CommandBuffer { name = "Justachae NVG infrared light cleared" };
@@ -341,39 +339,6 @@ internal static partial class NightVisionEyepieces
             _irSoft = new Material(_irLight!) { name = "Justachae NVG infrared light, soft shadows", hideFlags = HideFlags.DontSave };
             _irSoft.EnableKeyword("IR_SOFT_SHADOWS");
         }
-    }
-
-    // Read back once, some frames on, before they are cleared again: whether the game did draw their shadow maps, and how bright
-    // the layer is about its middle.
-    private static int _irNoteIn = 90;
-
-    private static void NoteIrDone(RenderTexture layer)
-    {
-        if (_irNoteIn <= 0 || --_irNoteIn > 0)
-            return;
-        RenderTexture? active = RenderTexture.active;
-        int side = Mathf.Min(64, Mathf.Min(layer.width, layer.height));
-        Texture2D flags = new(MaxIrLights, 1, TextureFormat.RGBA32, false, true), middle = new(side, side, TextureFormat.RGBAHalf, false, true);
-        RenderTexture.active = _irDone;
-        flags.ReadPixels(new Rect(0f, 0f, MaxIrLights, 1f), 0, 0, false);
-        RenderTexture.active = layer;
-        middle.ReadPixels(new Rect((layer.width - side) / 2, (layer.height - side) / 2, side, side), 0, 0, false);
-        RenderTexture.active = active;
-        int done = 0;
-        for (int i = 0; i < MaxIrLights; i++)
-            done += flags.GetPixel(i, 0).r > 0.5f ? 1 : 0;
-        float most = 0f, sum = 0f;
-        for (int y = 0; y < side; y += 4)
-            for (int x = 0; x < side; x += 4)
-            {
-                float light = middle.GetPixel(x, y).r;
-                most = Mathf.Max(most, light);
-                sum += light;
-            }
-        int read = (side + 3) / 4;
-        Plugin.Log?.LogInfo($"Eyepieces: infrared lights measured: {done} drawn after its shadow map; the layer about its middle {sum / (read * read):0.0000} on average, {most:0.0000} at most.");
-        UnityEngine.Object.Destroy(flags);
-        UnityEngine.Object.Destroy(middle);
     }
 
     private static void ReleaseIrLights()

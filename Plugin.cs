@@ -357,7 +357,6 @@ public sealed class Host : MonoBehaviour
 
     public void Update()
     {
-        Hitches.Updating();
         Fisheye.GiveBack();
     }
 

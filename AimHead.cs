@@ -118,7 +118,6 @@ internal static partial class AimArms
 
     internal static void VisualPassPostfix(Player __instance)
     {
-        using Hitches.Timed timed = Hitches.Time(Hitches.Part.Body);
         GamePatches.Ran[(int)GamePatches.Id.VisualPass] = true;
         if (!NewCameraSwitch.Enabled || !__instance.IsYourPlayer)
             return;

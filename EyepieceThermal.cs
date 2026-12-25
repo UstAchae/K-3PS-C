@@ -417,7 +417,6 @@ internal static partial class NightVisionEyepieces
         SetScreen(_thermalScreen);
         buffer.Blit(new RenderTargetIdentifier(source), new RenderTargetIdentifier(_heatFrame), _thermalScreen, HeatCurvePass);
         DrawHotFar(buffer, context.Camera, _heatFrame);
-        SampleHeat(buffer, source);
         _heatTaken = Time.frameCount;
         Il2.Once($"Eyepieces: the heat taken before the game's image effects, {source.width}x{source.height} {source.format}.");
     }
@@ -537,58 +536,6 @@ internal static partial class NightVisionEyepieces
         return true;
     }
 
-    // ---- The evidence: how warm this game's thermal is, against what the curve was measured on. ----
-
-    private const int SampleWide = 64, SampleHigh = 36, SampleMost = 6;
-    private const float SampleEvery = 10f;
-    private static RenderTexture? _sample;
-    private static Texture2D? _sampleRead;
-    private static int _samples, _sampledFrame = -1;
-    private static float _sampleAt;
-
-    // A small copy of the heat, six times a session at most, read two frames later.
-    private static void SampleHeat(CommandBuffer buffer, RenderTexture source)
-    {
-        if (_samples >= SampleMost || _sampledFrame >= 0 || Time.unscaledTime < _sampleAt)
-            return;
-        if (_sample == null)
-        {
-            _sample = new RenderTexture(SampleWide, SampleHigh, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear) { name = "Justachae T-7 sample", hideFlags = HideFlags.DontSave };
-            _sample.Create();
-        }
-        buffer.Blit(new RenderTargetIdentifier(source), new RenderTargetIdentifier(_sample));
-        _sampledFrame = Time.frameCount;
-    }
-
-    private static void ReadSample()
-    {
-        if (_sampledFrame < 0 || Time.frameCount < _sampledFrame + 2 || _sample == null)
-            return;
-        _sampledFrame = -1;
-        _samples++;
-        _sampleAt = Time.unscaledTime + SampleEvery;
-        _sampleRead ??= new Texture2D(SampleWide, SampleHigh, TextureFormat.RGBAFloat, false, true) { hideFlags = HideFlags.DontSave };
-        RenderTexture? before = RenderTexture.active;
-        RenderTexture.active = _sample;
-        _sampleRead.ReadPixels(new Rect(0f, 0f, SampleWide, SampleHigh), 0, 0, false);
-        RenderTexture.active = before;
-        Il2CppStructArray<Color> got = _sampleRead.GetPixels();
-        float[] heat = new float[got.Length];
-        float shown = 0f, colour = 0f;
-        for (int i = 0; i < heat.Length; i++)
-        {
-            Color c = got[i];
-            heat[i] = c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
-            colour = Mathf.Max(colour, Mathf.Max(Mathf.Abs(c.r - c.g), Mathf.Abs(c.b - c.g)));
-            float at = Mathf.Clamp01((Mathf.Log(Mathf.Max(heat[i], 1e-4f), 2f) + 3.321928f) * 0.25f) * (HeatToDisplay.Length - 1);
-            shown += HeatToDisplay[Mathf.RoundToInt(at)];
-        }
-        Array.Sort(heat);
-        float At(float share) => heat[Mathf.RoundToInt(share * (heat.Length - 1))];
-        Plugin.Log?.LogInfo($"Thermal: heat {At(0f):0.0000} least, {At(0.05f):0.0000}, {At(0.25f):0.0000}, {At(0.5f):0.0000} middle, {At(0.75f):0.0000}, {At(0.95f):0.0000}, {At(1f):0.0000} most (on the 4.1.6 game 0.1323 was the coldest); "
-            + $"through the curve a mean of {shown / heat.Length:0.000} (the display's fixed one is {ScreenFixedMean}); colour in it up to {colour:0.0000}; the camera {(_narrowFrame >= Time.frameCount - 5 ? "narrowed" : "not narrowed")}.");
-    }
-
     private static void ReleaseThermal()
     {
         _thermalNow = false;
@@ -602,7 +549,5 @@ internal static partial class NightVisionEyepieces
         WarmMachines(false);
         ReleaseTrails();
         Drop(ref _heatFrame);
-        Drop(ref _sample);
-        _sampledFrame = -1;
     }
 }

@@ -331,7 +331,6 @@ internal static class OpticPicture
             Il2.Once($"The screen's mark failed (said once): {e}");
         }
         SightReport.Picture(sight, _camera, _manager);
-        GunBounds.After(_camera);
     }
 
     internal static void Release()
