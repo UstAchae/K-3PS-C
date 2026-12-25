@@ -173,6 +173,72 @@ MIT，见 / see [LICENSE](LICENSE)。
 
 ---
 
+## 3.0.0：支持 SPT 5.0.0 / 3.0.0: SPT 5.0.0 support
+
+**中文**
+
+第一个支持 SPT 5.0.0 的正式版，2.1.0 的主要功能都已经搬了过来。
+
+### 和 2.1.0 不同的地方
+- 现在分客户端和服务端两部分，都要安装。
+- 眼睛要对准目镜才看得清：支架调得太高或太低，画面会变暗，直到全黑。T-7 也一样。
+- 没有调过的支架第一次戴上时会自己对准眼睛；用快捷键调过以后，一直用你调的位置。
+- 单筒夜视仪的左眼槽位在关掉总开关后也保留。
+- 挥刀和刺击的手臂动作重新做过。
+- T-7 遮罩的亮度、明暗对比和反光可以在 F12 里调。
+
+### 测试版 1 之后
+- 激光的粗细和亮度跟原版一样，不再过粗；红外激光仍然只有在夜视仪里才看得见。
+- T-7 里能看到远处的空投飞机、降落伞和燃烧的信号弹。
+- MP-155 Ultima 这类枪上的屏幕：抵肩瞄准时不再熄灭，隔着夜视仪看会有近处虚化。
+- 自带夜视的瞄具能看到红外灯，隔着夜视仪看也不再变暗。
+- 修正裸眼瞄准时全息准星可能消失、右目镜边上多出一圈绿光的问题。
+- 新支架第一次翻下时一步到位，不再分两段。
+- 修正换下头部装备时可能出现的报错，以及其他一些小问题。
+
+### 这一版没有的
+- 不再和 BRNVG、AutoStances、SPT Recoil Rework 联动。
+- 去掉了目镜的镜片反光。
+- ENVG-B、F-PANO、ECOTI、夹式瞄具和商人物品还不支持 SPT 5.0.0。
+
+### 需要知道的
+- 夜视仪翻下会降低帧数。在作者的电脑上（2560x1440），一局里从 100 帧左右降到 77 到 85 帧；开不开近处虚化看不出差别。
+- 用光学瞄具瞄准时，枪上的热像屏幕会熄灭。这是游戏的限制：它只有一个瞄具镜头，同一时间只能给一个瞄具供画面。
+
+遇到问题请附上 `BepInEx/LogOutput.log`。
+
+**English**
+
+The first full release for SPT 5.0.0, with the main features of 2.1.0 carried over.
+
+### Different from 2.1.0
+- There is now a client part and a server part; install both.
+- Your eye has to line up with the eyepiece: with the mount too high or too low, the picture darkens until it is black. The same goes for the T-7.
+- A mount that was never adjusted lines itself up with your eye the first time you wear it; once you adjust it with the keys, your own setting is kept.
+- The monocular's left-eye slot stays when the mod's master switch is off.
+- The arm movement of knife swings and stabs has been redone.
+- The brightness, contrast and shine of the T-7's surround can be set in F12.
+
+### Since beta 1
+- Lasers are as thick and as bright as in the base game, no longer too thick; infrared ones are still only visible through night vision.
+- The T-7 shows the airdrop plane, its parachute and burning signal flares at a distance.
+- Screens on guns such as the MP-155 Ultima no longer go dark in the shouldered stance, and get near blur when seen through the goggles.
+- Sights with their own night vision show infrared lights, and are no longer dimmed when seen through the goggles.
+- Fixed the holographic mark that could vanish for the bare eye, and a green ring beside the right eyepiece.
+- A new mount goes straight to its place the first time it is flipped down.
+- Fixed an error that could come up when headwear was taken off, and other small things.
+
+### Not in this version
+- It no longer works together with BRNVG, AutoStances or SPT Recoil Rework.
+- Lens reflections on the eyepieces have been removed.
+- ENVG-B, F-PANO, ECOTI, the clip-on sights and the trader's items do not support SPT 5.0.0 yet.
+
+### Good to know
+- Flipping the goggles down lowers the frame rate. On the author's PC (2560x1440) a raid went from about 100 FPS to between 77 and 85; near blur on or off made no visible difference.
+- While you aim through a magnified sight, a thermal screen on the gun goes dark. This is a limit of the game: it has a single sight camera, which can feed one sight at a time.
+
+If something goes wrong, please attach `BepInEx/LogOutput.log`.
+
 ## 3.0.0-beta.1：支持 SPT 5.0.0（测试版）/ 3.0.0-beta.1: SPT 5.0.0 support (beta)
 
 **中文**
