@@ -24,7 +24,7 @@ internal static class GamePatches
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, SlotGoing, ItemDiff, ItemMade, IconHash, IconPivot, IconBounds, ItemWindow, ToPool, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
         SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady,
-        ImageEffects, NightFilter, NightMask, NightBlur, HeatRender, HeatTone, AirLights, Upscale, UpscaleMade, DisplaySize, Grass, AimDot, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, AmmoDetails, CheckChamber, AmmoPanel, Visor, IrLight, IrLightOn, IrLightOff, RangePanel, FlareOn, FlareOff, Count }
+        ImageEffects, NightFilter, NightMask, NightBlur, HeatRender, HeatTone, AirLights, Upscale, UpscaleMade, DisplaySize, Grass, AimDot, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, AmmoDetails, CheckChamber, AmmoPanel, Visor, IrLight, IrLightOn, IrLightOff, RangePanel, FlareOn, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -149,7 +149,6 @@ internal static class GamePatches
         Patch(harmony, Id.IrLightOff, typeof(EFT.Visual.IkLight), "OnDisable", Type.EmptyTypes, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.IrLightOffPrefix)));
         // The signal flares that burn, for the T-7.
         Patch(harmony, Id.FlareOn, typeof(Il2CppSystems.Effects.FlareShotEffectAnimator), "OnEnable", Type.EmptyTypes, false, postfix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.FlareOnPostfix)));
-        Patch(harmony, Id.FlareOff, typeof(Il2CppSystems.Effects.FlareShotEffectAnimator), "OnDisable", Type.EmptyTypes, false, prefix: Hook(typeof(NightVisionEyepieces), nameof(NightVisionEyepieces.FlareOffPrefix)));
         FirstPersonView.Install(harmony);
         Plugin.Log?.LogInfo($"{Patched.Count(p => p != null)} of {Patched.Length} game methods patched.");
     }

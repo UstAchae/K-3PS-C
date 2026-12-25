@@ -180,14 +180,6 @@ internal static partial class NightVisionEyepieces
         _burning.Add(__instance);
     }
 
-    internal static void FlareOffPrefix(Il2CppSystems.Effects.FlareShotEffectAnimator __instance)
-    {
-        GamePatches.Ran[(int)GamePatches.Id.FlareOff] = true;
-        for (int i = _burning.Count - 1; i >= 0; i--)
-            if (_burning[i] == null || Il2.Same(_burning[i], __instance))
-                _burning.RemoveAt(i);
-    }
-
     // Into the heat as it is after the curve, the target `buffer` has set.
     private static void DrawHotFar(CommandBuffer buffer, Camera camera, RenderTexture heat)
     {
@@ -245,6 +237,9 @@ internal static partial class NightVisionEyepieces
                 _burning.RemoveAt(i);
                 continue;
             }
+            // (put away and not destroyed: its going out cannot be patched, other methods share its code)
+            if (!flare.isActiveAndEnabled)
+                continue;
             float strength = Mathf.Clamp01(1.5f * (flare._fadeCurve?.Evaluate(flare._localTime) ?? 1f));
             if (strength < 0.02f)
                 continue;
