@@ -157,17 +157,19 @@ internal static partial class NightVisionEyepieces
     // The game's thermal fades every heat by its distance (its shader: the fourth root of e^(-0.03 a metre), half left at
     // 100 m, a tenth at 300 m, a twentieth at 400 m), and the airdrop's plane flies 300 to 400 m up: warm, and not to be
     // seen (the user's, 2026-12-25). So it is drawn into the finished heat again as warm as it is. The signal flares' own
-    // particles the game leaves out of its thermal (Particles/Flare gives nothing while it is on): a small white-hot spot
+    // particles the game leaves out of its thermal (Particles/Flare gives nothing while it is on): a small white-hot flame
     // for each that burns, anyone's. The airdrop's parachute has a shader with no temperature at all (the user's, the same
     // day): thin cloth, as cool as the air, paler than the plane, but against the colder sky there to be seen.
     private const int HotFarPass = 15, HotSpotPass = 16;
-    private const float PlaneShown = 0.46f, CanopyShown = 0.34f, FlareMetres = 0.35f, FlareLeastPixels = 2.5f;
+    private const float PlaneShown = 0.46f, CanopyShown = 0.34f, FlareMetres = 0.11f, FlareLeastPixels = 2.2f;
     private static readonly int HotFrameId = Shader.PropertyToID("_HotFrame"), HotSpotId = Shader.PropertyToID("_HotSpot"), HotSizeId = Shader.PropertyToID("_HotSize");
     private static readonly List<Renderer> _planes = new(), _canopies = new();
     private static readonly List<Il2CppSystems.Effects.FlareShotEffectAnimator> _burning = new();
     private static MaterialPropertyBlock? _hotBlock;
     private static float _planeNotedAt;
     private static int _planeNotes;
+    private static bool _clothNoted;
+    private static float _flareNotedAt;
 
     internal static void FlareOnPostfix(Il2CppSystems.Effects.FlareShotEffectAnimator __instance)
     {
@@ -213,7 +215,9 @@ internal static partial class NightVisionEyepieces
                 buffer.SetGlobalVector(HotFrameId, new Vector4(heat.width, heat.height, CanopyShown, 0f));
             pale = true;
             buffer.DrawRenderer(cloth, _thermalScreen!, 0, HotFarPass);
-            Il2.Once($"T-7 machines: the parachute drawn, {Vector3.Distance(cloth.bounds.center, eye):0} m off.");
+            if (!_clothNoted)
+                Plugin.Log?.LogInfo($"T-7 machines: the parachute drawn, {Vector3.Distance(cloth.bounds.center, eye):0} m off.");
+            _clothNoted = true;
         }
         if (pale)
             buffer.SetGlobalVector(HotFrameId, new Vector4(heat.width, heat.height, PlaneShown, 0f));
@@ -251,11 +255,15 @@ internal static partial class NightVisionEyepieces
                 continue;
             Set();
             MaterialPropertyBlock block = _hotBlock ??= new MaterialPropertyBlock();
-            float tall = Mathf.Max(FlareMetres * steady.m11 / ahead, 2f * FlareLeastPixels / heat.height);
+            float half = Mathf.Max(FlareMetres, 2f * FlareLeastPixels / heat.height * ahead / steady.m11);
             block.SetVector(HotSpotId, new Vector4(at.x, at.y, at.z, strength));
-            block.SetVector(HotSizeId, new Vector4(tall * heat.height / heat.width, tall, 0f, 0f));
+            block.SetVector(HotSizeId, new Vector4(half, 0f, 0f, 0f));
             buffer.DrawProcedural(Matrix4x4.identity, _thermalScreen!, HotSpotPass, MeshTopology.Triangles, 6, 1, block);
-            Il2.Once($"T-7 machines: a signal flare burning {ahead:0} m ahead drawn hot (strength {strength:0.00} at {flare._localTime:0.00}).");
+            if (Time.unscaledTime >= _flareNotedAt)
+            {
+                _flareNotedAt = Time.unscaledTime + 10f;
+                Plugin.Log?.LogInfo($"T-7 machines: a signal flare burning {ahead:0} m ahead, {at.y - eye.y:0} m up, drawn hot (strength {strength:0.00} at {flare._localTime:0.00}, {half * 200f:0} cm).");
+            }
         }
         if (set)
             buffer.SetViewProjectionMatrices(camera.worldToCameraMatrix, camera.projectionMatrix);

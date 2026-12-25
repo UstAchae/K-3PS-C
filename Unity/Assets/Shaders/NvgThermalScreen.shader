@@ -464,7 +464,7 @@ Shader "Justachae/NVG/ThermalScreen" {
   }
   // 15: something hot and far, the airdrop's plane, by its own renderers into the finished heat (values as the display's,
   //     the brighter kept): the game's thermal fades every heat by its distance, to a twentieth at 400 m, where it flies.
-  // 16: a burning signal flare, a small white-hot spot with a soft edge; the game leaves its particles out of the thermal.
+  // 16: a burning signal flare, a small flame that flickers, its hot air going up; the game leaves its particles out of the thermal.
   //     Both behind whatever stands nearer in the scene's depth.
   Pass {
    Blend One One BlendOp Max
@@ -505,18 +505,24 @@ Shader "Justachae/NVG/ThermalScreen" {
    Texture2D<float> _CameraDepthTexture;
    float4 _HotFrame;
    float4 _HotSpot;    // xyz where it burns, w its strength
-   float4 _HotSize;    // xy its core's half size in clip space over w
+   float4 _HotSize;    // x its flame's half size, metres
    struct v2f { float4 pos : SV_POSITION; float2 at : TEXCOORD0; float far : TEXCOORD1; };
+   float lattice (float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+   float noise (float2 p) {
+    float2 i = floor(p), f = p - i;
+    f = f * f * (3 - 2 * f);
+    return lerp(lerp(lattice(i), lattice(i + float2(1, 0)), f.x), lerp(lattice(i + float2(0, 1)), lattice(i + 1), f.x), f.y);
+   }
    v2f vert (uint id : SV_VertexID) {
     v2f o;
     float2 corner = float2(id == 1 || id == 2 || id == 4 ? 1 : -1, id == 2 || id == 4 || id == 5 ? 1 : -1);
-    o.pos = mul(UNITY_MATRIX_VP, float4(_HotSpot.xyz, 1));
+    o.at = corner * 4;
+    float3 side = UNITY_MATRIX_V[0].xyz, up = UNITY_MATRIX_V[1].xyz;
+    o.pos = mul(UNITY_MATRIX_VP, float4(_HotSpot.xyz + (side * o.at.x + up * o.at.y) * _HotSize.x, 1));
     o.far = o.pos.w;
     #if UNITY_REVERSED_Z
     o.pos.z = max(o.pos.z, 1e-7 * o.pos.w);
     #endif
-    o.at = corner * 4;
-    o.pos.xy += o.at * _HotSize.xy * o.pos.w;
     return o;
    }
    float4 frag (v2f i) : SV_Target {
@@ -524,8 +530,14 @@ Shader "Justachae/NVG/ThermalScreen" {
     _CameraDepthTexture.GetDimensions(size.x, size.y);
     float raw = _CameraDepthTexture.Load(int3(i.pos.xy / _HotFrame.xy * size, 0));
     if (raw > 0) clip(LinearEyeDepth(raw) * 1.01 + 0.5 - i.far);
-    float r = length(i.at);
-    float c = _HotSpot.w * max(saturate(1.5 - r), 0.6 * exp(-0.8 * r * r) * saturate(4 - r));
+    // which way up is on the picture: none looked at from right below
+    float2 rise = float2(UNITY_MATRIX_V[0].y, UNITY_MATRIX_V[1].y), q = i.at;
+    float t = fmod(_Time.y, 100);
+    q -= rise * max(dot(q, rise), 0) * 0.55;
+    float2 drift = -rise * t * 5;
+    float rough = noise(q * 1.7 + drift + t * 1.3) * 0.65 + noise(q * 3.9 + drift * 2 - t * 2.1) * 0.35;
+    float r = length(q) * (0.55 + 0.9 * rough) * (0.88 + 0.24 * noise(float2(t * 11, 3)));
+    float c = _HotSpot.w * exp(-0.9 * r * r) * saturate(4 - length(i.at));
     return float4(_ScreenTint.w > 0.5 ? GammaToLinearSpace(c) : c, 1);
    }
    ENDCG
