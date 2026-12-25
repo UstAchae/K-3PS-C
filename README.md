@@ -194,6 +194,7 @@ MIT，见 / see [LICENSE](LICENSE)。
 - 自带夜视的瞄具能看到红外灯，隔着夜视仪看也不再变暗。
 - 修正裸眼瞄准时全息准星可能消失、右目镜边上多出一圈绿光的问题。
 - 新支架第一次翻下时一步到位，不再分两段。
+- 修正摘下或换掉夜视仪时会闪一下原版热像遮罩、支架偶尔只能调仰俯的问题。
 - 修正换下头部装备时可能出现的报错，以及其他一些小问题。
 
 ### 这一版没有的
@@ -226,6 +227,7 @@ The first full release for SPT 5.0.0, with the main features of 2.1.0 carried ov
 - Sights with their own night vision show infrared lights, and are no longer dimmed when seen through the goggles.
 - Fixed the holographic mark that could vanish for the bare eye, and a green ring beside the right eyepiece.
 - A new mount goes straight to its place the first time it is flipped down.
+- Fixed the base game's thermal mask flashing when goggles were taken off or changed, and a mount that could sometimes only be tilted.
 - Fixed an error that could come up when headwear was taken off, and other small things.
 
 ### Not in this version
