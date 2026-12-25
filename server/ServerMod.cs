@@ -10,7 +10,7 @@ namespace UstAchae.K3PSC;
 
 public record ModMetadata : IModMetadata
 {
-    public string ModGuid { get; init; } = "com.ustachae.k3psc.server";
+    public string ModGuid { get; init; } = "justachae.thirdpersoncamera";
     public string Name { get; init; } = "Justachae's Third-Person Camera (server part)";
     public string Author { get; init; } = "UstAchae";
     public List<string>? Contributors { get; init; }
