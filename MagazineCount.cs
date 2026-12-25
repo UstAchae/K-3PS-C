@@ -22,6 +22,9 @@ internal static class MagazineCount
     private const float TowardTip = 0.4f;
     // The panel fades in 0.5 s, stays 3 s and fades out 0.5 s (BattleUIComponentAnimation).
     private const float StartedSeconds = 0.6f, MaxSeconds = 4.6f;
+    // The panel is kept off the screen until its place has been found (up to 3.0.0 it stood in its corner first, and was seen to
+    // jump from there to the magazine: the canvas is made before the camera is placed). Not found in this long: its corner.
+    private const float OffScreen = 20000f, UnplacedSeconds = 1f;
 
     private static AmmoCountPanel? _panel;
     private static RectTransform? _panelRect, _canvasRect;
@@ -74,6 +77,7 @@ internal static class MagazineCount
         _started = Time.unscaledTime;
         _following = true;
         _placed = false;
+        _panelRect.anchoredPosition = _corner + new Vector2(0f, -OffScreen);
     }
 
     // A chamber check that went ahead (the game's answer is true for a jam's handling too, which plays no check).
@@ -146,7 +150,7 @@ internal static class MagazineCount
         if (!_following)
             return;
         float elapsed = Time.unscaledTime - _started;
-        if (_panel == null || !NewCameraSwitch.Enabled || elapsed >= MaxSeconds || elapsed >= StartedSeconds && _fading != null && _fading.alpha <= 0.001f)
+        if (_panel == null || !NewCameraSwitch.Enabled || elapsed >= MaxSeconds || !_placed && elapsed >= UnplacedSeconds || elapsed >= StartedSeconds && _fading != null && _fading.alpha <= 0.001f)
         {
             if (_saidEnd++ < 6)
                 Plugin.Log?.LogInfo($"Magazine check: back in its corner after {elapsed:0.0} s, the panel's alpha {(_fading != null ? _fading.alpha : -1f):0.00}.");
@@ -155,7 +159,11 @@ internal static class MagazineCount
         }
         // The magazine changed or the gun put away meanwhile: it stays where it was last, until faded.
         if (_round == null || !Il2.Same(NewCameraSwitch.MainPlayer?.HandsController, _hands))
+        {
+            if (!_placed)
+                StopFollowing();
             return;
+        }
 
         Vector3 place = _round.position;
         if (_inMagazine && _round.parent is { } magazine && magazine != null)
