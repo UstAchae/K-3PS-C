@@ -11,6 +11,7 @@
 // 7: a person who moves, drawn by their own renderers against the scene's depth (their pixels exactly: the mask passes 5
 //    and 6 read).
 // 12: the 16-bit picture through the game's fixed curve, its own steps evened (see the pass).
+// 15, 16: the plane and the signal flares, hot however far (see the passes).
 // 13, 14: what the upscaler left of something that has gone, taken out (see the passes).
 // 9, 10, 11: the broad brightness put back under the upscaler (see the passes).
 // 8: the picture followed in time, as the fusion's full heat follows its own: last frame's picture fetched from where the
@@ -458,6 +459,74 @@ Shader "Justachae/NVG/ThermalScreen" {
     // at first mostly this frame's own picture there: what lay in the history is all of it of what has gone
     made.rgb = lerp(clamp(made.rgb, lo, hi), soft / all, 0.85 * saturate(gone * 3 - 1.5));
     return made;
+   }
+   ENDCG
+  }
+  // 15: something hot and far, the airdrop's plane, by its own renderers into the finished heat (values as the display's,
+  //     the brighter kept): the game's thermal fades every heat by its distance, to a twentieth at 400 m, where it flies.
+  // 16: a burning signal flare, a small white-hot spot with a soft edge; the game leaves its particles out of the thermal.
+  //     Both behind whatever stands nearer in the scene's depth.
+  Pass {
+   Blend One One BlendOp Max
+   CGPROGRAM
+   #pragma vertex vert
+   #pragma fragment frag
+   #pragma target 4.5
+   Texture2D<float> _CameraDepthTexture;
+   float4 _HotFrame;   // xy the picture's size, z how hot (0-1, as the display shows it)
+   struct v2f { float4 pos : SV_POSITION; float far : TEXCOORD0; float up : TEXCOORD1; };
+   v2f vert (appdata_base v) {
+    v2f o;
+    o.pos = UnityObjectToClipPos(v.vertex);
+    o.far = o.pos.w;
+    // (past the camera's far end still drawn: against the sky it is there to be seen)
+    #if UNITY_REVERSED_Z
+    o.pos.z = max(o.pos.z, 1e-7 * o.pos.w);
+    #endif
+    o.up = UnityObjectToWorldNormal(v.normal).y;
+    return o;
+   }
+   float4 frag (v2f i) : SV_Target {
+    uint2 size;
+    _CameraDepthTexture.GetDimensions(size.x, size.y);
+    float raw = _CameraDepthTexture.Load(int3(i.pos.xy / _HotFrame.xy * size, 0));
+    if (raw > 0) clip(LinearEyeDepth(raw) * 1.01 + 0.5 - i.far);
+    float c = _HotFrame.z * (0.95 - 0.05 * i.up);
+    return float4(_ScreenTint.w > 0.5 ? GammaToLinearSpace(c) : c, 1);
+   }
+   ENDCG
+  }
+  Pass {
+   Blend One One BlendOp Max
+   CGPROGRAM
+   #pragma vertex vert
+   #pragma fragment frag
+   #pragma target 4.5
+   Texture2D<float> _CameraDepthTexture;
+   float4 _HotFrame;
+   float4 _HotSpot;    // xyz where it burns, w its strength
+   float4 _HotSize;    // xy its core's half size in clip space over w
+   struct v2f { float4 pos : SV_POSITION; float2 at : TEXCOORD0; float far : TEXCOORD1; };
+   v2f vert (uint id : SV_VertexID) {
+    v2f o;
+    float2 corner = float2(id == 1 || id == 2 || id == 4 ? 1 : -1, id == 2 || id == 4 || id == 5 ? 1 : -1);
+    o.pos = mul(UNITY_MATRIX_VP, float4(_HotSpot.xyz, 1));
+    o.far = o.pos.w;
+    #if UNITY_REVERSED_Z
+    o.pos.z = max(o.pos.z, 1e-7 * o.pos.w);
+    #endif
+    o.at = corner * 4;
+    o.pos.xy += o.at * _HotSize.xy * o.pos.w;
+    return o;
+   }
+   float4 frag (v2f i) : SV_Target {
+    uint2 size;
+    _CameraDepthTexture.GetDimensions(size.x, size.y);
+    float raw = _CameraDepthTexture.Load(int3(i.pos.xy / _HotFrame.xy * size, 0));
+    if (raw > 0) clip(LinearEyeDepth(raw) * 1.01 + 0.5 - i.far);
+    float r = length(i.at);
+    float c = _HotSpot.w * max(saturate(1.5 - r), 0.6 * exp(-0.8 * r * r) * saturate(4 - r));
+    return float4(_ScreenTint.w > 0.5 ? GammaToLinearSpace(c) : c, 1);
    }
    ENDCG
   }

@@ -416,6 +416,7 @@ internal static partial class NightVisionEyepieces
         }
         SetScreen(_thermalScreen);
         buffer.Blit(new RenderTargetIdentifier(source), new RenderTargetIdentifier(_heatFrame), _thermalScreen, HeatCurvePass);
+        DrawHotFar(buffer, context.Camera, _heatFrame);
         SampleHeat(buffer, source);
         _heatTaken = Time.frameCount;
         Il2.Once($"Eyepieces: the heat taken before the game's image effects, {source.width}x{source.height} {source.format}.");
