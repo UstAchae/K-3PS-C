@@ -16,7 +16,7 @@ public sealed class Plugin : BasePlugin
     public const string PluginGuid = "justachae.thirdpersoncamera";
     public const string PluginName = "Justachae's Third-Person Skeleton and Camera";
     public const string PluginVersion = "3.0.1";
-    public const string Stage = "3.0.1-dev.14";   // (a BepInEx version has no room for it: said in the log)
+    public const string Stage = "3.0.1-dev.15";   // (a BepInEx version has no room for it: said in the log)
 
     internal new static ManualLogSource? Log;
     internal static Plugin? Instance;
@@ -123,9 +123,6 @@ public sealed class Plugin : BasePlugin
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "目镜光晕", false,
             new ConfigDescription("夜视开着时，镜片的光往四周晕开，照在镜片玻璃边缘和眼罩内侧的那一圈光。关掉后只剩镜片里的画面。热成像也一样。",
             null, new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.EyepieceGlow = v);
-        Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "夜视去雾", true,
-            new ConfigDescription("游戏给远处盖了一层固定的灰雾，跟天气无关，夜视仪会把它一起放大，远处就发白。打开时，戴着夜视仪就不画这层雾，画面更通透。天气本身的雾、雨不受影响。可以在局里随时开关，马上生效。热成像里本来就看不到这层雾；夹式瞄具自己的成像一直不带它。",
-            null, new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.FogLeftOut = v);
         Follow(SettingsLayout.Bind(Config, "头戴式成像装备", "近处虚化", false,
             new ConfigDescription("夜视仪的物镜对焦在远处，近处的手、枪和机瞄是虚的，越近越虚，几米外是清楚的，和真实夜视仪的物镜一样。原版夜视和 Borkel's Realistic NVGs 的画面都会这样，热成像另见「热成像近处虚化」。关掉后目镜里近处也是清楚的。",
             null, new ConfigurationManagerAttributes { Order = 0 })), v => NightVisionEyepieces.NearBlurOn = v);
