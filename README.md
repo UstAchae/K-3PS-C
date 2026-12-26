@@ -2,9 +2,9 @@
 
 **尤斯塔 · K 的第三人称骨架与镜头【K-3PS-C】**
 
-> **这个分支是 SPT 5.0.0 版（3.0.0）。** SPT 4.1.6 请用 [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0)，两个版本不能混用。
+> **这个分支是 SPT 5.0.0 版（3.1.0）。** SPT 4.1.6 请用 [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0)，两个版本不能混用。
 >
-> **This branch is for SPT 5.0.0 (3.0.0).** For SPT 4.1.6 use [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0); the two cannot be mixed.
+> **This branch is for SPT 5.0.0 (3.1.0).** For SPT 4.1.6 use [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0); the two cannot be mixed.
 
 **中文**
 
@@ -172,6 +172,40 @@ With the mount too high or too low, the lens's edge first cuts off part of the p
 MIT，见 / see [LICENSE](LICENSE)。
 
 ---
+
+## 3.1.0
+
+**中文**
+
+### 改动
+- 游戏运行中产生的内存垃圾大幅减少，游戏因清理内存而停顿的次数会变少。
+- 模组的代码改在游戏加载时准备好，不再等到战局里第一次用到时才准备。
+- 单筒夜视仪配裸眼瞄准时，看不见的那部分夜视画面不再计算，省一些性能。
+- 戴着的夜视仪会加载完整清晰度的贴图。
+
+### 修正
+- 近处虚化：瞄具画面边缘不再有一圈生硬的切边。
+- 检查弹匣时，子弹数不再先在屏幕别处闪一下。
+- 修正少数情况下目镜画面熄灭后不再恢复的问题。
+
+### Justachae 的物品
+- ENVG-B、F-PANO、ECOTI 和夹式瞄具现在支持 SPT 5.0.0，需要另外安装 [Justachae 2.0.0](https://github.com/UstAchae/K-Justachae/releases/tag/v2.0.0)。
+
+**English**
+
+### Changes
+- Far less garbage is left in memory while playing, so the game has to stop less often to clear it.
+- The mod's code is made ready while the game loads, no longer when it is first needed in the middle of a raid.
+- While you aim with the bare eye beside a monocular, the part of the night-vision picture you cannot see is no longer worked out, which saves some performance.
+- The goggles you wear load their textures in full detail.
+
+### Fixes
+- Near blur: a sight's picture no longer has a hard cut round its edge.
+- The round count of a magazine check no longer flashes elsewhere on the screen first.
+- Fixed rare cases where the eyepieces' picture went out and did not come back.
+
+### Justachae's items
+- The ENVG-B, F-PANO, ECOTI and the clip-on sights now support SPT 5.0.0; they need [Justachae 2.0.0](https://github.com/UstAchae/K-Justachae/releases/tag/v2.0.0), a separate download.
 
 ## 3.0.0：支持 SPT 5.0.0 / 3.0.0: SPT 5.0.0 support
 
