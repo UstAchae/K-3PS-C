@@ -229,6 +229,12 @@ internal static partial class NightVisionEyepieces
 
     private static void Compose(GameEffects effects, FeatureContext context, InjectionPoint point, RenderTargetIdentifier target, RenderTextureDescriptor size)
     {
+        // The bare eye aiming and leading: the frame as it is, and the tubes' picture not made at all.
+        if (PictureUnseen && !_gunsDrawn)
+        {
+            Il2.Once("Eyepieces: the bare eye aims and leads: the tubes' picture is not made while none of it is seen.");
+            return;
+        }
         CommandBuffer buffer = effects._commandBuffer;
         buffer.BeginSample("Justachae NVG eyepieces");
         RenderTargetIdentifier frame = new RenderTargetIdentifier(FrameId), picture = new RenderTargetIdentifier(PictureId);

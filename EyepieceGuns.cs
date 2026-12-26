@@ -177,14 +177,14 @@ internal static partial class NightVisionEyepieces
 
         // From the eye's own place, all of it small numbers.
         buffer.SetGlobalVector(CameraPlaceId, new Vector4(0f, 0f, 0f, 1f));
-        int drawn = 0;
+        int drawn = 0, unseen = GoggleViewUnseen ? (_goggleEyeRight ? 1 : 0) : -1;   // (that side's targets only cleared)
         for (int half = 0; half < 2; half++)
         {
             SetTargets(buffer, half, width, height, half == 0 ? "NVG device left" : "NVG device right");
             buffer.SetViewProjectionMatrices(turned, close);
             foreach (Part part in _parts)
             {
-                if (!part.Shown)
+                if (!part.Shown || half == unseen)
                     continue;
                 Matrix4x4 fromEye = Matrix4x4.Translate(-PieceShift(part, half, leftShift, rightShift));
                 part.Renderer.GetPropertyBlock(_block);
@@ -337,6 +337,7 @@ internal static partial class NightVisionEyepieces
         buffer.SetGlobalMatrix(DirectNowVP, nowVP);
         buffer.SetGlobalMatrix(DirectOldVP, _oldVP);
         buffer.SetRenderTarget(Of(BuiltinRenderTextureType.MotionVectors));
+        int unseen = GoggleViewUnseen ? (_goggleEyeRight ? 1 : 0) : -1;
         for (int half = 0; half < 2; half++)
         {
             buffer.SetGlobalFloat(DirectHalf, half);
@@ -349,6 +350,8 @@ internal static partial class NightVisionEyepieces
                 Matrix4x4 fromEye = Matrix4x4.Translate(-shift), old = known ? part.Old : part.FromCamera;
                 buffer.SetGlobalMatrix(DirectOldM, Matrix4x4.Translate(known ? -part.OldShift[half] : -shift) * old);
                 part.OldShift[half] = shift;
+                if (half == unseen)
+                    continue;
                 buffer.SetGlobalMatrix(DirectOldMSame, fromEye * old);
                 Mesh mesh = part.Skin != null ? part.Baked! : part.Mesh!;
                 for (int s = 0; s < Mathf.Min(part.Materials.Length, part.Subs); s++)

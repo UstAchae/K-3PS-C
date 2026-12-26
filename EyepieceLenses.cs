@@ -46,6 +46,13 @@ internal static partial class NightVisionEyepieces
     private static Matrix4x4 _eyeInverse = Matrix4x4.identity;
     private static int _outWidth = 1, _outHeight = 1;   // the size the frame is shown at
     private static int _eyesFrame = -100;
+
+    // Nothing of the eyepieces' picture is laid over the frame (the bare eye aims and leads, TwoEyesBlend.cs): this frame's
+    // once the eyes are placed, the last one's before that.
+    private const float LeastSeen = 0.004f;
+    private static bool PictureUnseen => _eyesFrame >= Time.frameCount - 1 && !_thermalNow && _blend.PictureShare <= LeastSeen;
+    // Nor of the goggles as their own eye sees them.
+    private static bool GoggleViewUnseen => _blend.Mix >= 1f - LeastSeen && _blend.GoggleShare <= LeastSeen;
     private static float _fieldApart;
     private static Vector2 _lensAcross;
     private static float _lensAway;

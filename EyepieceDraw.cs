@@ -322,7 +322,7 @@ internal static partial class NightVisionEyepieces
             HideDevice();
         TwoEyes.OnCameraPreCull(camera, _direct);
         KeepAmbient(FilterOff);
-        HoldIrLights(camera, FilterOff, Active && !_thermalNow && !_device.Thermal);
+        HoldIrLights(camera, FilterOff, Active && !_thermalNow && !_device.Thermal && !PictureUnseen);
         Narrow(camera);
     }
 
