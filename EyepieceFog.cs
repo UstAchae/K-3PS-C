@@ -8,11 +8,13 @@ namespace EFTNewCamera;
 // heat is worked out from a copy of the surfaces' colours laid over the frame after it.
 internal static partial class NightVisionEyepieces
 {
+    internal static bool FogLeftOut = true;   // (F12 夜视去雾)
+
     // Of every camera then: the scope's, seen through the goggles, has the same fog.
     internal static bool FogPrefix(GlobalFogRenderer __instance)
     {
         GamePatches.Ran[(int)GamePatches.Id.Fog] = true;
-        if (!Active || _heat)
+        if (!FogLeftOut || !Active || _heat)
             return true;
         __instance._commandBuffer.Clear();   // (its own first step; what it drew last is not to stay)
         Il2.Once("Eyepieces: the level's fog is left out of the night vision.");
