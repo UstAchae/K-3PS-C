@@ -189,7 +189,7 @@ MIT，见 / see [LICENSE](LICENSE)。
 - 修正少数情况下目镜画面熄灭后不再恢复的问题。
 
 ### Justachae 的物品
-- ENVG-B、F-PANO、ECOTI 和夹式瞄具现在支持 SPT 5.0.0，需要另外安装 [Justachae 2.0.0](https://github.com/UstAchae/K-Justachae/releases/tag/v2.0.0)。
+- ENVG-B、F-PANO、ECOTI 和夹式瞄具现在支持 SPT 5.0.0，需要另外安装 [Justachae 2.0.0](https://github.com/UstAchae/K-Justachae/releases/tag/v2.0.0)；要让热像显示在目镜里，再装它给 K-3PS-C 的 addon。
 
 **English**
 
@@ -205,7 +205,7 @@ MIT，见 / see [LICENSE](LICENSE)。
 - Fixed rare cases where the eyepieces' picture went out and did not come back.
 
 ### Justachae's items
-- The ENVG-B, F-PANO, ECOTI and the clip-on sights now support SPT 5.0.0; they need [Justachae 2.0.0](https://github.com/UstAchae/K-Justachae/releases/tag/v2.0.0), a separate download.
+- The ENVG-B, F-PANO, ECOTI and the clip-on sights now support SPT 5.0.0; they need [Justachae 2.0.0](https://github.com/UstAchae/K-Justachae/releases/tag/v2.0.0), a separate download, and its addon for K-3PS-C to show the thermal picture in the eyepieces.
 
 ## 3.0.0：支持 SPT 5.0.0 / 3.0.0: SPT 5.0.0 support
 
