@@ -48,16 +48,9 @@ F12 中新增鱼眼功能，最开始由网友提议加入到这个模组当中�
 **夜视仪与热成像**
 
 夜视仪画面的原理：
-夜视仪的模型被做成了真正可以透过目镜成像的物品，夜视画面只在目镜的成像区域内。夜视仪的两个镜筒会分别被在两个眼睛的位置各画一次，然后合并到主镜头画面中，看起来就像是两个镜头被合在了一起，这也符合现实中使用夜视仪的视觉效果。我在藏身处测试的结果是夜视仪翻下后多大约 6 毫秒开销。目前没有比较好的优化办法，把夜视仪模型做成真的可以透过目镜成像的做法，我目前也没有在其他游戏中见到过，也所以没有比较好的参考。夜视仪的成像效果使用原版的；SPT 5.0.0 版不再和 BRNVG 联动。
-开销明细（藏身处，在 SPT 4.1.6 上测的，5.0.0 上还没有重测）：
-
-| 部分                                   | 毫秒    |
-| -------------------------------------- | ------- |
-| 夜视仪模型给每只眼睛单独画一遍         | **2.2** |
-| 近处虚化                               | 1.3     |
-| 镜筒成像（颗粒、增益）                 | 1.0     |
-| 合成画面（镜片遮罩、拼合）             | 0.9     |
-| 目镜的其余部分（镜片映射、脸上的光等） | 0.8     |
+夜视仪的模型被做成了真正可以透过目镜成像的物品，夜视画面只在目镜的成像区域内，目镜外是肉眼看到的场景。
+夜视仪的模型直接画进主镜头的画面里，只画一遍：画面左半边按左眼看到的样子画，右半边按右眼看到的样子画，在两个镜筒之间接上。看起来就像是两个镜筒被合在了一起，这也符合现实中使用夜视仪的视觉效果。
+夜视仪翻下会降低帧数。在我的电脑上（2560x1440），一局里从 100 帧左右降到 77 到 85 帧。夜视仪的成像效果使用原版的。
 
 近处虚化：
 使用夜视仪时近处的物体会有虚化的效果，这个地方有一定的性能开销。我在没有人机的工厂中测试了一下。这个效果默认关闭，可以在 F12 中打开；热成像的近处虚化是单独的一项。
@@ -129,16 +122,9 @@ F12 has a new fisheye option. A player first suggested it. This mod imitates the
 **Night vision and thermal**
 
 How the night-vision picture works:
-The goggle's model is made into a real optical device you look through; the night-vision picture is only inside the eyepieces' image. Each of the goggle's two tubes is drawn once from the position of each eye, and then merged into the main camera's picture, so it looks as if the two pictures were combined into one, which matches what using night vision is like in real life. In my test in the hideout, flipping the goggle down costs about 6 ms more per frame. I have no good way to make it cheaper for now: I have not seen another game that makes a goggle's model a real device you look through its eyepieces, so there is not much to learn from. The night-vision look is the vanilla one; the SPT 5.0.0 version no longer works together with BRNVG.
-Cost breakdown (hideout, measured on SPT 4.1.6, not measured again on 5.0.0):
-
-| Part                                                   | ms      |
-| ------------------------------------------------------ | ------- |
-| The goggle's model drawn once more for each eye        | **2.2** |
-| Near blur                                              | 1.3     |
-| Tube image (grain, gain)                               | 1.0     |
-| Compositing (lens mask, merging)                       | 0.9     |
-| The rest of the eyepieces (lens mapping, glow on face) | 0.8     |
+The goggle's model is made into a real optical device you look through; the night-vision picture is only inside the eyepieces' image, and around it you see the plain scene.
+The goggle's model is drawn straight into the main camera's picture, and only once: the left half of the screen as the left eye sees it, the right half as the right eye sees it, joined between the two tubes. It looks as if the two tubes were combined into one, which matches what using night vision is like in real life.
+Flipping the goggles down lowers the frame rate. On my PC (2560x1440) a raid went from about 100 FPS to between 77 and 85. The night-vision look is the vanilla one.
 
 Near blur:
 With night vision, things close to you are blurred. This costs some performance; I tested it in Factory with no bots. It is off by default and can be turned on in F12; near blur for thermal goggles is a separate entry.
