@@ -211,7 +211,7 @@ internal static partial class NightVisionEyepieces
         KeepInStep(player, item, filter, switchedOn);
         bool filterOn = filter.On;
         // The picture comes on once the goggles are down and the game's own switching is through, as in the vanilla view.
-        bool powered = switchedOn && _split >= 0.999f && filterOn && (_alreadyOn || !filter.InProcessSwitching);
+        bool powered = switchedOn && !Dark && _split >= 0.999f && filterOn && (_alreadyOn || !filter.InProcessSwitching);
         if (_enteredAt >= 0f && filterOn && filter.InProcessSwitching)
             _switchingFrames++;
         float power = Power(powered);
@@ -311,6 +311,13 @@ internal static partial class NightVisionEyepieces
         return null;
     }
 
+    // Justachae's fusion goggles without its addon for this mod (the user's, 2026-12-27): their housing before the eyes and the
+    // lenses black. Read by Justachae too, by name, so that its thermal picture is not laid over the screen then.
+    private const string AddonName = "UstAchae.Justachae.Eyepieces";
+    private static bool _addonThere;
+    private static bool Dark => _device.Fusion && !_addonThere;
+    internal static bool FusionDark => NewCameraSwitch.Enabled && (_body is not null ? Dark : HoldFilter && !_addonThere);
+
     // The node of a device this mod knows, under the game's component over it.
     private static Transform? KnownOn(Component device, out Device kind)
     {
@@ -343,6 +350,7 @@ internal static partial class NightVisionEyepieces
     private static void Attach(Transform body, Device kind, NightVisionDevice? device, Goggles item)
     {
         _device = kind;
+        _addonThere = _addonThere || Array.Exists(AppDomain.CurrentDomain.GetAssemblies(), a => a.GetName().Name == AddonName);
         _body = body;
         _worn = device;
         _wornHeat = item.Heat != null ? item.Pointer : IntPtr.Zero;
