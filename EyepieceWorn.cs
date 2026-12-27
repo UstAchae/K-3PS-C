@@ -312,11 +312,10 @@ internal static partial class NightVisionEyepieces
     }
 
     // Justachae's fusion goggles without its addon for this mod (the user's, 2026-12-27): their housing before the eyes and the
-    // lenses black. Read by Justachae too, by name, so that its thermal picture is not laid over the screen then.
+    // lenses black.
     private const string AddonName = "UstAchae.Justachae.Eyepieces";
     private static bool _addonThere;
     private static bool Dark => _device.Fusion && !_addonThere;
-    internal static bool FusionDark => NewCameraSwitch.Enabled && (_body is not null ? Dark : HoldFilter && !_addonThere);
 
     // The node of a device this mod knows, under the game's component over it.
     private static Transform? KnownOn(Component device, out Device kind)
