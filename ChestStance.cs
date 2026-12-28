@@ -23,7 +23,6 @@ internal static class ChestStance
     internal static bool Enabled = true;
     // Off while another mod decides the stances (HandsOffset.TakeStances).
     private static bool On => Enabled && !HandsOffset.StancesTaken;
-    internal static KeyCode Key = KeyCode.Mouse1;  // the aim key as bound in the game (it does not report a release)
     internal static float HoldSeconds = 0.25f;
     internal static float Drop = 0.17f, Ahead = 0f, Side = -0.05f;  // the gun's own origin from the eye's line (m)
     internal static float Cant = 30f;                                   // the gun's turn about its line of sight (degrees, top to the left)
@@ -57,18 +56,6 @@ internal static class ChestStance
     private static bool _latched;        // in the stance by a click (aim key set to hold), kept until clicked again
     private static bool _peeking;        // held up to the eye from that stance, back to it on the key's release
 
-    // The game's aim key set to aim while held, not to toggle. Read from the combinations the game works with: the
-    // settings' press type is given to copies of the preset's own (InputPreset.UpdateBindings), which keep the default.
-    private static EPressType AimType()
-    {
-        var working = InputManager._currentPreset?._workingKeyCombinations;
-        if (working == null)
-            return EPressType.Press;
-        for (int i = 0; i < working.Length; i++)
-            if (working[i]?.TryCast<InputKeyCombination>() is { } key && key.GameKey == EGameKey.Aim)
-                return key.Type;
-        return EPressType.Press;
-    }
     private static bool _pendingWatched;  // a press watched here (aim key set to a double click), not held back
     private const float LeftSeconds = 0.4f;   // past the carry's blend back to the hip
     private const float EnterSeconds = 0.25f; // from the aim into the stance
@@ -99,16 +86,18 @@ internal static class ChestStance
             __result = default;
             return false;
         }
-        if (!On || command != ECommand.ToggleAlternativeShooting || _pending || Active && !_latched)
+        // The aim key set to hold has a press command of its own since SPT 5.0.0's game (up to 4.1.6 it was the click's).
+        bool holds = command == ECommand.PressAlternativeShooting;
+        if (!On || !holds && command != ECommand.ToggleAlternativeShooting || _pending || Active && !_latched)
             return true;
-        if (!_latched && AimType() == EPressType.DoubleClick)
+        if (!_latched && !holds && AimKey.Type == EPressType.DoubleClick)
             return true;   // the double click's aim, the game's own
         // From the hip a click aims and a hold takes the stance; aimed, a click ends the aim and a hold turns it into the
         // stance.
         if (NewCameraSwitch.MainPlayer is not { } player || AimArms.Firearm(player) is not { } firearm)
             return true;
         _fromAim = firearm.IsAiming;
-        _pendingHolds = _latched || AimType() == EPressType.Continuous;
+        _pendingHolds = _latched || holds || AimKey.Type == EPressType.Continuous;
         _pendingWatched = false;
         _pending = true;
         _pressTime = Time.time;
@@ -129,7 +118,7 @@ internal static class ChestStance
         var hands = player.HandsController;
         Player.FirearmController? gun = AimArms.Firearm(player);
         // Aim key set to a double click: a press of it watched for a hold (the game gives none for it).
-        if (On && !_pending && !Active && Input.GetKeyDown(Key) && gun != null && AimType() == EPressType.DoubleClick)
+        if (On && !_pending && !Active && gun != null && AimKey.Type == EPressType.DoubleClick && AimKey.Pressed())
         {
             _fromAim = hands.IsAiming;
             _pendingHolds = false;
@@ -140,7 +129,7 @@ internal static class ChestStance
         {
             if (gun is not { } firearm || firearm.IsAiming != _fromAim)
                 _pending = false;              // the aim changed under it (a move of the body, a weapon switch)
-            else if (!Input.GetKey(Key) && _pendingHolds)
+            else if (!AimKey.Held() && _pendingHolds)
             {
                 // A click, the aim key set to hold: the stance taken and kept, or, in it, ended.
                 _pending = false;
@@ -148,7 +137,7 @@ internal static class ChestStance
                 {
                     _latched = _held = Active = false;
                     _leftTime = Time.time;
-                    firearm.SetAim(false);
+                    firearm.UnpressingAim();
                 }
                 else
                 {
@@ -173,15 +162,15 @@ internal static class ChestStance
                     player.MovementContext?.SetAimingSlowdown(true, 0.33f + buff);
                 }
                 else
-                    firearm.ToggleAim();
+                    firearm.PressingAim();     // as the game does it: taken once the hands are ready, for as long as held
             }
-            else if (!Input.GetKey(Key) && _pendingWatched)
+            else if (!AimKey.Held() && _pendingWatched)
                 _pending = false;              // a click, aim key set to a double click: the game's to take
-            else if (!Input.GetKey(Key))
+            else if (!AimKey.Held())
             {
                 _pending = false;
                 if (_fromAim)
-                    firearm.SetAim(false);
+                    firearm.UnpressingAim();
                 else
                 {
                     Active = false;
@@ -209,7 +198,7 @@ internal static class ChestStance
             return;
         }
         bool aiming = hands != null && hands.IsAiming;
-        bool down = Input.GetKey(Key);
+        bool down = AimKey.Held();
         if (_peeking && aiming && !down)
         {
             // Let go after a hold from the stance kept by a click: back down to it, the aim's slowdown off.
@@ -233,7 +222,7 @@ internal static class ChestStance
                     player.MovementContext?.SetAimingSlowdown(true, 0.33f + buff);
                 }
                 else
-                    letGo.SetAim(false);
+                    letGo.UnpressingAim();
             }
             return;
         }

@@ -24,7 +24,7 @@ internal static class GamePatches
     // One flag per patched method, set by the hook itself (cheap: some run for every body, every frame).
     internal enum Id { PreCull, VisualPass, Movement, Look, IsVisible, RotateHead, SetStrategy, BodyRenders, SlotModel, SlotGoing, ItemDiff, ItemMade, IconHash, IconPivot, IconBounds, ItemWindow, ToPool, InteractionRay, Escape, HideoutView, HideoutArea, HideoutBack, HeldWeapon,
         SetAiming, Sights, FireMode, FireModeCheck, Shot, ShotVectors, Effectors, Strategy, RecoilStep, RecoilStepOld, AimDrain, HoldBreath, Command, MouseRate, Slowdown, Laser, Fov, Optics, OpticRefresh, AimChanged, Mark, ThermalMark, LensMark, OpticSync, AimSteady,
-        ImageEffects, NightFilter, NightMask, NightBlur, HeatRender, HeatTone, AirLights, Upscale, UpscaleMade, DisplaySize, Grass, AimDot, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, AmmoDetails, CheckChamber, AmmoPanel, Visor, IrLight, IrLightOn, IrLightOff, RangePanel, FlareOn, Count }
+        ImageEffects, NightFilter, NightMask, NightBlur, HeatRender, HeatTone, AirLights, Upscale, UpscaleMade, DisplaySize, Grass, AimDot, HideoutNight, HideoutThermal, HideoutNightHandler, HideoutThermalHandler, HideoutNightButton, ScopeMask, ScopeLens, DovetailTemplates, DovetailBone, DovetailInsert, DovetailRemove, DovetailCheck, DovetailShow, Finder, FinderPack, EarlyPlace, AmmoDetails, CheckChamber, AmmoPanel, Visor, IrLight, IrLightOn, IrLightOff, RangePanel, FlareOn, HandsReady, Bindings, Count }
 
     internal static readonly bool[] Ran = new bool[(int)Id.Count];
     private static readonly (string Name, bool Expected)?[] Patched = new (string, bool)?[(int)Id.Count];
@@ -87,6 +87,9 @@ internal static class GamePatches
         Patch(harmony, Id.AimDrain, typeof(Physical), "Aim", new[] { typeof(float) }, false, prefix: Hook(typeof(AimStamina), nameof(AimStamina.AimPrefix)));
         Patch(harmony, Id.HoldBreath, typeof(Physical), "HoldBreath", new[] { typeof(bool) }, false, postfix: Hook(typeof(AimStamina), nameof(AimStamina.HoldBreathPostfix)));
         Patch(harmony, Id.Command, typeof(FirearmHandsInputTranslator), "TranslateCommand", new[] { typeof(ECommand) }, true, prefix: Hook(typeof(GamePatches), nameof(CommandPrefix)));
+        // The aim: the hands ready for it as in first person, and the key for it as set in the game.
+        Patch(harmony, Id.HandsReady, typeof(Player.FirearmController), "IsHandsReadyToAim", Type.EmptyTypes, false, prefix: Hook(typeof(HandsReady), nameof(HandsReady.Prefix)), postfix: Hook(typeof(HandsReady), nameof(HandsReady.Postfix)));
+        Patch(harmony, Id.Bindings, typeof(EFT.InputSystem.InputPreset), "UpdateBindings", null, false, postfix: Hook(typeof(AimKey), nameof(AimKey.BindingsPostfix)));
         Patch(harmony, Id.MouseRate, typeof(Player), "GetRotationMultiplier", Type.EmptyTypes, true, postfix: Hook(typeof(ChestStance), nameof(ChestStance.RotationPostfix)));
         Patch(harmony, Id.Slowdown, typeof(MovementContext), "SetAimingSlowdown", null, false, prefix: Hook(typeof(ChestStance), nameof(ChestStance.SlowdownPrefix)));
         // The magnified sights' pictures.
