@@ -2,9 +2,9 @@
 
 **尤斯塔 · K 的第三人称骨架与镜头【K-3PS-C】**
 
-> **这个分支是 SPT 5.0.0 版（3.1.0）。** SPT 4.1.6 请用 [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0)，两个版本不能混用。
+> **这个分支是 SPT 5.0.0 版（3.1.1）。** SPT 4.1.6 请用 [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0)，两个版本不能混用。
 >
-> **This branch is for SPT 5.0.0 (3.1.0).** For SPT 4.1.6 use [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0); the two cannot be mixed.
+> **This branch is for SPT 5.0.0 (3.1.1).** For SPT 4.1.6 use [2.1.0](https://github.com/UstAchae/K-3PS-C/releases/tag/v2.1.0); the two cannot be mixed.
 
 **中文**
 
@@ -158,6 +158,26 @@ With the mount too high or too low, the lens's edge first cuts off part of the p
 MIT，见 / see [LICENSE](LICENSE)。
 
 ---
+
+## 3.1.1
+
+**中文**
+
+### 修正
+- 修正把游戏的“瞄准”设成“按住”（Continuous）时，正常瞄准和胸口抵肩都不生效的问题。
+- 修正在 F12 里关掉胸口抵肩后可能无法瞄准的问题。
+
+### 改动
+- 瞄准键现在自动读取游戏里的设置，在游戏里改键后不用再到 F12 里改，F12 里的“瞄准键”选项因此去掉了。
+
+**English**
+
+### Fixes
+- Aiming works again with the game's Aim key set to "Continuous" (hold to aim); neither the sights nor the chest stance came up before.
+- Fixed aiming that could fail with the chest stance turned off in F12.
+
+### Changes
+- The aim key is now read from the game's own settings, so a rebound key no longer has to be set in F12 as well; the "Aim key" option there is gone.
 
 ## 3.1.0
 
